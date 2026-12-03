@@ -193,17 +193,21 @@ function content() {
   draw();
 }
 
+function publication(item) {
+  return Number.isFinite(item.published_at) ? date(item.published_at) : item.published_date || "—";
+}
+
 function hotspots(){
   const labels={A:"直接教培",B:"模型与工具",C:"技术与行业",D:"可核验的教学关联"};
   const rows=dataset.hotspots.map(c=>{
     const a=el("a",c.title);
     if(typeof c.url==="string" && /^https:\/\//i.test(c.url)){a.href=c.url;a.target="_blank";a.rel="noreferrer"}
-    return [a,c.category+" · "+labels[c.category],fmt(c.score),date(c.classified_at)];
+    return [a, c.source, c.category+" · "+labels[c.category], fmt(c.score), publication(c), date(c.last_seen), date(c.classified_at)];
   });
-  view.append(panel("教培热点",table(["来源","类别","相关度","分类时间"],rows,"暂无已导出的热点卡")));
+  view.append(panel("教培热点 · " + fmt(rows.length),table(["原文","来源","类别","相关度","发布时间","观测时间","分类时间"],rows,"暂无已导出的热点卡")));
 }
 function news() {
-  const titles = {official_news: "官方新闻", official_release: "官方版本发布"};
+  const titles = {official_news: "官方新闻", official_release: "官方版本发布", government_news: "政府资讯", social_content: "平台内容"};
   const rows = dataset.news.map(item => {
     let title = item.title;
     if (typeof item.url === "string" && item.url.startsWith("https://")) {
@@ -214,11 +218,11 @@ function news() {
       title = link;
     }
     const categories = item.categories.map(c => [c.category, c.subcategory].filter(Boolean).join(" / "));
-    return [title, item.source, titles[item.source_type], date(item.published_at), date(item.last_seen),
+    return [title, item.source, titles[item.source_type] || "官方资讯", publication(item), date(item.last_seen),
       categories.join("、") || "—", item.matched_terms.join("、") || "—"];
   });
-  view.append(panel("官方资讯 · " + fmt(rows.length),
-    table(["原文", "来源", "类型", "发布时间", "观测时间", "行业分类", "命中关键词"], rows, "暂无已公开的官方资讯")));
+  view.append(panel("行业资讯 · " + fmt(rows.length),
+    table(["原文", "来源", "类型", "发布时间", "观测时间", "行业分类", "命中关键词"], rows, "暂无已公开的 AI 行业资讯")));
 }
 
 function keywords() {

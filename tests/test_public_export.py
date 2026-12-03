@@ -56,47 +56,82 @@ class PublicExportTests(unittest.TestCase):
         self.assertEqual(result["sources"][0]["status"], "partial")
         self.assertEqual(set(result["keywords"][0]), {"term", "category", "subcategory"})
 
-    def test_public_news_requires_first_party_collection_and_projects_latest_labels(self):
-        source = public_export.SOURCES["github_codex"]
-        release = "https://github.com/openai/codex/releases/tag/v1"
-        body = {"url": release + "?access_token=PRIVATE#PRIVATE", "title": "Codex 更新",
-                "source_type": "official_release", "credibility": "first_party", "source_id": "github_codex",
-                "publisher_id": source["publisher_id"], "published_at": "2026-01-01T00:00:00Z",
-                "description": "PRIVATE", "raw": "PRIVATE"}
-        analysis = {"matched_terms": ["Codex"], "education_categories": [
-            {"category": "开发工具", "subcategory": "编程助手", "internal": "PRIVATE"}], "topic_ideas": ["PRIVATE"]}
-        with self.store.tx() as con:
-            for task, kind, feed_url in [("feed", "collect", source["url"]), ("manual", "import", source["url"]),
-                                         ("other-feed", "collect", "https://elsewhere.test/")]:
-                con.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES(?,?,?,?,0,0)",
-                            (task, kind, "success", pack({"source": "github_codex"})))
-                con.execute("INSERT INTO source_evidence VALUES(?,?,'webintel',?,2,'PRIVATE','PRIVATE')",
-                            (task, task, feed_url))
-            for ext, updates, evidence in [
-                ("ok", {}, "feed"),
-                ("manual", {"title": "PRIVATE"}, "manual"),
-                ("wrong-feed", {"title": "PRIVATE"}, "other-feed"),
-                ("wrong-host", {"url": "https://github.com.test/openai/codex/releases/tag/v1"}, "feed"),
-                ("wrong-repo", {"url": "https://github.com/other/codex/releases/tag/v1"}, "feed"),
-                ("unverified", {"credibility": "待核验"}, "feed"),
-                ("authorized", {"source_type": "授权文章导入"}, "feed"),
-                ("publisher", {"publisher_id": "elsewhere"}, "feed"),
-            ]:
-                self.add_item(con, "webintel", ext, dict(body, **updates), [(1, {}), (2, {})])
-                content = "webintel:" + ext
-                con.execute("UPDATE metric_snapshot SET evidence='feed', analysis=? WHERE content=? AND at=1",
-                            (pack({"matched_terms": ["PRIVATE"]}), content))
-                con.execute("UPDATE metric_snapshot SET evidence=?, analysis=? WHERE content=? AND at=2",
-                            (evidence, pack(analysis), content))
-        result = public_export.build_snapshot(self.db)
-        self.assertEqual(result["items"], [])
-        self.assertEqual(len(result["sources"]), 3)
-        self.assertEqual(result["news"], [{
-            "title": "Codex 更新", "url": release, "source": source["label"], "source_type": "official_release",
-            "published_at": 1767225600, "last_seen": 2, "matched_terms": ["Codex"],
-            "categories": [{"category": "开发工具", "subcategory": "编程助手"}],
-        }])
+    def evidence(self, con, task, platform, source_url, *, key=None, kind="collect", status="success"):
+        inputs = {"platform": platform, "source": key}
+        con.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES(?,?,?,?,0,0)",
+                    (task, kind, status, pack(inputs)))
+        con.execute("INSERT INTO source_evidence VALUES(?,?,?,?,2,'{}','hash')", (task, task, platform, source_url))
+        con.execute("INSERT INTO collection_status VALUES(?,?,?,?,'',1,2,?)", (task, platform, "feed", status, task))
+
+    def save_observation(self, con, task, platform, body, analysis):
+        ext = body["external_id"]
+        self.add_item(con, platform, ext, body, [(2, {})])
+        key = platform + ":" + ext
+        con.execute("UPDATE metric_snapshot SET evidence=?,analysis=? WHERE content=?", (task, pack(analysis), key))
+        snapshot = con.execute("SELECT id FROM metric_snapshot WHERE content=?", (key,)).fetchone()[0]
+        return {"content_id": key, "snapshot_id": snapshot, "evidence_id": task, "category": "A"}
+
+    def test_news_requires_eligible_publication_and_exact_source(self):
+        source = {"url": "https://model.test/news", "host": "model.test", "label": "模型动态",
+                  "source_type": "official_news", "public_ai": True, "publisher_id": "model"}
+        with patch.dict(public_export.SOURCES, {"model": source}), self.store.tx() as con:
+            for task, url, kind, status in [("feed", source["url"], "collect", "partial"),
+                                            ("manual", source["url"], "import", "success"),
+                                            ("wrong_feed", "https://other.test/news", "collect", "success"),
+                                            ("unavailable", source["url"], "collect", "failed")]:
+                self.evidence(con, task, "webintel", url, key="model", kind=kind, status=status)
+            self.evidence(con, "legacy", "webintel", public_export.SOURCES["github_codex"]["url"], key="github_codex")
+            base = {"url": "https://model.test/news/v1?access_token=PRIVATE#fragment", "title": "千问大模型发布",
+                    "source_type": "official_news", "credibility": "first_party", "source_id": "model",
+                    "publisher_id": "model", "published_date": "2026-11-30", "description": "PRIVATE"}
+            analysis = {"matched_terms": ["千问"], "education_categories":
+                        [{"category": "模型", "subcategory": "通用", "internal": "PRIVATE"}]}
+            for ext, task, updates in [("ok", "feed", {}), ("empty", "feed", {"title": "足球决赛"}),
+                                       ("other", "feed", {"url": "https://model.test.evil/news/v1"}),
+                                       ("wrong_domain", "feed", {"url": "https://other.test/news/v1"}),
+                                       ("codex", "feed", {"title": "Codex 与千问 AI"}),
+                                       ("unverified", "feed", {"credibility": "待核验"}),
+                                       ("publisher", "feed", {"publisher_id": "other"}), ("imp", "manual", {}),
+                                       ("wrong", "wrong_feed", {}), ("failed", "unavailable", {}),
+                                       ("legacy", "legacy", {"title": "AI 模型", "source_id": "github_codex",
+                                            "publisher_id": "openai", "source_type": "official_release",
+                                            "url": "https://github.com/openai/codex/releases/tag/v1"})]:
+                self.save_observation(con, task, "webintel", dict(base, external_id=ext, **updates), analysis)
+        with patch.dict(public_export.SOURCES, {"model": source}):
+            result = public_export.build_snapshot(self.db)
+        self.assertEqual(result["news"], [{"title": "千问大模型发布", "url": "https://model.test/news/v1",
+            "source": "模型动态", "source_type": "official_news", "published_at": None,
+            "published_date": "2026-11-30", "last_seen": 2, "categories": [{"category": "模型", "subcategory": "通用"}],
+            "matched_terms": ["千问"]}])
         self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_public_social_news_and_cards_share_current_verified_evidence(self):
+        source = "https://api.bilibili.com/x/web-interface/view"
+        video = "BV1fmKc6DEWk"
+        def content(vid, title):
+            return {"external_id": vid, "title": title, "url": f"https://www.bilibili.com/video/{vid}/"}
+        with self.store.tx() as con:
+            self.evidence(con, "b", "bilibili", source)
+            self.evidence(con, "wrong", "bilibili", "https://api.bilibili.com.evil/x/web-interface/view")
+            good = self.save_observation(con, "b", "bilibili", content(video, "零基础 AI 教程"), {})
+            excluded = self.save_observation(con, "b", "bilibili", content("av2", "春季招聘 training workshop"), {})
+            self.save_observation(con, "b", "bilibili", dict(content("av3", "AI"), url=content("av4", "")["url"]), {})
+            self.save_observation(con, "wrong", "bilibili", content("av5", "AI"), {})
+            self.save_observation(con, "b", "bilibili", dict(content("av6", "传统手工"), author="AI", description="https://ai.example.com"), {})
+            self.save_observation(con, "b", "bilibili", content("av7", "使用Ｃｏｄｅｘ学习人工智能"), {})
+            week = content("av8", "机器学习课程")
+            week.update(published_date="2026-02-31")
+            self.save_observation(con, "b", "bilibili", week, {})
+            base = {"category": "A", "score": 81, "summary_source": good, "risks": []}
+            cards = [dict(base, sources=refs) for refs in [[good], [good, excluded], [dict(good, snapshot_id=111)],
+                                                            [dict(good, evidence_id="previous")]]]
+            con.execute("""INSERT INTO tasks(id,kind,state,input,output,created,due,ended)
+                           VALUES('classification','classify','success','{}',?,2,2,5)""", (pack({"cards": cards}),))
+        snap = public_export.build_snapshot(self.db)
+        self.assertEqual({r["title"] for r in snap["news"]}, {"零基础 AI 教程", "机器学习课程"})
+        self.assertTrue(all(r["source"] == "哔哩哔哩" and r["published_date"] is None for r in snap["news"]))
+        self.assertEqual([(h["title"], h["classified_at"], h["last_seen"]) for h in snap["hotspots"]],
+                         [("零基础 AI 教程", 5, 2)])
 
     def test_empty_safe_link_for_unverified_id_and_no_implicit_creation(self):
         with self.store.tx() as con:

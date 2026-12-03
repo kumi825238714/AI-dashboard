@@ -6,16 +6,15 @@ import re
 import sqlite3
 import time
 from contextlib import closing
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .bilibili import VIDEO_ID
+from .ai_scope import PLATFORM_NAMES, eligible_body, social_url, valid_social_collection
 from .catalog import PLATFORMS
 from .insights import snapshot_metrics, source_quality
 from .store import config
-from .webintel import SOURCES, valid_article_url
-from .xiaohongshu import NOTE_ID
+from .webintel import SOURCES
 
 
 METRICS = ("views", "likes", "comments", "favorites", "shares", "coins", "danmaku", "followers")
@@ -38,19 +37,6 @@ def _public_text(value):
     return TOKEN.sub("[已隐藏]", text)
 
 
-def _canonical_url(platform, external_id, kind):
-    if not isinstance(external_id, str):
-        return None
-    if platform == "bilibili" and VIDEO_ID.fullmatch(external_id):
-        return f"https://www.bilibili.com/video/{external_id}/"
-    if platform == "douyin" and re.fullmatch(r"[1-9][0-9]{0,19}", external_id):
-        path = "note" if kind in ("image", "note") else "video"
-        return f"https://www.douyin.com/{path}/{external_id}"
-    if platform == "xiaohongshu" and NOTE_ID.fullmatch(external_id):
-        return f"https://www.xiaohongshu.com/explore/{external_id}"
-    return None
-
-
 def _number(value):
     if type(value) is int and value >= 0:
         return value
@@ -70,73 +56,105 @@ def _published_time(value):
     return None
 
 
-def _public_news(db):
-    news = []
+def _published_date(value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def _public_news(db, taxonomy):
+    """Return eligible records indexed by content ID with the exact snapshot used."""
+    result = {}
     for row in db.execute("""
-        SELECT r.body, s.at, s.analysis, e.source_url,
-               json_extract(t.input, '$.source') AS subscription
+        SELECT r.id, r.platform, r.external_id, r.body, s.id snapshot_id, s.at, s.analysis,
+               e.id evidence_id, e.source_url, json_extract(t.input, '$.source') subscription
           FROM raw_content r
-          JOIN metric_snapshot s ON s.id = (
-              SELECT id FROM metric_snapshot WHERE content=r.id ORDER BY at DESC LIMIT 1)
-          JOIN source_evidence e ON e.id=s.evidence AND e.platform='webintel'
-          JOIN tasks t ON t.id=e.task AND t.kind='collect'
-         WHERE r.platform='webintel'
-         ORDER BY s.at DESC, r.id
+          JOIN metric_snapshot s ON s.content=r.id AND s.at=r.last_seen
+          JOIN source_evidence e ON e.id=s.evidence AND e.platform=r.platform
+          JOIN tasks t ON t.id=e.task AND t.kind='collect' AND t.state IN ('success','partial')
+          JOIN collection_status cs ON cs.task=t.id AND cs.evidence=e.id AND cs.platform=r.platform
+         WHERE cs.status IN ('success','partial') AND cs.count>0
+           AND CASE WHEN json_valid(t.input) THEN json_extract(t.input, '$.platform') END=r.platform
     """):
         body = json.loads(row["body"])
-        source_id = row["subscription"]
-        source = SOURCES.get(source_id)
-        if not source or body.get("source_id") != source_id or row["source_url"] != source["url"]:
-            continue
-        if (source["source_type"] not in {"official_news", "official_release"}
-                or body.get("source_type") != source["source_type"] or body.get("credibility") != "first_party"
-                or body.get("publisher_id") != source["publisher_id"]):
+        platform = row["platform"]
+        if body.get("external_id") != row["external_id"] or not eligible_body(platform, body):
             continue
         title = _public_text(body.get("title"))
-        url = body.get("url")
-        if not title or not valid_article_url(source_id, url):
-            continue
-        # These feeds identify articles by path. Tracking and credential query
-        # parameters, and fragments, have no place in the anonymous bundle.
-        link = urlsplit(url)._replace(query="", fragment="")
-        if TOKEN.search(unquote(link.path)):
+        if not title:
             continue
         analysis = json.loads(row["analysis"])
-        if not isinstance(analysis, dict):
-            analysis = {}
-        categories = analysis.get("education_categories")
-        terms = analysis.get("matched_terms")
-        news.append({"title": title, "url": link.geturl(), "source": source["label"],
-                     "source_type": source["source_type"], "published_at": _published_time(body.get("published_at")),
-                     "last_seen": _number(row["at"]),
-                     "categories": [{key: _public_text(c.get(key)) for key in ("category", "subcategory")}
-                                    for c in categories if isinstance(c, dict) and _public_text(c.get("category"))]
-                                   if isinstance(categories, list) else [],
-                     "matched_terms": [text for term in terms if (text := _public_text(term))]
-                                      if isinstance(terms, list) else []})
-    news.sort(key=lambda item: item["published_at"] or item["last_seen"] or 0, reverse=True)
-    return news
+        analysis = analysis if isinstance(analysis, dict) else {}
+        if platform == "webintel":
+            key = row["subscription"]
+            source = SOURCES.get(key)
+            if not source or key != body["source_id"] or row["source_url"] != source["url"]:
+                continue
+            link = urlsplit(body["url"])._replace(query="", fragment="")
+            if TOKEN.search(unquote(link.path)):
+                continue
+            url = link.geturl()
+            label, source_type = source["label"], source["source_type"]
+            terms = analysis.get("matched_terms") or []
+            categories = analysis.get("education_categories") or []
+        else:
+            if not valid_social_collection(platform, row["source_url"]):
+                continue
+            url = social_url(platform, row["external_id"], body.get("content_type"))
+            label, source_type = PLATFORM_NAMES[platform], "social_content"
+            terms = [m["term"] for m in analysis.get("keyword_matches") or []
+                     if isinstance(m, dict) and isinstance(m.get("term"), str)]
+            categories = [taxonomy[term] for term in terms if term in taxonomy]
+        categories = [(_public_text(c.get("category")), _public_text(c.get("subcategory")))
+                      for c in categories if isinstance(c, dict) and _public_text(c.get("category"))]
+        item = {"title": title, "url": url, "source": label, "source_type": source_type,
+                "published_at": _published_time(body.get("published_at")),
+                "published_date": _published_date(body.get("published_date")), "last_seen": _number(row["at"]),
+                "categories": [{"category": c, "subcategory": sub} for c, sub in dict.fromkeys(categories)],
+                "matched_terms": [text for term in terms if (text := _public_text(term))]}
+        result[row["id"]] = (item, row["snapshot_id"], row["evidence_id"])
+    return result
 
 
-def _public_cards(db, items, news):
+def _public_cards(db, records):
     latest = db.execute("""select ended, output from tasks where kind='classify' and state='success'
-                           order by ended desc limit 1""").fetchone()
+                           order by ended desc, rowid desc limit 1""").fetchone()
     if not latest:
         return []
-    official = {r["url"]:r for r in news}
     cards = []
     for card in json.loads(latest["output"] or "{}").get("cards", []):
         if card.get("category") == "D" and not card.get("allow_script"):
             continue
         if card.get("risks") or card.get("category") not in ("A", "B", "C", "D"):
             continue
-        for source in card.get("sources", []):
-            public = items.get(source.get("content_id")) or official.get(source.get("url"))
-            if public and public.get("url") and public.get("title"):
-                cards.append({"title":public["title"],"url":public["url"],"category":card["category"],
-                              "score":_number(card.get("score")),"classified_at":_number(latest["ended"])})
-                break
+        # Category and score depend on the entire event. Every contributing
+        # source must have passed this scope, at exactly the observation classified.
+        refs = card.get("sources") or []
+        if not refs or any(ref.get("content_id") not in records or
+                           records[ref["content_id"]][1:] != (ref.get("snapshot_id"), ref.get("evidence_id"))
+                           for ref in refs):
+            continue
+        lead = (card.get("summary_source") or {}).get("content_id")
+        if not any(ref["content_id"] == lead and ref.get("category") == card["category"] for ref in refs):
+            continue
+        item = records[lead][0]
+        cards.append({"title": item["title"], "url": item["url"], "category": card["category"],
+                      "source": item["source"], "published_at": item["published_at"],
+                      "published_date": item["published_date"], "last_seen": item["last_seen"],
+                      "score": _number(card.get("score")), "classified_at": _number(latest["ended"])})
     return cards
+
+
+def _recent(item):
+    # Order by the Shanghai publication day; unknown time stays unknown in the payload.
+    at = item["published_at"]
+    local = timezone(timedelta(hours=8))
+    observed = item["last_seen"] or 0
+    day = item["published_date"] or datetime.fromtimestamp(at if at is not None else observed, local).date().isoformat()
+    return day, at if at is not None else -1, observed
 
 
 def build_snapshot(db_path):
@@ -164,7 +182,7 @@ def build_snapshot(db_path):
                 "platform": platform,
                 "title": _public_text(body.get("title")) or _public_text(body.get("publisher_label")),
                 "author": _public_text(author),
-                "url": _canonical_url(platform, row["external_id"], body.get("content_type")),
+                "url": social_url(platform, row["external_id"], body.get("content_type")),
                 "first_seen": _number(row["first_seen"]), "last_seen": _number(row["last_seen"]),
                 "snapshots": [],
             }
@@ -203,8 +221,9 @@ def build_snapshot(db_path):
               FROM keywords ORDER BY category, subcategory, term
         """):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
-        news = _public_news(db)
-        cards = _public_cards(db,items,news)
+        records = _public_news(db, {k["term"]: k for k in keywords})
+        news = sorted((r[0] for r in records.values()), key=_recent, reverse=True)
+        cards = sorted(_public_cards(db, records), key=_recent, reverse=True)
 
     return {"generated_at": int(time.time()), "sources": list(sources.values()),
             "items": list(items.values()), "keywords": keywords, "news": news, "hotspots": cards}
