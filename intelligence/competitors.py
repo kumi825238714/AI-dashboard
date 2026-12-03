@@ -43,6 +43,8 @@ PROFILES = {"douyin": "https://www.douyin.com/user/", "xiaohongshu": "https://ww
 METRICS = {"douyin": ("views", "likes", "comments", "favorites", "shares", "followers"),
            "xiaohongshu": tuple(xiaohongshu.METRICS), "bilibili": tuple(bilibili.METRICS),
            "weibo": ("views", "likes", "comments", "reposts", "shares", "followers")}
+MEDIA_TYPES = {"bilibili": {"video"}, "xiaohongshu": {"image", "video"},
+               "douyin": {"video", "image", "text", "article"}, "weibo": {"text", "image", "video", "article"}}
 KINDS = {"creator", "institution", "paid_knowledge", "other"}
 OPTIONS = {"kind": "other", "group_id": None, "enabled": True, "interval_minutes": 120,
            "min_samples": 5, "outlier_ratio": 3}
@@ -260,14 +262,23 @@ def _check_owner(c, acct, work_id):
                       (acct["platform"], work_id, acct["id"])).fetchone()
     if other:
         raise ValueError("作品历史已有其他原生作者归属")
-    native = c.execute("""SELECT r.body,r.last_seen,s.at,s.raw FROM raw_content r
+    native = c.execute("""SELECT r.body,r.last_seen,s.at,s.raw,
+                                CASE WHEN s.evidence IS NULL THEN '{}'
+                                     WHEN json_valid(e.response) THEN coalesce(json_extract(e.response,'$.meta'),'{}')
+                                END AS meta
+                         FROM raw_content r
                          LEFT JOIN metric_snapshot s ON s.content=r.id
+                         LEFT JOIN source_evidence e ON e.id=s.evidence AND e.platform=r.platform
                          WHERE r.platform=? AND r.external_id=? ORDER BY s.at DESC,s.id DESC""",
                        (acct["platform"], work_id))
     for snapshot in native:
         from .competitor_insights import author_ids
         body = json.loads(snapshot["body"]) if snapshot["at"] in (None, snapshot["last_seen"]) else None
-        known = author_ids(acct["platform"], json.loads(snapshot["raw"] or "{}"), body)
+        try:
+            hidden = xiaohongshu.withheld_fields(json.loads(snapshot["meta"]))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        known = author_ids(acct["platform"], json.loads(snapshot["raw"] or "{}"), body, withheld=hidden)
         if known:
             if acct["external_id"] not in known:
                 raise ValueError("作品原始快照已标注其他原生作者")
@@ -279,7 +290,7 @@ def add_observation(c, aid, data):
     acct = account(c, aid)
     platform = acct["platform"]
     _fields(data, {"author_id", "external_id", "title", "url", "observed_at", "published_at", "provenance",
-                   "metrics", "duration_seconds", "price", "real_questions", *DESCRIPTORS})
+                   "metrics", "media_type", "duration_seconds", "price", "real_questions", *DESCRIPTORS})
     author = _author(platform, data.get("author_id"))
     if author != acct["external_id"]:
         raise ValueError("作品原生作者 ID 与监控账号不匹配")
@@ -292,6 +303,9 @@ def add_observation(c, aid, data):
     published = _time(data["published_at"]) if data.get("published_at") is not None else None
     if published is not None and published > at:
         raise ValueError("发布时间晚于实际观测时间")
+    media_type = data.get("media_type")
+    if media_type is not None and (not isinstance(media_type, str) or media_type not in MEDIA_TYPES[platform]):
+        raise ValueError("作品类型不在该平台支持的范围内")
     duration = data.get("duration_seconds")
     if duration is not None and (type(duration) not in (int, float) or not 0 <= duration <= 365*86400):
         raise ValueError("作品时长须为有限非负秒数")
@@ -301,23 +315,31 @@ def add_observation(c, aid, data):
             raise ValueError("真实公开问题须为最多 200 条的列表")
         questions = list(dict.fromkeys(_text(v, "公开提问", 600) for v in questions))
     body = {"platform": platform, "author_id": author, "title": _text(data.get("title"), "作品标题", 600),
-            "url": url, "published_at": published, "metrics": _metrics(platform, data.get("metrics", {})),
+            "url": url, "published_at": published, "media_type": media_type,
+            "metrics": _metrics(platform, data.get("metrics", {})),
             "provenance": _text(data.get("provenance"), "公开或授权来源说明", 1000),
             "price": _price(data.get("price")), "real_questions": questions, "duration_seconds": duration}
     body.update({k: _text(data[k], k, 600) if data.get(k) is not None else None for k in DESCRIPTORS})
     previous = c.execute("SELECT id,body FROM competitor_observation WHERE account_id=? AND external_id=? AND observed_at=?",
                          (aid, work_id, at)).fetchone()
     if previous is not None:
-        if json.loads(previous["body"]) != body:
+        stored = json.loads(previous["body"])
+        recorded_at = stored.pop("recorded_at", None)
+        stored.setdefault("media_type", None)
+        stored["metrics"] = _metrics(platform, stored["metrics"])
+        if stored != body:
             raise ValueError("同一作品在该观测时间已存有不同证据，请核对原始记录")
+        body["recorded_at"] = recorded_at
         oid = previous["id"]
     else:
         oid = uid()
+        body["recorded_at"] = stamp()
         c.execute("INSERT INTO competitor_observation VALUES(?,?,?,?,?)", (oid, aid, work_id, at, pack(body)))
     return dict(body, id=oid, account_id=aid, external_id=work_id, observed_at=at, inserted=previous is None)
 
 
 def manual_observations(c, account_id):
-    return [dict(json.loads(row["body"]), id=row["id"], account_id=row["account_id"], external_id=row["external_id"],
+    return [dict({"recorded_at": None, "media_type": None}, **json.loads(row["body"]),
+                 id=row["id"], account_id=row["account_id"], external_id=row["external_id"],
                  observed_at=row["observed_at"])
             for row in c.execute("SELECT * FROM competitor_observation WHERE account_id=? ORDER BY observed_at DESC,id", (account_id,))]

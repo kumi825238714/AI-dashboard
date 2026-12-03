@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from intelligence import competitors as cp
 from intelligence.store import Store, pack
@@ -54,11 +55,17 @@ class CompetitorRegistryTest(unittest.TestCase):
                  ("bilibili","12345","BV1ab411c7hL","https://www.bilibili.com/video/BV1ab411c7hL/"),
                  ("xiaohongshu",xhs,xhs,f"https://www.xiaohongshu.com/discovery/item/{xhs}?xsec_token=redacted"),
                  ("weibo","98765","Q123ab","https://weibo.com/98765/Q123ab")]
+        types = {"douyin": "image", "bilibili": "video", "xiaohongshu": "image", "weibo": "text"}
         for platform, author, external_id, url in cases:
             with self.subTest(platform=platform):
                 a = self.add(platform, author)
-                d = cp.add_observation(self.c, a["id"], self.work(a,external_id,url))
+                work = self.work(a, external_id, url, media_type=types[platform])
+                d = cp.add_observation(self.c, a["id"], work)
                 self.assertTrue(d["inserted"])
+                self.assertEqual(d["media_type"], types[platform])
+                for bad_type in ([], "unknown", "text" if platform in ("bilibili", "xiaohongshu") else "audio"):
+                    with self.assertRaisesRegex(ValueError, "平台支持"):
+                        cp.add_observation(self.c, a["id"], dict(work, media_type=bad_type))
                 self.assertTrue(d["url"].startswith("https://"))
                 self.assertNotIn("?", d["url"])
                 self.assertIsNone(d["metrics"]["followers"])
@@ -84,6 +91,29 @@ class CompetitorRegistryTest(unittest.TestCase):
         later = cp.add_observation(self.c, a["id"], dict(w,observed_at=1700005000,metrics={"likes": 2}))
         self.assertNotEqual(first["id"], later["id"])
         self.assertEqual([x["metrics"]["likes"] for x in cp.manual_observations(self.c,a["id"])], [2,0])
+
+    def test_recorded_at_is_server_owned_and_retries_preserve_legacy(self):
+        a = self.add()
+        w = self.work(a)
+        with self.assertRaises(ValueError):
+            cp.add_observation(self.c, a["id"], dict(w, recorded_at=100))
+        with patch.object(cp, "stamp", return_value=1700000200):
+            first = cp.add_observation(self.c, a["id"], w)
+        self.assertEqual(first["recorded_at"], 1700000200)
+        with patch.object(cp, "stamp", side_effect=AssertionError("unexpected timestamp change")):
+            again = cp.add_observation(self.c, a["id"], w)
+        self.assertEqual(again["recorded_at"], first["recorded_at"])
+        self.assertEqual(cp.manual_observations(self.c, a["id"])[0]["recorded_at"], first["recorded_at"])
+        self.c.execute("""UPDATE competitor_observation SET body=json_remove(body,'$.recorded_at','$.media_type',
+                       '$.metrics.reposts') WHERE id=?""", (first["id"],))
+        legacy = self.c.execute("SELECT body FROM competitor_observation WHERE id=?", (first["id"],)).fetchone()[0]
+        retry = cp.add_observation(self.c, a["id"], w)
+        self.assertEqual((retry["id"], retry["inserted"], retry["recorded_at"]), (first["id"], False, None))
+        self.assertIsNone(cp.manual_observations(self.c, a["id"])[0]["media_type"])
+        self.assertEqual(self.c.execute("SELECT body FROM competitor_observation WHERE id=?",
+                                        (first["id"],)).fetchone()[0], legacy)
+        with self.assertRaisesRegex(ValueError, "不同证据"):
+            cp.add_observation(self.c, a["id"], dict(w, media_type="image"))
 
     def test_reject_other_authors_conflicting_urls_private_fields_and_bad_values(self):
         a = self.add()
@@ -113,6 +143,18 @@ class CompetitorRegistryTest(unittest.TestCase):
                        VALUES('work',1,'{}','{}',?,'{}')""", (pack({"owner": {"mid": "123"}}),))
         with self.assertRaisesRegex(ValueError, "其他原生作者"):
             cp.add_observation(self.c, other["id"], self.work(other, work, url))
+        self.assertTrue(cp.add_observation(self.c, correct["id"], self.work(correct, work, url))["inserted"])
+
+    def test_unavailable_source_owner_cannot_override_an_attributed_manual_observation(self):
+        correct = self.add("bilibili", "123")
+        work = "BV1ab411c7hL"
+        self.c.execute("INSERT INTO raw_content(id,platform,external_id,body,first_seen,last_seen) VALUES(?,?,?,?,1,1)",
+                       ("work", "bilibili", work, pack({"author_id": "124"})))
+        self.c.execute("INSERT INTO source_evidence(id,platform,response) VALUES('e','bilibili',?)",
+                       (pack({"meta": {"unavailable": {"owner.mid": "权限不足"}}}),))
+        self.c.execute("""INSERT INTO metric_snapshot(content,evidence,at,metrics,derived,raw,analysis)
+                       VALUES('work','e',1,'{}','{}',?,'{}')""", (pack({"owner": {"mid": "124"}}),))
+        url = f"https://www.bilibili.com/video/{work}/"
         self.assertTrue(cp.add_observation(self.c, correct["id"], self.work(correct, work, url))["inserted"])
 
     def test_reject_duplicate_accounts_and_invalid_configs(self):
