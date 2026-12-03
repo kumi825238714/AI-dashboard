@@ -5,7 +5,7 @@ import re
 from datetime import date
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from . import catalog, entities, hotspots, jobs
+from . import catalog, entities, hotspots, jobs, original_topics
 from .public_export import TOKEN
 from .store import config, keywords, log, pack, stamp, uid
 
@@ -25,7 +25,8 @@ METHOD = "本地规则生成原创结构草稿，人工核稿；引用采集记�
 DURATIONS = (5, 10, 15, 20, 25, 30)
 STAGES = ("topics", "scripts", "storyboards", "prompts", "plans")
 FIELDS = {
-    "generate_topics": (), "set_topic": ("topic_id", "decision", "note"), "edit_topic": ("topic_id", "title"),
+    "generate_topics": ("count", "directions"), "set_topic": ("topic_id", "decision", "note"),
+    "edit_topic": ("topic_id", *original_topics.EDITABLE), "favorite_topic": ("topic_id", "enabled"),
     "generate_script": ("topic_id", "duration_seconds"), "edit_script": ("script_id", "text"),
     "submit_script": ("script_id",), "review_script": ("script_id", "approve", "note"),
     "generate_storyboard": ("script_id",), "edit_storyboard": ("storyboard_id", "shots"),
@@ -76,7 +77,10 @@ def _card(c, event_id):
     return {"event_id": event_id, "title": card["title"], "source_version": card["version"], "sources": sources,
             "allow_script": allow, "gate_reason": None if allow else "；".join(card["risks"]) or
             ("来源与成功快照不匹配" if len(sources) != len(card["sources"]) else card["action"]),
-            "knowledge_points": card["knowledge_points"], "audience": card["audience"]}
+            "knowledge_points": card["knowledge_points"], "audience": card["audience"],
+            "real_questions": [{k: q.get(k) for k in ("question", "category", "field", "content_id", "sample_content_id",
+                               "evidence_id", "snapshot_id", "observed_at")} | {"url": _url(q.get("url"))}
+                               for q in card["real_questions"]]}
 
 
 def _saved(c, event_id):
@@ -112,26 +116,33 @@ def _current(state, item, stage, source_version):
             and (parent_stage != "scripts" or parent["state"] == "approved"))
 
 
-def event_state(c, event_id):
+def event_state(c, event_id, *, include_topic_inputs=True):
     state, revision = _saved(c, event_id)
     try:
         card = _card(c, event_id)
+        live = True
     except LookupError:
         if not revision:
             raise
         card = dict(state["last_input"], allow_script=False, gate_reason="原热点已合并或移除，历史版本可查")
+        live = False
     for stage in STAGES:
         for row in state[stage]:
             row["current"] = bool(card["allow_script"] and _current(state, row, stage, card["source_version"]))
     actions = [dict(r) for r in c.execute("""SELECT id,revision,action,role,note,at FROM dashboard_production_action
                                               WHERE event_id=? ORDER BY revision DESC""", (event_id,))]
-    return dict(state, **card, revision=revision, durations=list(DURATIONS), method=METHOD, actions=actions)
+    result = dict(state, **card, revision=revision, durations=list(DURATIONS), method=METHOD, actions=actions,
+                  directions=list(original_topics.DIRECTIONS), topic_agent_version=original_topics.VERSION)
+    if include_topic_inputs:
+        inputs = original_topics.evidence(c, card) if live else None
+        result.update(input_evidence=inputs, available_directions=original_topics.available(inputs) if inputs else [])
+    return result
 
 
 def queue(c):
     result = {k: [] for k in STAGES}
     for record in c.execute("SELECT event_id FROM dashboard_production_event ORDER BY rowid DESC"):
-        state = event_state(c, record["event_id"])
+        state = event_state(c, record["event_id"], include_topic_inputs=False)
         for stage in STAGES:
             for item in state[stage]:
                 row = {k: v for k, v in item.items() if k not in ("history", "segments", "source")}
@@ -141,11 +152,13 @@ def queue(c):
     return dict(result, count=len(result["items"]))
 
 
-def _task(c, kind, card, source, business_id, parents=()):
+def _task(c, kind, card, source, business_id, parents=(), extra=None):
     tid = uid()
     now = stamp()
     data = {"workflow": "dashboard_production", "business_id": business_id, "input_version": card["source_version"],
             "content_id": source["content_id"], "event_id": card["event_id"]}
+    if extra:
+        data.update(extra)
     c.execute("""INSERT INTO tasks(id,kind,state,input,created,due,started) VALUES(?,?,'draft',?,?,?,?)""",
               (tid, kind, pack(data), now, now, now))
     c.executemany("INSERT INTO deps(task,parent) VALUES(?,?)", [(tid, parent) for parent in parents])
@@ -157,21 +170,13 @@ def _draft(c, item, source, *, manual=False):
     data = dict(content_id=source["content_id"], source_url=source["url"], text=item["text"],
                 duration_seconds=item["duration_seconds"])
     jobs.validate_draft(data, data)
-    for key in ("topic_id", "topic_version", "display_title", "script_id", "script_version", "storyboard_id",
-                "storyboard_version", "source_version", "segments"):
+    for key in ("topic_id", "topic_version", "display_title", "topic_brief", "script_id", "script_version",
+                "storyboard_id", "storyboard_version", "source_version", "segments"):
         if key in item:
             data[key] = item[key]
     data["evidence_id"] = source["evidence_id"]
     jobs.change(c, item["id"], "draft", "人工修订已保存" if manual else METHOD,
                 {"draft": data, "provider": "manual" if manual else "local_rules", "model": None, "version": item["version"]})
-
-
-ANGLES = (
-    ("概念辨析", "先弄懂含义", "圈出核心词，给出自己的释义，再用一个反例检查边界。"),
-    ("来源核验", "怎样核实原文说法", "把原文陈述与自己的推测分开，标出可回查的出处。"),
-    ("课堂练习", "用一张练习卡动手", "从原文取一个问题，写出输入、预期输出和一道自测题。"),
-    ("学习验收", "用对照表检查学习结果", "先写验收条件，再比较自己的答案与原文并记录差异。"),
-)
 
 
 def _focus(title, points):
@@ -193,21 +198,28 @@ def _focus(title, points):
     return clause[start:start + 50]
 
 
-def _generate_topics(c, state, card):
-    if any(t["source_version"] == card["source_version"] for t in state["topics"]):
-        return
+def _generate_topics(c, state, card, body):
+    inputs = original_topics.evidence(c, card)
+    directions = original_topics.selection(card, inputs, body.get("count", 4), body.get("directions", []))
+    batch_key = original_topics.key(card, inputs, directions)
+    if any(t.get("batch_key") == batch_key for t in state["topics"]):
+        return False
     source = card["sources"][0]
-    task = _task(c, "topics", card, source, card["event_id"])
-    label = _focus(card["title"], card["knowledge_points"])
+    parents, score_id = original_topics.dependencies(c, card, inputs)
+    task = _task(c, "topics", card, source, card["event_id"], parents,
+                 {"topic_agent_version": original_topics.VERSION, "batch_key": batch_key, "count": len(directions),
+                  "directions": directions, "score_run_id": score_id})
+    label = original_topics.subject(card)
     batch = []
-    for index, (angle, headline, exercise) in enumerate(ANGLES):
+    for direction in directions:
         item = {}
-        _history(item, id=uid(), version=1, title=f"{label}｜{headline}", angle=angle, exercise=exercise,
-                 audience=card["audience"], state="pending", source_version=card["source_version"], source=source,
-                 task_id=task, approach=index, subject=label)
+        fields = original_topics.brief(card, label, direction, inputs)
+        _history(item, id=uid(), version=1, state="pending", source_version=card["source_version"], source=source,
+                 task_id=task, batch_key=batch_key, subject=label, **fields)
         batch.append(item)
     state["topics"].extend(batch)
     jobs.change(c, task, "success", METHOD, {"topic_ids": [t["id"] for t in batch], "method": METHOD})
+    return True
 
 
 def _script_text(topic, duration):
@@ -216,6 +228,8 @@ def _script_text(topic, duration):
         terms = re.findall(r"RAG|Agent|DeepSeek|Seedance|Codex|LLM|MCP|提示词|检索问答|工作流|大模型|人工智能|[A-Za-z][A-Za-z0-9+.-]{1,11}", name, re.I)
         # The full, editable headline is also frozen as display_title on the opening card.
         name = next(iter(terms), name[:10])
+    if topic.get("topic_agent_version") == original_topics.VERSION:
+        return original_topics.script(topic, name, duration)
     lines = (
         (f"{name}，你能用一句话解释吗？", "先在原文圈出它的上下文。", "试用自己的话复述。", "给一个相反的例子。", "检查这个例子会不会推翻你的解释。", "和同学交换，看对方能否分清边界。"),
         (f"看到{name}，先找原话。", "打开文末列出的出处。", "圈出作者真正说过的一句。", "把你的推测写到另一栏。", "每个判断能指回哪一段？", "标出还缺少证据的一项。"),
@@ -264,10 +278,11 @@ def _prompt_text(segments):
 def _topic_action(c, state, card, action, b, role):
     topic = _require(state, "topics", b.get("topic_id"), card)
     if action == "edit_topic":
-        title = _text(b.get("title"), "选题标题", 300)
-        if title != topic["title"]:
-            _history(topic, title=title, subject=_focus(title, card["knowledge_points"]), version=topic["version"] + 1,
-                     state="pending", note=None)
+        updates = original_topics.edits(topic, b, _text)
+        if updates:
+            if "title" in updates:
+                updates["subject"] = _focus(updates["title"], card["knowledge_points"])
+            _history(topic, **updates, version=topic["version"] + 1, state="pending", note=None)
         return
     if action == "set_topic":
         decision = b.get("decision")
@@ -277,6 +292,10 @@ def _topic_action(c, state, card, action, b, role):
         return
     if topic["state"] != "accepted":
         raise ValueError("须先采纳选题")
+    if topic.get("course_ids"):
+        active = {r["id"] for r in original_topics.evidence(c, card)["courses"]}
+        if set(topic["course_ids"]) - active:
+            raise ValueError("原选题关联的课程资料已停用或不再匹配，请更新选题")
     duration = catalog.integer(b.get("duration_seconds"), 5, 30)
     if duration not in DURATIONS:
         raise ValueError("脚本时长须为 5 秒的整数倍")
@@ -288,6 +307,9 @@ def _topic_action(c, state, card, action, b, role):
     _history(script, id=sid, topic_id=topic["id"], topic_version=topic["version"], duration_seconds=duration,
              display_title=topic["title"],
              version=1, text=_script_text(topic, duration), state="draft", source_version=card["source_version"])
+    if topic.get("topic_agent_version"):
+        script["topic_brief"] = {k: topic[k] for k in (*original_topics.EDITABLE, "source_ids", "direction",
+                                                        "topic_agent_version", "batch_key")}
     state["scripts"].append(script)
     _draft(c, script, topic["source"])
     return
@@ -406,8 +428,7 @@ def _prompt_action(c, state, card, action, b, role):
 
 def _dispatch(c, state, card, action, b, role):
     if action == "generate_topics":
-        _generate_topics(c, state, card)
-        return
+        return _generate_topics(c, state, card, b)
     if action in ("set_topic", "edit_topic", "generate_script"):
         return _topic_action(c, state, card, action, b, role)
     if action in ("edit_script", "submit_script", "review_script", "generate_storyboard"):
@@ -443,12 +464,22 @@ def apply(c, event_id, body, role):
             state, saved_revision = _saved(c, event_id)
             if saved_revision != revision:
                 raise ValueError("生产记录版本已变化，请刷新后重试")
-            card = _card(c, event_id)
-            if not card["allow_script"]:
-                raise ValueError(card["gate_reason"] or "当前热点尚未通过教培生产准入")
-            state["last_input"] = card
-            state["inputs"][card["source_version"]] = card
-            _dispatch(c, state, card, action, body, role)
+            if action == "favorite_topic":
+                item = _item(state, "topics", body.get("topic_id"))
+                if type(body.get("enabled")) is not bool:
+                    raise ValueError("收藏状态须为布尔值")
+                item["favorite"] = body["enabled"]
+            else:
+                card = _card(c, event_id)
+                if not card["allow_script"]:
+                    raise ValueError(card["gate_reason"] or "当前热点尚未通过教培生产准入")
+                state["last_input"] = card
+                state["inputs"][card["source_version"]] = card
+                changed = _dispatch(c, state, card, action, body, role)
+                if action == "generate_topics" and changed is False:
+                    result = event_state(c, event_id)
+                    c.execute("RELEASE dashboard_production_apply")
+                    return result
             c.execute("""INSERT INTO dashboard_production_event VALUES(?,?,?) ON CONFLICT(event_id) DO UPDATE
                          SET revision=excluded.revision,body=excluded.body""", (event_id, revision + 1, pack(state)))
             c.execute("INSERT INTO dashboard_production_action VALUES(?,?,?,?,?,?,?,?,?)",
