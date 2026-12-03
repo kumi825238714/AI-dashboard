@@ -2,16 +2,19 @@
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
+from . import china_models, government_feeds
 from .catalog import integer, match
 
 SOURCES = {
+    **china_models.MODEL_SOURCES,
+    **government_feeds.GOVERNMENT_SOURCES,
     "openai": {"label": "OpenAI 官方新闻", "url": "https://openai.com/news/rss.xml",
                "publisher_id": "openai", "source_type": "official_news", "host": "openai.com"},
     "google_ai": {"label": "Google AI 官方博客",
@@ -47,6 +50,8 @@ def _article_url(source, value):
         if len(path.strip("/")) == 0 or any(p in (".", "..") for p in path.split("/")):
             return None
         if re.search(r"[\x00-\x1f\x7f\\]", path) or "//" in path:
+            return None
+        if source.get("article_path") and not re.fullmatch(source["article_path"], path):
             return None
         if "repo" in source:
             prefix = "/" + source["repo"].lower() + "/releases/tag/"
@@ -225,7 +230,12 @@ def collect(job, cfg, fetch):
             raise ValueError("资讯响应超出 8 MiB 限额")
         result["response"] = payload
         release = "repo" in source
-        if release:
+        format_name = source.get("format")
+        if format_name == "model_html":
+            rows = china_models.entries(source_id, payload)
+        elif format_name == "government_html":
+            rows = government_feeds.entries(source_id, payload)
+        elif release:
             rows = json.loads(payload) if isinstance(payload, str) else payload
             if not isinstance(rows, list):
                 raise ValueError("未取得 GitHub 官方版本列表")
@@ -234,9 +244,15 @@ def collect(job, cfg, fetch):
         seen_urls = set()
         seen_ids = set()
         skipped = 0
+        off_topic = scheduled = 0
+        observed_at = datetime.now(timezone.utc)
+        china_day = observed_at.astimezone(timezone(timedelta(hours=8))).date().isoformat()
         for entry in rows:
             try:
-                item = _release_record(entry) if release else _feed_record(entry)
+                if format_name in ("model_html", "government_html"):
+                    item = entry
+                else:
+                    item = _release_record(entry) if release else _feed_record(entry)
                 url = _article_url(source, item["url"])
                 if not item["title"] or not url:
                     raise ValueError("缺少有效标题或原文")
@@ -255,6 +271,16 @@ def collect(job, cfg, fetch):
                             url=url, source_url=url, feed_url=source["url"], publisher_label=source["label"],
                             source_type=source["source_type"], content_type="release" if release else "article",
                             credibility="first_party", metrics={})
+                if source.get("public_ai"):
+                    from .ai_scope import is_ai_content
+                    precise_date = item.get("published_at")
+                    if (precise_date and datetime.fromisoformat(precise_date) > observed_at
+                            or not precise_date and (item.get("published_date") or "") > china_day):
+                        scheduled += 1
+                        continue
+                    if not is_ai_content(item):
+                        off_topic += 1
+                        continue
                 item["analysis"] = _analyze(item, cfg.get("keywords", []))
                 result["items"].append(item)
             except (TypeError, ValueError):
@@ -262,8 +288,11 @@ def collect(job, cfg, fetch):
             if len(result["items"]) == limit:
                 break
         count = len(result["items"])
-        status = ("partial" if skipped else "success") if count else "failed"
-        result.update(status=status, message=f"{source['label']}取得 {count} 条资讯，{skipped} 条未通过校验，单次最多 {limit} 条")
+        status = ("partial" if skipped else "success") if count or off_topic or scheduled else "failed"
+        message = f"{source['label']}取得 {count} 条资讯，{skipped} 条未通过校验，单次最多 {limit} 条"
+        if source.get("public_ai"):
+            message += f"，范围外 {off_topic} 条，尚未到发布时间 {scheduled} 条"
+        result.update(status=status, message=message)
     except HTTPError as exc:
         result.update(status="blocked" if exc.code in (401, 403, 429) else "failed", message=f"官方资讯 HTTP {exc.code}")
     except (ElementTree.ParseError, OSError, TypeError, ValueError) as exc:
