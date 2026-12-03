@@ -219,7 +219,10 @@ def _endpoint(job):
         query = str(job.get("query") or "").strip()
         if not query or len(query) > 256:
             raise ValueError("请输入有效搜索词")
-        return API + "/x/web-interface/search/type?" + urlencode({"search_type": "video", "keyword": query})
+        params = {"search_type": "video", "keyword": query}
+        if job.get("order") == "pubdate":
+            params["order"] = "pubdate"
+        return API + "/x/web-interface/search/type?" + urlencode(params)
     if scope == "account":
         if target.startswith("https://space.bilibili.com/"):
             target = urlsplit(target).path.strip("/").split("/")[0]
@@ -261,6 +264,7 @@ def collect(job, config, fetch):
         if not isinstance(records, list):
             raise ValueError("视频列表格式异常")
         skipped = 0
+        off_topic = 0
         other_types = 0
         for record in records:
             if scope == "keyword" and isinstance(record, dict) and record.get("type", "video") != "video":
@@ -271,6 +275,11 @@ def collect(job, config, fetch):
             except (ValueError, TypeError):
                 skipped += 1
                 continue
+            if job.get("public_ai_only"):
+                from .ai_scope import is_ai_content
+                if not is_ai_content(item):
+                    off_topic += 1
+                    continue
             if scope == "snapshot":
                 target_vid = _video_id(str(job["target"]).strip())
                 if target_vid not in (item["external_id"], f"av{record.get('aid')}"):
@@ -291,6 +300,8 @@ def collect(job, config, fetch):
             result["items"].append(item)
         status = "success" if not skipped else ("partial" if result["items"] else "failed")
         result.update(status=status, message=f"已取得 {len(result['items'])} 条视频，略过 {other_types} 条其他内容，{skipped} 条记录未通过校验")
+        if job.get("public_ai_only"):
+            result["message"] += f"，范围外 {off_topic} 条"
     except HTTPError as exc:
         result.update(status="blocked" if exc.code in (401, 403, 412, 429) else "failed",
                       message=f"B 站 HTTP {exc.code}")

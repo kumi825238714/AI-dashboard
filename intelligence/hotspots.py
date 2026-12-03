@@ -195,9 +195,16 @@ def _card(c, event, terms, cfg, at):
                 risks=risks, action=action, allow_script=allowed, auto_eligible=auto, review=review_data)
 
 
-def cards(c):
+def cards(c, *, public_ai=False):
     terms, cfg, at = keywords(c), config(c), stamp()
-    return [_card(c, event, terms, cfg, at) for event in events.listing(c)["events"]]
+    candidates = events.listing(c)["events"]
+    if public_ai:
+        from .ai_scope import eligible_body
+        eligible = {row["id"] for row in c.execute("select id,platform,body from raw_content")
+                    if eligible_body(row["platform"], json.loads(row["body"]))}
+        candidates = [event for event in candidates if event["members"]
+                      and all(member["id"] in eligible for member in event["members"])]
+    return [_card(c, event, terms, cfg, at) for event in candidates]
 
 
 def for_content(c, cid):

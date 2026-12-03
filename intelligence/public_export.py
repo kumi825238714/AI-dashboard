@@ -98,6 +98,8 @@ def _public_news(db, taxonomy):
                 continue
             url = link.geturl()
             label, source_type = source["label"], source["source_type"]
+            if source.get("format") == "government_html":
+                source_type = "government_news"
             terms = analysis.get("matched_terms") or []
             categories = analysis.get("education_categories") or []
         else:
@@ -119,10 +121,13 @@ def _public_news(db, taxonomy):
     return result
 
 
-def _public_cards(db, records):
+def _public_cards(db, records, classification_id=None):
     latest = db.execute("""select ended, output from tasks where kind='classify' and state='success'
-                           order by ended desc, rowid desc limit 1""").fetchone()
+                           and (? is null or id=?) order by ended desc, rowid desc limit 1""",
+                        (classification_id, classification_id)).fetchone()
     if not latest:
+        if classification_id is not None:
+            raise ValueError("指定的分类任务尚无成功结果")
         return []
     cards = []
     for card in json.loads(latest["output"] or "{}").get("cards", []):
@@ -157,7 +162,7 @@ def _recent(item):
     return day, at if at is not None else -1, observed
 
 
-def build_snapshot(db_path):
+def build_snapshot(db_path, *, classification_id=None):
     """Return one coherent snapshot, using a read-only SQLite connection."""
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -223,7 +228,7 @@ def build_snapshot(db_path):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
         records = _public_news(db, {k["term"]: k for k in keywords})
         news = sorted((r[0] for r in records.values()), key=_recent, reverse=True)
-        cards = sorted(_public_cards(db, records), key=_recent, reverse=True)
+        cards = sorted(_public_cards(db, records, classification_id), key=_recent, reverse=True)
 
     return {"generated_at": int(time.time()), "sources": list(sources.values()),
             "items": list(items.values()), "keywords": keywords, "news": news, "hotspots": cards}

@@ -17,6 +17,9 @@ def main():
     sub=p.add_subparsers(dest="command",required=True)
     public=sub.add_parser("export-public",help="从数据库生成仅含公开展示文件的压缩包")
     public.add_argument("--archive",required=True,help="输出 .tar.gz 路径")
+    refresh=sub.add_parser("refresh-public",help="单次免费采集国内官方来源和 B 站、按范围分类并导出游客包")
+    refresh.add_argument("--archive",required=True,help="输出 .tar.gz 路径")
+    refresh.add_argument("--bili-query",default="人工智能",help="B 站按发布时间排序的 AI 关键词")
     material=sub.add_parser("analyze-material",help="分析经授权的本地素材并关联已有内容")
     material.add_argument("platform",choices=["douyin","xiaohongshu","bilibili"])
     material.add_argument("external_id")
@@ -44,7 +47,12 @@ def main():
         write_release(args.db,args.archive)
         return
     store=Store(args.db)
-    if args.command=="serve":
+    if args.command=="refresh-public":
+        from intelligence.public_refresh import run
+        result=run(store,args.archive,args.bili_query)
+        print(pack(result))
+        return 0 if result["archive"] else 1
+    elif args.command=="serve":
         base=Path(store.path).parent
         keys=load_keys(base/"access.json")
         http=LocalServer(("127.0.0.1",args.port),store,keys)
@@ -107,4 +115,4 @@ def main():
             else:
                 p.error("任务不存在")
 if __name__=="__main__":
-    main()
+    sys.exit(main())

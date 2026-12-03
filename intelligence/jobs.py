@@ -212,17 +212,21 @@ def claim(store):
             if resumed.rowcount:
                 log(c,task,"queued","依赖任务已完成，沿用原审批恢复排队")
         candidates=c.execute("select * from tasks where state='queued' and due<=? order by due,created",(stamp(),)).fetchall()
-        for r in candidates:
-            states=[v[0] for v in c.execute("select state from deps join tasks on tasks.id=deps.parent where deps.task=?",(r["id"],))]
-            if any(s in FAILED for s in states):
-                change(c,r["id"],"blocked",DEPENDENCY_BLOCKED_MESSAGE)
-                continue
-            if any(s not in ("success","partial") for s in states):
-                continue
-            token=uid()
-            c.execute("update tasks set state='running',started=?,token=? where id=?",(stamp(),token,r["id"]))
-            log(c,r["id"],"running","执行器领取任务")
-            return r["id"],r["kind"],json.loads(r["input"]),token
+        return _claim_ready(c, candidates)
+
+
+def _claim_ready(c, candidates):
+    for r in candidates:
+        states=[v[0] for v in c.execute("select state from deps join tasks on tasks.id=deps.parent where deps.task=?",(r["id"],))]
+        if any(s in FAILED for s in states):
+            change(c,r["id"],"blocked",DEPENDENCY_BLOCKED_MESSAGE)
+            continue
+        if any(s not in ("success","partial") for s in states):
+            continue
+        token=uid()
+        c.execute("update tasks set state='running',started=?,token=? where id=?",(stamp(),token,r["id"]))
+        log(c,r["id"],"running","执行器领取任务")
+        return r["id"],r["kind"],json.loads(r["input"]),token
     return None
 
 def network(store, platform):
@@ -438,8 +442,16 @@ def settle_model(store,task,gen,cfg):
 
 def run_one(store,fetch=None,generate=None):
     job=claim(store)
-    if not job:
-        return None
+    return run_claimed(store, job, fetch, generate) if job else None
+
+
+def claim_created(c, task_id):
+    candidates = c.execute("select * from tasks where id=? and state='queued' and due<=?",
+                           (task_id, stamp())).fetchall()
+    return _claim_ready(c, candidates)
+
+
+def run_claimed(store, job, fetch=None, generate=None):
     task,kind,data,token=job
     result=None
     try:
@@ -447,7 +459,7 @@ def run_one(store,fetch=None,generate=None):
             cfg,terms=config(c),keywords(c)
             if kind == "classify":
                 from . import hotspots
-                cards = hotspots.cards(c)
+                cards = hotspots.cards(c, public_ai=data.get("scope") == "public_ai")
                 output = {"cards":cards, "count":len(cards), "keyword_version":digest(terms)}
             if kind in REPORTS:
                 output=insights.report(c,kind)

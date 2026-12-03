@@ -20,7 +20,13 @@ python3 -B app.py view-link
 
 访客可使用服务器 IP 直接查看，无需登录。[打开公开看板](https://43.106.102.166/ai-dashboard/)
 
-公开页按发布时的数据展示三个平台的内容、来源链接、历史互动快照和行业词库。页面标明快照导出时间。本地采集后的新增内容在下一次发布时对访客可见。访客访问只读取静态文件，采集和任务审批在本机后台进行。
+公开页按发布时的数据展示三个平台的内容、来源链接、历史互动快照和行业词库。行业资讯与教培热点使用国内大模型官网、云南及昆明政府官网，以及抖音、哔哩哔哩和小红书的 AI 相关记录。页面标明快照导出时间，游客页面在前台每 60 秒检查一次已发布数据。采集、分类和公开发布需另行运行。
+
+单次免费更新可从上一次发布所用的数据库运行。此命令读取国内官方来源、按发布时间搜索 B 站，并使用库中已有的抖音和小红书观测。只有本轮取得有效观测且分类成功才写出归档。命令输出逐来源的任务 ID、状态和快照数。服务器发布沿用下方流程。
+
+```sh
+python3 -B app.py --db data/public-live/intelligence.sqlite refresh-public --archive /tmp/edu-dashboard-public.tar.gz
+```
 
 更新时，先从当前数据库导出独立的发布包。
 
@@ -107,7 +113,7 @@ B 站已收录视频可用 `analyze-material bilibili 视频ID 字幕.vtt --prov
 “行业资讯”可单独采集公开订阅源并查看原始链接、发布与发现时间、分类及选题。订阅计划在“调度设置”选择来源和频率，默认关闭。一次性采集也可经 `POST /api/tasks` 或命令行提交。
 
 ```sh
-python3 app.py enqueue collect '{"platform":"webintel","scope":"feed","source":"github_codex"}'
+python3 app.py enqueue collect '{"platform":"webintel","scope":"feed","source":"deepseek_news"}'
 python3 app.py work --limit 1
 ```
 
