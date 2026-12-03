@@ -12,7 +12,7 @@ from .public_competitors import _label
 from .store import config, keywords, log, pack, stamp, uid
 
 
-VERSION = "education-video-structure-v1"
+VERSION = "education-video-structure-v2"
 METRICS = {"douyin":"likes", "xiaohongshu":"favorites", "bilibili":"views"}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS video_structure_policy (
@@ -200,6 +200,43 @@ def _questions(c,row):
     """,(q["snapshot_id"],q["sample_content_id"],q["evidence_id"])).fetchone()]
 
 
+def _reviewed_segments(row, material):
+    """Only the active, complete, source-bound file can supply a reviewed observation."""
+    result=material["result"]
+    annotations=result.get("observations")
+    if not isinstance(annotations,list):
+        return []
+    limit=min(result["expected_seconds"],result["measured_seconds"])
+    allowed={"people","emotion","narrative","opening","ending","visual_contrast"}
+    found={}
+    for entry in annotations:
+        if not isinstance(entry,dict):
+            continue
+        key=entry.get("dimension")
+        start,end=entry.get("start"),entry.get("end")
+        if not isinstance(key,str) or key not in allowed or not (_count(start) and _count(end) and start<end<=limit):
+            continue
+        if (key=="opening" and end>3) or (key=="ending" and start<max(0,limit-5)):
+            continue
+        text=_label(entry.get("observation"),300)
+        if not text:
+            continue
+        if key in ("people","emotion") and re.search(r"内心|真实动机|动机是|心理诊断|患有|inner thoughts|true motive|diagnos",text,re.I):
+            continue
+        if key=="emotion" and not re.search(r"外显|表情|面部|脸|眼|眉|嘴|笑|哭|泪|手|肩|姿态|动作|神态|音量|语速|语调|语气|声音|停顿|叹|哽咽|"
+                                            r"expression|smil|frown|tear|gestur|voice|pace|tone|pause|trembl|clench",text,re.I):
+            continue
+        digest=_hash([key,start,end,text])
+        eid=f"material:{material['id']}:review:{digest[:24]}"
+        found[eid]={"id":eid,"kind":"reviewed_segment","dimension":key,
+                    "label":f"人工逐时码核验 · {DIMENSIONS[key]} · {start:g}～{end:g} 秒",
+                    "start":start,"end":end,"observation":text,"observation_hash":digest,
+                    "material_id":material["id"],"sha256":material["sha256"],"source_version":material["version"],
+                    "parent_id":"material:"+str(material["id"]),"content_id":row["content_id"],"snapshot_id":row["snapshot_id"],
+                    "url":row["url"],"observed_at":material["observed_at"]}
+    return sorted(found.values(),key=lambda e:(e["start"],e["end"],e["id"]))
+
+
 def _decompose(row,materials,questions,vocab):
     body, native, url=row["body"],row["analysis"],row["url"]
     source="snapshot:"+str(row["snapshot_id"])
@@ -359,13 +396,27 @@ def _decompose(row,materials,questions,vocab):
     supported=bool(full and qids)
     set_dim("interaction",f"{len(qids)} 条已取得的提问表达了学习需求。" if supported else None,
             "只归因于这些提问；其他观众的动机及互动成因未知。" if supported else "缺少完整视频与可核验提问的联合证据，互动数不能推断动机。",[full_id,*qids] if supported else [])
+    if full:
+        reviewed=defaultdict(list)
+        for note in _reviewed_segments(row,full):
+            evidence.append(note)
+            reviewed[note["dimension"]].append(note)
+        for key,notes in reviewed.items():
+            previous=dims[key]
+            text="；".join(f"{n['start']:g}～{n['end']:g} 秒：{n['observation']}" for n in notes)
+            scope="人工记录的外显表情、动作或声音变化；不推断心理状态或动机。" if key=="emotion" else "来自绑定完整文件和时间码的人工观察，仅适用于标注片段。"
+            set_dim(key,(previous["value"]+" " if previous["value"] else "")+"人工观察："+text,
+                    (previous["reason"]+" " if previous["value"] else "")+scope,
+                    [*previous["evidence_ids"],*(n["id"] for n in notes)])
+        if reviewed:
+            levels.append("完整视频的人工逐时码观察")
     templates=[];adaptation=[]
     for key,(label,regex,steps) in TEMPLATES.items():
         hits=[(eid,area) for text,eid,area in texts if re.search(regex,text,re.I)]
         ids=list(dict.fromkeys(eid for eid,_ in hits))
         observed=[f"{area}中有{label}的文字标记。" for area in dict.fromkeys(area for _,area in hits)]
         if hits and dims["narrative"]["value"]:
-            observed.append("对应字幕样本顺序："+dims["narrative"]["value"])
+            observed.append("带时间码的叙事观察："+dims["narrative"]["value"])
             ids=list(dict.fromkeys([*ids,*dims["narrative"]["evidence_ids"]]))
         templates.append({"key":key,"label":label,"matched":True if hits else None,"evidence_ids":ids,
                           "reason":"、".join(dict.fromkeys(area for _,area in hits))+"中出现类型线索，未验证全片归类。" if hits else "当前材料不足以判断此类型。",

@@ -105,6 +105,49 @@ class StructureTests(unittest.TestCase):
             self.assertTrue(set(entry["evidence_ids"])<=evidence)
         self.assertEqual(structures.candidates(self.c,{"q":"RAG"})["items"][0]["report_id"],later["id"])
 
+    def test_reviewed_visual_performance_is_bound_to_the_full_material_and_timecodes(self):
+        self.collect()
+        row,=structures.candidates(self.c)["items"]
+        notes=[{"dimension":"people","start":1,"end":2.5,"observation":"人物抬手指向操作区域。"},
+               {"dimension":"emotion","start":3,"end":5,"observation":"表情从微笑转为皱眉，语速随之放慢。"},
+               {"dimension":"narrative","start":4,"end":8,"observation":"画面先呈现待办问题，再演示一次点击。"},
+               {"dimension":"opening","start":0.5,"end":2,"observation":"开场出现左右排列的两组样本。"},
+               {"dimension":"ending","start":18,"end":19,"observation":"收尾停在结果列表。"},
+               {"dimension":"visual_contrast","start":5,"end":7,"observation":"左右两侧呈现冷暖色块。"}]
+        self.full(row,observations=[*reversed(notes),notes[0]])
+        doc=structures.analyze(self.c,row["content_id"])
+        annotated=[e for e in doc["evidence"] if e["kind"]=="reviewed_segment"]
+        self.assertEqual(len(annotated),6)
+        self.assertEqual([e["start"] for e in annotated],sorted(e["start"] for e in annotated))
+        dims={d["key"]:d for d in doc["dimensions"]}
+        for e in annotated:
+            self.assertEqual((e["content_id"],e["snapshot_id"],e["url"],e["sha256"]),
+                             (row["content_id"],row["snapshot_id"],row["url"],"b"*64))
+            self.assertIn("人工逐时码核验",e["label"])
+            self.assertIn(e["id"],dims[e["dimension"]]["evidence_ids"])
+            self.assertIn(e["observation"],dims[e["dimension"]]["value"])
+        self.assertIn("外显",dims["emotion"]["reason"])
+        self.assertIn("明暗跨度",dims["visual_contrast"]["value"])
+        self.assertEqual(structures.analyze(self.c,row["content_id"])["id"],doc["id"])
+
+    def test_review_notes_cannot_promote_partial_media_or_unobserved_intervals(self):
+        self.collect()
+        row,=structures.candidates(self.c)["items"]
+        positive={"dimension":"people","start":1,"end":2,"observation":"人物抬手指向画面。"}
+        self.material(row,"first_three_seconds","opening-gray-2fps-v1",{"observations":[positive]})
+        partial=structures.analyze(self.c,row["content_id"])
+        self.assertFalse(any(e["kind"]=="reviewed_segment" for e in partial["evidence"]))
+        self.full(row,observations=[dict(positive,start=-1),dict(positive,end=21),dict(positive,start=True),
+                                    dict(positive,dimension="opening",end=4),dict(positive,dimension="ending"),
+                                    dict(positive,dimension="interaction"),dict(positive,observation=""),
+                                    dict(positive,dimension="emotion",observation="他很焦虑。"),
+                                    dict(positive,dimension="emotion",observation="他的真实动机是吸引注意力。")])
+        doc=structures.analyze(self.c,row["content_id"])
+        self.assertTrue(doc["scope"]["complete_video"])
+        self.assertFalse(any(e["kind"]=="reviewed_segment" for e in doc["evidence"]))
+        self.assertIsNone(next(d for d in doc["dimensions"] if d["key"]=="people")["value"])
+        self.assertEqual(doc["version"],partial["version"]+1)
+
     def test_no_cross_platform_count_no_substitute_for_rank_and_no_image_promotion(self):
         self.collect((100,200,300))
         self.assertEqual(structures.candidates(self.c)["total"],0)
