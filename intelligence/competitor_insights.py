@@ -50,7 +50,7 @@ def author_ids(platform, raw, body=None, *, withheld=()):
     # A normalized author ID may only supplement an observation of the same snapshot.
     if not ids and body and not hidden.intersection({"author.uid", "author.sec_uid", "user.user_id", "user.userId", "user.idstr"}) and _str_id(body.get("author_id")):
         ids.add(_str_id(body["author_id"]))
-    return ids
+    return {value.lower() for value in ids} if platform == "xiaohongshu" else ids
 
 
 def _timestamp(value):
@@ -164,7 +164,8 @@ def _manual(c, ac):
         record["title_format"] = record["title_format"] or _title_form(record["title"])
         record["evidence"] = {"id":entry["id"], "kind":"authorized_observation", "provenance":entry.get("provenance"),
                               "source_url":entry.get("source_url") or entry["url"], "url":entry["url"],
-                              "observed_at":entry["observed_at"]}
+                              "observed_at":entry["observed_at"],
+                              "collected_at":entry.get("recorded_at") or entry["observed_at"]}
         yield record
 
 

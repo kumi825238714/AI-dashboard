@@ -61,6 +61,7 @@ class CompetitorInsightsTests(unittest.TestCase):
         self.assertEqual(insights.author_ids("bilibili",{"mid":38},{"author_id":"999"}),{"38"})
         self.assertEqual(insights.author_ids("douyin",{"author":{"sec_uid":"abc","uid":123}}),{"abc","123"})
         self.assertEqual(insights.author_ids("xiaohongshu",{"note_card":{"user":{"userId":"native-id"}}}),{"native-id"})
+        self.assertEqual(insights.author_ids("xiaohongshu",{"user":{"id":"ABCD"}}),{"abcd"})
         self.assertFalse(insights.author_ids("douyin",{"approximate":[{"field":"author.id"}],"author":{"id":"12"}}))
 
     def test_anomaly_uses_prior_distinct_works_and_freezes_observed_comparison(self):
@@ -103,6 +104,28 @@ class CompetitorInsightsTests(unittest.TestCase):
         self.manual(ac,"dd",1,2,{"likes":0})
         with self.assertRaises(LookupError):
             insights.research(self.c,ac["id"],"cc")
+
+    def test_late_entry_is_only_available_after_server_recording(self):
+        ac = self.account("weibo","330")
+        self.manual(ac,"a",0,1,{"likes":10})
+        high = self.manual(ac,"high",3,4,{"likes":100})
+        late = self.manual(ac,"b",1,2,{"likes":20})
+        data = competitors.manual_observations(self.c, ac["id"])
+        # Imported observations may have been measured well before receipt.
+        for row in data:
+            day = 5 if row["id"] == late["id"] else 4
+            row["recorded_at"] = self.at + day * 86400
+        with patch.object(competitors,"manual_observations",return_value=data):
+            before = insights.detail(self.c,ac["id"])
+            self.assertEqual(before["anomalies"],[])
+            self.assertEqual(before["items"][0]["evidence"]["collected_at"],self.at+4*86400)
+        newest = self.manual(ac,"high",3,6,{"likes":120})
+        fresh = dict(newest, recorded_at=self.at+6*86400)
+        with patch.object(competitors,"manual_observations",return_value=[*data, fresh]):
+            anomaly = insights.research(self.c,ac["id"],"high")
+        self.assertEqual(anomaly["evidence"]["id"],newest["id"])
+        self.assertNotEqual(anomaly["evidence"]["id"],high["id"])
+        self.assertEqual(anomaly["sample_count"],2)
 
     def test_note_question_links_its_own_evidence(self):
         author="9"*24
