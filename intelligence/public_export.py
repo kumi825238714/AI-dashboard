@@ -165,7 +165,11 @@ def _public_cards(db, records, classification_id=None, scoring_id=None):
             # The operational dashboard retains the full frozen source evidence.
             cards[-1]["value_score"] = {
                 "total_score": value["total_score"], "status": value["status"], "pool": value["pool"],
-                "confidence_level": value["confidence_level"], "computed_at": value["computed_at"],
+                "confidence": value["confidence"], "confidence_level": value["confidence_level"],
+                "computed_at": value["computed_at"], "policy_version": run["policy"]["version"],
+                "gate_reasons": [_public_text(reason) for reason in value["gate_reasons"]],
+                "indicators": {key: {"value": fact["value"], "reason": _public_text(fact["reason"])}
+                               for key, fact in value["indicators"].items()},
                 "missing": value["missing"],
                 "factors": {key: {**{field: fact[field] for field in ("value","weight","effective_weight")},
                                   "reason": _public_text(fact["reason"])}
@@ -249,7 +253,9 @@ def build_snapshot(db_path, *, classification_id=None, scoring_id=None, baseline
         """):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
         records = _public_news(db, {k["term"]: k for k in keywords})
+        from . import public_competitors
         snapshot = {"generated_at": int(time.time()), "sources": list(sources.values()),
+                    "competitors": public_competitors.build(db),
                     "items": list(items.values()), "keywords": keywords,
                     "news": [r[0] for r in records.values()], "hotspots": _public_cards(db, records, classification_id, scoring_id)}
         if baseline is not None:

@@ -24,6 +24,7 @@ STATE = Path("/var/lib/edu-dashboard-refresh")
 PUBLIC = Path("/srv/edu-dashboard-public")
 BASELINE = Path("/opt/edu-dashboard-refresh/baseline/dashboard.json")
 ASSET_NAMES = frozenset((*ASSETS, "dashboard.json"))
+COMPETITOR_SEED = Path(__file__).resolve().parents[1] / "deploy/hourly/competitor_seed.json"
 
 
 def current_release(public):
@@ -38,9 +39,11 @@ def current_release(public):
 def validate_guest_data(data):
     if not isinstance(data, dict) or type(data.get("generated_at")) is not int:
         raise ValueError("缺少快照导出时间")
-    for name in ("sources", "items", "keywords", "news", "hotspots"):
+    for name in ("sources", "items", "keywords", "news", "hotspots", "competitors"):
         if not isinstance(data.get(name), list):
             raise ValueError("公开快照缺少记录列表")
+    from .public_competitors import validate
+    validate(data["competitors"])
     official = {src["label"]: k for k, src in SOURCES.items() if src.get("public_ai")}
     social = {v: k for k, v in PLATFORM_NAMES.items()}
     for section in ("news", "hotspots"):
@@ -101,6 +104,10 @@ def install_release(archive, public, old):
         temporary.unlink(missing_ok=True)
     return {"release": sha, "previous_release": old.name, "generated_at": data["generated_at"],
             "news": len(data["news"]), "hotspots": len(data["hotspots"]),
+            "scored_hotspots": sum(row.get("value_score", {}).get("total_score") is not None for row in data["hotspots"]),
+            "competitor_accounts": len(data["competitors"]),
+            "competitor_works": sum(len(a["items"]) for a in data["competitors"]),
+            "competitor_observations": sum(len(w["history"]) for a in data["competitors"] for w in a["items"]),
             "json_sha256": hashlib.sha256(assets["dashboard.json"]).hexdigest()}
 
 
@@ -110,7 +117,7 @@ def save_receipt(path, report):
     os.replace(temp, path)
 
 
-def execute(state=STATE, public=PUBLIC, baseline=BASELINE):
+def execute(state=STATE, public=PUBLIC, baseline=BASELINE, *, competitor_seed_path=None):
     """The timer, a catch-up trigger and operator retries share the same lock."""
     with (state / "refresh.lock").open("a") as lock:
         try:
@@ -138,6 +145,10 @@ def execute(state=STATE, public=PUBLIC, baseline=BASELINE):
             ledger_query = "select (select count(*) from datax_calls), (select count(*) from cost_ledger)"
             with store.connect() as db:
                 before = tuple(db.execute(ledger_query).fetchone())
+            if competitor_seed_path is not None:
+                from . import competitor_seed, free_peer_refresh
+                report["competitor_seed"] = competitor_seed.seed_if_needed(store, competitor_seed_path)
+                report["competitor_refresh"] = free_peer_refresh.run(store)
             with tempfile.TemporaryDirectory(dir=state) as work:
                 package = Path(work) / "guest.tar.gz"
                 result = public_refresh.run(store, package, "人工智能", baseline=baseline)
@@ -147,8 +158,9 @@ def execute(state=STATE, public=PUBLIC, baseline=BASELINE):
                               datax_calls=after[0] - before[0], model_calls=after[1] - before[1])
                 if before != after:
                     raise RuntimeError("免费刷新出现额外计费流水")
-                if not result["archive"] or (result["classification"] or {}).get("state") != "success":
-                    raise ValueError("本轮采集或分类未成功，沿用上一版")
+                if (not result["archive"] or (result["classification"] or {}).get("state") != "success"
+                        or (result.get("scoring") or {}).get("state") != "success"):
+                    raise ValueError("本轮采集、分类或评分未成功，沿用上一版")
                 report.update(install_release(package, public, old))
             report.update(state="published", finished=time.time())
             save_receipt(done, report)
@@ -160,7 +172,7 @@ def execute(state=STATE, public=PUBLIC, baseline=BASELINE):
 
 def main():
     os.umask(0o077)
-    report = execute()
+    report = execute(competitor_seed_path=COMPETITOR_SEED)
     print(json.dumps(report, ensure_ascii=False), flush=True)
     return int(report["state"] == "failed")
 

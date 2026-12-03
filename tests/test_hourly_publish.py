@@ -27,7 +27,7 @@ class HourlyPublishTests(unittest.TestCase):
 
     def write_guest(self, path, site="https://www.douyin.com/video/123"):
         row = {"title": "人工智能入门", "url": site, "source": "抖音"}
-        payload = {"generated_at": 10, "sources": [], "items": [], "keywords": [],
+        payload = {"generated_at": 10, "sources": [], "items": [], "keywords": [], "competitors": [],
                    "news": [row], "hotspots": [{**row, "category": "A"}]}
         with tarfile.open(path, "w:gz") as tar:
             for name in sorted(hourly.ASSET_NAMES):
@@ -36,7 +36,7 @@ class HourlyPublishTests(unittest.TestCase):
                 entry.size = len(content)
                 tar.addfile(entry, io.BytesIO(content))
         return {"archive": str(path), "collections": [{"count": 1}],
-                "classification": {"state": "success", "task": "test"}}
+                "classification": {"state": "success", "task": "test"}, "scoring": {"state": "success"}}
 
     def test_switch_once_preserving_old_and_receipt(self):
         def refresh(store, archive, query, *, baseline):

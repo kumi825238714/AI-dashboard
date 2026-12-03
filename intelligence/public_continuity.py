@@ -1,5 +1,6 @@
 """Carry the first cloud installation's previously published observations forward."""
 import hashlib
+import gzip
 import json
 from collections import Counter
 from pathlib import Path
@@ -17,7 +18,16 @@ def read_baseline(path):
     data = Path(path).read_bytes()
     if hashlib.sha256(data).hexdigest() != BASELINE_SHA256:
         raise ValueError("云端初始公开快照与已验收的 SHA-256 不符")
-    return json.loads(data)
+    baseline = json.loads(data)
+    archive = Path(__file__).resolve().parents[1] / "deploy/hourly/baseline-scores.json.gz"
+    with gzip.open(archive, "rt", encoding="utf-8") as handle:
+        historical = json.load(handle)
+    if historical["baseline_sha256"] == hashlib.sha256(data).hexdigest():
+        for card in baseline["hotspots"]:
+            score = historical["scores"].get(card["url"])
+            if score:
+                card["value_score"] = score
+    return baseline
 
 
 def _url_key(url):

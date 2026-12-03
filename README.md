@@ -208,3 +208,7 @@ readlink /srv/edu-dashboard-public/current
 | 扫描库存、查询异常研究任务 | 运营或管理员 `POST /api/tasks`，提交 `{"kind":"competitor_scan","input":{"account_id":"账号ID"}}`，通过 `GET /api/tasks/{id}` 查询结果和日志 |
 
 数据库新增 `competitor_group`、`competitor_account` 和 `competitor_observation`。采集证据及快照沿用原表，分析和研究沿用任务、依赖和日志表。同行监控的运营接口需要登录。
+
+原公网看板在 `/ai-dashboard/#scores` 提供评分与来源，在 `/ai-dashboard/#competitors` 提供同行账号、原文和作品历史。游客读取静态快照，账号管理与费用审批继续在运营端进行。
+
+云端运行包首次加载已验收的四个账号和九次真实观测，记录初始化回执。每次免费刷新会处理已到期的同行任务，并在分类和评分成功后切换整份游客快照。抖音、小红书与微博的历史保留实际观测日期。旧版已发布热点沿用同一证据对应的初始策略评分，云端重新取得和分类的内容使用本轮分数。
