@@ -162,7 +162,7 @@ def _recent(item):
     return day, at if at is not None else -1, observed
 
 
-def build_snapshot(db_path, *, classification_id=None):
+def build_snapshot(db_path, *, classification_id=None, baseline=None):
     """Return one coherent snapshot, using a read-only SQLite connection."""
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -227,8 +227,12 @@ def build_snapshot(db_path, *, classification_id=None):
         """):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
         records = _public_news(db, {k["term"]: k for k in keywords})
-        news = sorted((r[0] for r in records.values()), key=_recent, reverse=True)
-        cards = sorted(_public_cards(db, records, classification_id), key=_recent, reverse=True)
-
-    return {"generated_at": int(time.time()), "sources": list(sources.values()),
-            "items": list(items.values()), "keywords": keywords, "news": news, "hotspots": cards}
+        snapshot = {"generated_at": int(time.time()), "sources": list(sources.values()),
+                    "items": list(items.values()), "keywords": keywords,
+                    "news": [r[0] for r in records.values()], "hotspots": _public_cards(db, records, classification_id)}
+        if baseline is not None:
+            from .public_continuity import carry_forward, read_baseline
+            carry_forward(snapshot, read_baseline(baseline), db, stale_hours)
+        for name in ("news", "hotspots"):
+            snapshot[name].sort(key=_recent, reverse=True)
+        return snapshot

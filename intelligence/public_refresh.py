@@ -23,7 +23,7 @@ def _execute(store, kind, inputs, parents=(), fetch=None):
             "message": output.get("message")}
 
 
-def run(store, archive, query, *, fetch=None):
+def run(store, archive, query, *, fetch=None, baseline=None):
     if not query.strip() or len(query) > 256:
         raise ValueError("请填写 1 至 256 字的 B 站 AI 搜索词")
     feeds = [key for key, info in SOURCES.items() if info.get("public_ai")]
@@ -45,6 +45,6 @@ def run(store, archive, query, *, fetch=None):
         classification = _execute(store, "classify", {"scope": "public_ai"}, observed)
         result["classification"] = classification
         if classification["state"] == "success":
-            write_release(store.path, archive, classification_id=classification["task"])
+            write_release(store.path, archive, classification_id=classification["task"], baseline=baseline)
             result["archive"] = str(archive)
     return result

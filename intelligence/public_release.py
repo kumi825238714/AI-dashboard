@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = {"index.html": ROOT / "public_web/index.html", "public.js": ROOT / "public_web/public.js",
           "style.css": ROOT / "web/style.css"}
 
-def write_release(db_path, archive, *, classification_id=None):
+def write_release(db_path, archive, *, classification_id=None, baseline=None):
     output = Path(archive)
     if not output.name.endswith(".tar.gz") or output.resolve() == Path(db_path).resolve():
         raise ValueError("请提供独立的 .tar.gz 归档路径")
-    snapshot = build_snapshot(db_path, classification_id=classification_id)
+    snapshot = build_snapshot(db_path, classification_id=classification_id, baseline=baseline)
     public = {name: source.read_bytes() for name, source in ASSETS.items()}
     public["dashboard.json"] = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     output.parent.mkdir(parents=True, exist_ok=True)
