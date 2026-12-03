@@ -42,7 +42,7 @@ PROFILES = {"douyin": "https://www.douyin.com/user/", "xiaohongshu": "https://ww
             "bilibili": "https://space.bilibili.com/", "weibo": "https://weibo.com/u/"}
 METRICS = {"douyin": ("views", "likes", "comments", "favorites", "shares", "followers"),
            "xiaohongshu": tuple(xiaohongshu.METRICS), "bilibili": tuple(bilibili.METRICS),
-           "weibo": ("views", "likes", "comments", "shares", "followers")}
+           "weibo": ("views", "likes", "comments", "reposts", "shares", "followers")}
 KINDS = {"creator", "institution", "paid_knowledge", "other"}
 OPTIONS = {"kind": "other", "group_id": None, "enabled": True, "interval_minutes": 120,
            "min_samples": 5, "outlier_ratio": 3}

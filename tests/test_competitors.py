@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from intelligence import competitors as cp
-from intelligence.store import Store
+from intelligence.store import Store, pack
 
 
 class CompetitorRegistryTest(unittest.TestCase):
@@ -101,6 +101,19 @@ class CompetitorRegistryTest(unittest.TestCase):
         rival = self.add(author="12346")
         with self.assertRaises(ValueError):
             cp.add_observation(self.c, rival["id"], self.work(rival, observed_at=1700000200))
+
+    def test_uploaded_work_must_agree_with_native_snapshot_author(self):
+        correct = self.add("bilibili", "123")
+        other = self.add("bilibili", "124")
+        work = "BV1ab411c7hL"
+        url = f"https://www.bilibili.com/video/{work}/"
+        self.c.execute("INSERT INTO raw_content(id,platform,external_id,body,first_seen,last_seen) VALUES(?,?,?,?,1,1)",
+                       ("work", "bilibili", work, pack({"author_id": "124"})))
+        self.c.execute("""INSERT INTO metric_snapshot(content,at,metrics,derived,raw,analysis)
+                       VALUES('work',1,'{}','{}',?,'{}')""", (pack({"owner": {"mid": "123"}}),))
+        with self.assertRaisesRegex(ValueError, "其他原生作者"):
+            cp.add_observation(self.c, other["id"], self.work(other, work, url))
+        self.assertTrue(cp.add_observation(self.c, correct["id"], self.work(correct, work, url))["inserted"])
 
     def test_reject_duplicate_accounts_and_invalid_configs(self):
         a = self.add()
