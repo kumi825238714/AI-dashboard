@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "accounts": [
+    {
+      "platform": "bilibili",
+      "external_id": "68963288",
+      "name": "柚子站长",
+      "works": [
+        {
+          "external_id": "BV1nepu6nENE",
+          "url": "https://www.bilibili.com/video/BV1nepu6nENE/",
+          "title": "从零用上GPT6+Codex！保姆级注册/安装/使用/订阅教程，以及各种疑难杂症解决方法！",
+          "published_at": 1791637208.0,
+          "provenance": "哔哩哔哩作品公开信息的历史采集记录，已核对原文链接及平台作者标识。",
+          "media_type": "video",
+          "history": [
+            {
+              "observed_at": 1796316040.5239522,
+              "metrics": {
+                "views": 887892,
+                "likes": 12611,
+                "coins": 3045,
+                "favorites": 31360,
+                "danmaku": 340,
+                "comments": 2463,
+                "shares": 3852
+              }
+            },
+            {
+              "observed_at": 1796312437.6673725,
+              "metrics": {
+                "views": 887011,
+                "likes": 12599,
+                "favorites": 31317,
+                "danmaku": 340,
+                "comments": 2464
+              }
+            }
+          ]
+        },
+        {
+          "external_id": "BV1c2496REik",
+          "url": "https://www.bilibili.com/video/BV1c2496REik/",
+          "title": "Codex保姆级安装教程，以及各种常见问题解决方案！让你快速用上Codex！",
+          "published_at": 1787831836.0,
+          "provenance": "哔哩哔哩作品公开信息的历史采集记录，已核对原文链接及平台作者标识。",
+          "media_type": "video",
+          "history": [
+            {
+              "observed_at": 1796316039.677305,
+              "metrics": {
+                "views": 848641,
+                "likes": 13593,
+                "coins": 3125,
+                "favorites": 27568,
+                "danmaku": 167,
+                "comments": 1636,
+                "shares": 4914
+              }
+            },
+            {
+              "observed_at": 1796312437.6673725,
+              "metrics": {
+                "views": 847910,
+                "likes": 13580,
+                "favorites": 27549,
+                "danmaku": 167,
+                "comments": 1635
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "platform": "xiaohongshu",
+      "external_id": "69e0670d00000000330275ab",
+      "name": "谢慢慢97",
+      "works": [
+        {
+          "external_id": "6ae0b008000000002a01da7a",
+          "url": "https://www.xiaohongshu.com/discovery/item/6ae0b008000000002a01da7a",
+          "title": "AI反焦虑：普通人应该如何学习AI",
+          "published_at": 1793110024.0,
+          "provenance": "小红书作品公开信息的历史采集记录，已核对原文链接及平台作者标识。",
+          "media_type": "video",
+          "history": [
+            {
+              "observed_at": 1796313887.064,
+              "metrics": {
+                "likes": 2499,
+                "comments": 61,
+                "favorites": 3665,
+                "shares": 284
+              }
+            }
+          ]
+        },
+        {
+          "external_id": "6ac9e9b8000000001500c9da",
+          "url": "https://www.xiaohongshu.com/discovery/item/6ac9e9b8000000001500c9da",
+          "title": "AI小白必看！5分钟弄懂Skill！",
+          "published_at": 1791617465.0,
+          "provenance": "小红书作品公开信息的历史采集记录，已核对原文链接及平台作者标识。",
+          "media_type": "video",
+          "history": [
+            {
+              "observed_at": 1796313897.891,
+              "metrics": {
+                "likes": 11060,
+                "comments": 127,
+                "favorites": 11554,
+                "shares": 1121
+              }
+            },
+            {
+              "observed_at": 1796313887.064,
+              "metrics": {
+                "likes": 11060,
+                "comments": 127,
+                "favorites": 11554,
+                "shares": 1121
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "platform": "douyin",
+      "external_id": "MS4wLjABAAAAUZOrC-cla0VArZEwf01wsg6tj2_bEoQU5OhN36_uxX8",
+      "name": "Cheery",
+      "works": [
+        {
+          "external_id": "7652970718400971185",
+          "url": "https://www.douyin.com/video/7652970718400971185",
+          "title": "普通人从零开始学 AI，到底应该从哪里入门。",
+          "published_at": 1781846098.0,
+          "provenance": "抖音作品公开信息的历史采集记录，已核对原文链接及平台作者标识。",
+          "media_type": "video",
+          "history": [
+            {
+              "observed_at": 1796313863.397,
+              "metrics": {
+                "likes": 3502,
+                "comments": 224,
+                "favorites": 3099,
+                "shares": 512,
+                "followers": 11078
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "platform": "weibo",
+      "external_id": "6105753431",
+      "name": "量子位",
+      "works": [
+        {
+          "external_id": "Q6FEAeDiG",
+          "url": "https://weibo.com/6105753431/Q6FEAeDiG",
+          "title": "量子位分享用提示词生成电子产品拆解图的方法",
+          "published_at": null,
+          "provenance": "核对量子位公开主页的历史页面 https://weibo.com/qbitai （作品原文链接与署名来自主页）。本次复核未取得当前互动数据或完整发布时间。",
+          "category": "AI 绘画",
+          "history": [
+            {
+              "observed_at": 1796335784.241481,
+              "metrics": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
