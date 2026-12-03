@@ -37,7 +37,8 @@ class PublicExportTests(unittest.TestCase):
             con.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('task','collect','success','PRIVATE',0,0)")
             con.execute("INSERT INTO collection_status(task,platform,scope,status,message,count,at) VALUES('task','douyin','keyword','partial','PRIVATE',1,2)")
         result = public_export.build_snapshot(self.db)
-        self.assertEqual(set(result), {"generated_at", "sources", "items", "keywords"})
+        self.assertEqual(set(result), {"generated_at", "sources", "items", "keywords", "news"})
+        self.assertEqual(result["news"], [])
         self.assertNotIn("PRIVATE", json.dumps(result))
         by_platform = {item["platform"]: item for item in result["items"]}
         self.assertEqual(len(by_platform), 3)
@@ -54,6 +55,48 @@ class PublicExportTests(unittest.TestCase):
         self.assertTrue(all(s["content_count"] == 1 for s in result["sources"]))
         self.assertEqual(result["sources"][0]["status"], "partial")
         self.assertEqual(set(result["keywords"][0]), {"term", "category", "subcategory"})
+
+    def test_public_news_requires_first_party_collection_and_projects_latest_labels(self):
+        source = public_export.SOURCES["github_codex"]
+        release = "https://github.com/openai/codex/releases/tag/v1"
+        body = {"url": release + "?access_token=PRIVATE#PRIVATE", "title": "Codex 更新",
+                "source_type": "official_release", "credibility": "first_party", "source_id": "github_codex",
+                "publisher_id": source["publisher_id"], "published_at": "2026-01-01T00:00:00Z",
+                "description": "PRIVATE", "raw": "PRIVATE"}
+        analysis = {"matched_terms": ["Codex"], "education_categories": [
+            {"category": "开发工具", "subcategory": "编程助手", "internal": "PRIVATE"}], "topic_ideas": ["PRIVATE"]}
+        with self.store.tx() as con:
+            for task, kind, feed_url in [("feed", "collect", source["url"]), ("manual", "import", source["url"]),
+                                         ("other-feed", "collect", "https://elsewhere.test/")]:
+                con.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES(?,?,?,?,0,0)",
+                            (task, kind, "success", pack({"source": "github_codex"})))
+                con.execute("INSERT INTO source_evidence VALUES(?,?,'webintel',?,2,'PRIVATE','PRIVATE')",
+                            (task, task, feed_url))
+            for ext, updates, evidence in [
+                ("ok", {}, "feed"),
+                ("manual", {"title": "PRIVATE"}, "manual"),
+                ("wrong-feed", {"title": "PRIVATE"}, "other-feed"),
+                ("wrong-host", {"url": "https://github.com.test/openai/codex/releases/tag/v1"}, "feed"),
+                ("wrong-repo", {"url": "https://github.com/other/codex/releases/tag/v1"}, "feed"),
+                ("unverified", {"credibility": "待核验"}, "feed"),
+                ("authorized", {"source_type": "授权文章导入"}, "feed"),
+                ("publisher", {"publisher_id": "elsewhere"}, "feed"),
+            ]:
+                self.add_item(con, "webintel", ext, dict(body, **updates), [(1, {}), (2, {})])
+                content = "webintel:" + ext
+                con.execute("UPDATE metric_snapshot SET evidence='feed', analysis=? WHERE content=? AND at=1",
+                            (pack({"matched_terms": ["PRIVATE"]}), content))
+                con.execute("UPDATE metric_snapshot SET evidence=?, analysis=? WHERE content=? AND at=2",
+                            (evidence, pack(analysis), content))
+        result = public_export.build_snapshot(self.db)
+        self.assertEqual(result["items"], [])
+        self.assertEqual(len(result["sources"]), 3)
+        self.assertEqual(result["news"], [{
+            "title": "Codex 更新", "url": release, "source": source["label"], "source_type": "official_release",
+            "published_at": 1767225600, "last_seen": 2, "matched_terms": ["Codex"],
+            "categories": [{"category": "开发工具", "subcategory": "编程助手"}],
+        }])
+        self.assertNotIn("PRIVATE", json.dumps(result))
 
     def test_empty_safe_link_for_unverified_id_and_no_implicit_creation(self):
         with self.store.tx() as con:

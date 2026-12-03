@@ -6,11 +6,14 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .bilibili import VIDEO_ID
 from .catalog import PLATFORMS
 from .insights import snapshot_metrics
+from .webintel import SOURCES, valid_article_url
 from .xiaohongshu import NOTE_ID
 
 
@@ -53,6 +56,65 @@ def _number(value):
     if type(value) is float and math.isfinite(value) and value >= 0:
         return value
     return None
+
+
+def _published_time(value):
+    if isinstance(value, str):
+        try:
+            published = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if published.tzinfo:
+                return published.timestamp()
+        except (ValueError, OSError, OverflowError):
+            pass
+    return None
+
+
+def _public_news(db):
+    news = []
+    for row in db.execute("""
+        SELECT r.body, s.at, s.analysis, e.source_url,
+               json_extract(t.input, '$.source') AS subscription
+          FROM raw_content r
+          JOIN metric_snapshot s ON s.id = (
+              SELECT id FROM metric_snapshot WHERE content=r.id ORDER BY at DESC LIMIT 1)
+          JOIN source_evidence e ON e.id=s.evidence AND e.platform='webintel'
+          JOIN tasks t ON t.id=e.task AND t.kind='collect'
+         WHERE r.platform='webintel'
+         ORDER BY s.at DESC, r.id
+    """):
+        body = json.loads(row["body"])
+        source_id = row["subscription"]
+        source = SOURCES.get(source_id)
+        if not source or body.get("source_id") != source_id or row["source_url"] != source["url"]:
+            continue
+        if (source["source_type"] not in {"official_news", "official_release"}
+                or body.get("source_type") != source["source_type"] or body.get("credibility") != "first_party"
+                or body.get("publisher_id") != source["publisher_id"]):
+            continue
+        title = _public_text(body.get("title"))
+        url = body.get("url")
+        if not title or not valid_article_url(source_id, url):
+            continue
+        # These feeds identify articles by path. Tracking and credential query
+        # parameters, and fragments, have no place in the anonymous bundle.
+        link = urlsplit(url)._replace(query="", fragment="")
+        if TOKEN.search(unquote(link.path)):
+            continue
+        analysis = json.loads(row["analysis"])
+        if not isinstance(analysis, dict):
+            analysis = {}
+        categories = analysis.get("education_categories")
+        terms = analysis.get("matched_terms")
+        news.append({"title": title, "url": link.geturl(), "source": source["label"],
+                     "source_type": source["source_type"], "published_at": _published_time(body.get("published_at")),
+                     "last_seen": _number(row["at"]),
+                     "categories": [{key: _public_text(c.get(key)) for key in ("category", "subcategory")}
+                                    for c in categories if isinstance(c, dict) and _public_text(c.get("category"))]
+                                   if isinstance(categories, list) else [],
+                     "matched_terms": [text for term in terms if (text := _public_text(term))]
+                                      if isinstance(terms, list) else []})
+    news.sort(key=lambda item: item["published_at"] or item["last_seen"] or 0, reverse=True)
+    return news
 
 
 def build_snapshot(db_path):
@@ -114,6 +176,7 @@ def build_snapshot(db_path):
               FROM keywords ORDER BY category, subcategory, term
         """):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
+        news = _public_news(db)
 
     return {"generated_at": int(time.time()), "sources": list(sources.values()),
-            "items": list(items.values()), "keywords": keywords}
+            "items": list(items.values()), "keywords": keywords, "news": news}
