@@ -311,6 +311,16 @@ class HttpTests(unittest.TestCase):
                     with e:return e.code,json.load(e)
             try:
                 self.assertEqual(call("overview")[0],401)
+                local={"X-Local-Dashboard":"view","Sec-Fetch-Site":"same-origin"}
+                self.assertEqual(call("overview",extra=local)[1]["role"],"viewer")
+                self.assertEqual(call("dashboard",extra=local)[0],200)
+                self.assertEqual(server.sessions,{})
+                self.assertEqual(call("overview",role="editor",extra=local)[1]["role"],"editor")
+                self.assertEqual(call("tasks","POST",{"kind":"daily"},extra=local)[0],401)
+                self.assertEqual(call("audit",extra=local)[0],404)
+                for foreign in ({"Sec-Fetch-Site":"cross-site"},{"Forwarded":"for=192.0.2.1"},
+                                {"Origin":"http://elsewhere.test"},{"Authorization":"Bearer invalid"}):
+                    self.assertEqual(call("overview",extra={**local,**foreign})[0],401)
                 self.assertEqual(call("overview",role="viewer")[0],200)
                 self.assertEqual(call("overview",role="admin",extra={"Host":"example.org"})[0],403)
                 self.assertEqual(call("tasks","POST",{"kind":"daily"},"viewer")[0],403)

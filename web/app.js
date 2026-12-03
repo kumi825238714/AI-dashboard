@@ -20,10 +20,10 @@ const select=(options,v)=>Object.entries(options).map(([k,n])=>`<option value="$
 const input=(label,key,v="",type="text",more="")=>`<label>${esc(label)}<input name="${key}" type="${type}" value="${esc(v)}" ${more}></label>`;
 const check=(label,key,on)=>`<label class="check"><input name="${key}" type="checkbox" ${on?"checked":""}>${esc(label)}</label>`;
 const list=v=>v.split(/[\n，,]/).map(s=>s.trim()).filter(Boolean);
-const canWrite=()=>S.overview?.role!=="viewer";
+const canWrite=()=>["editor","admin"].includes(S.overview?.role);
 const admin=()=>S.overview?.role==="admin";
 async function api(path,method="GET",body){
- const opt={method,headers:{}};
+ const opt={method,headers:method==="GET"?{"X-Local-Dashboard":"view"}:{}};
  if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
  const r=await fetch("/api/"+path,opt);const result=await r.json();
  if(!r.ok){if(r.status===401){$("#layout").hidden=true;$("#login").hidden=false}throw new Error(result.error||String(r.status))}
@@ -433,7 +433,11 @@ async function refresh(){
  if(S.page==="valueScores" && !valueView.run)await loadValueScores();
  $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");return render();
 }
-async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
+async function login(key){
+ try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh();return true}
+ catch(e){$("#loginerr").textContent=e.message;return false}
+}
+$("#guest-return")?.addEventListener("click",()=>{refresh().catch(err=>toast(err.message))});
 $("#loginform").onsubmit=e=>{e.preventDefault();login($("#key").value.trim())};
 $("#keyfile").onchange=async e=>{try{const f=e.target.files[0];if(f)await login(JSON.parse(await f.text())[$("#keyrole").value]);e.target.value=""}catch(_){$("#loginerr").textContent="无法读取角色密钥文件"}};
 $("#close").onclick=()=>$("#modal").close();
@@ -506,7 +510,11 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
  modal(kinds[t.kind],`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
 }
 async function action(a,id){
- if(a==="logout"){await api("logout","POST");window.Dashboard14?.clear();S.legacyReady=false;$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
+ if(a==="logout"){
+   if(canWrite())await api("logout","POST");
+   window.Dashboard14?.clear();S.legacyReady=false;S.overview=null;
+   $("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";$("#loginerr").textContent="";$("#key").focus();return;
+ }
  if(a.startsWith("peer"))return peerAction(a,id);
  if(a==="nav"){
    const target=window.Dashboard14?Dashboard14.route(id):id;
@@ -582,5 +590,12 @@ window.addEventListener("hashchange",()=>{
 });
 const visit=location.hash.slice(1);
 if(window.Dashboard14 && !visit.startsWith("visit-"))S.page=Dashboard14.route(visit);
-if(visit.startsWith("visit-")){history.replaceState(null,"",location.pathname);login(visit)}else refresh().catch(e=>{if($("#login").hidden)toast(e.message)});
+async function openWorkbench(){
+ if(visit.startsWith("visit-")){
+   history.replaceState(null,"",location.pathname+location.search);
+   if(await login(visit))return;
+ }
+ await refresh();
+}
+openWorkbench().catch(e=>{if($("#login").hidden)toast(e.message)});
 setInterval(()=>{if(!document.hidden&&!$("#layout").hidden&&!$("#modal").open&&!window.Dashboard14?.editing()&&!["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))refresh().catch(e=>toast(e.message))},15000);

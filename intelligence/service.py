@@ -143,6 +143,18 @@ class Handler(BaseHTTPRequestHandler):
             session=self.server.sessions.get(sid.value) if sid else None
         return session[0] if session and session[1]>stamp() else None
 
+    def local_view_request(self):
+        """Allow direct browser reads of the loopback workbench, without granting a session."""
+        return (self.command == "GET"
+                and self.server.server_address[0] == "127.0.0.1"
+                and self.client_address[0] == "127.0.0.1"
+                and self.headers.get("X-Local-Dashboard") == "view"
+                and "Authorization" not in self.headers
+                and self.headers.get("Origin") in (None, "http://" + self.headers["Host"])
+                and self.headers.get("Sec-Fetch-Site") in (None, "same-origin")
+                and not any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded", "x-real-ip")
+                            for k in self.headers))
+
     def key_role(self,value):
         return next((r for r,k in self.server.keys.items() if isinstance(value,str) and value.isascii() and hmac.compare_digest(k,value)),None)
 
@@ -186,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.sessions[sid]=(role,stamp()+8*3600)
             return self.send(200,{"role":role},extra={"Set-Cookie":f"session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"})
         role=self.role()
+        if not role and self.local_view_request():
+            role="viewer"
         if not role:
             return self.send(401,{"error":"请使用本机访问密钥登录"})
         if path=="/api/logout" and method=="POST":
