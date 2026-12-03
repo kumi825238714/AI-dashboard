@@ -103,6 +103,9 @@ def history(c,cid):
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,address,store,keys):
+        from . import dashboard_workspace
+        with store.connect() as c:
+            dashboard_workspace.initialize(c)
         self.store=store
         self.keys=keys
         self.sessions={}
@@ -152,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         path=parts.path.rstrip("/") or "/"
         method=self.command
         if not path.startswith("/api/"):
-            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css"):
+            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -199,14 +202,24 @@ class Handler(BaseHTTPRequestHandler):
         required="admin"
         if path=="/api/tasks" and data.get("kind")!="import" or path in ("/api/pipeline","/api/creation-pipeline") or path.endswith("/draft") or path.endswith("/track"):
             required="editor"
+        dashboard = path.startswith("/api/dashboard/")
+        if dashboard:
+            required = "admin" if path.endswith("/merge") or data.get("action")=="review_script" else "editor"
         if ROLES.index(role)<ROLES.index(required):
             return self.send(403,{"error":"当前角色没有此权限"})
-        result=self.write(method,path,data)
+        if dashboard:
+            from . import dashboard_workspace
+            result=dashboard_workspace.write(self.server.store,method,path,data,role)
+        else:
+            result=self.write(method,path,data)
         with self.server.store.tx() as c:
             c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path=="/api/dashboard" or path.startswith("/api/dashboard/"):
+            from . import dashboard_workspace
+            return dashboard_workspace.read(c,path,query)
         if path == "/api/competitors" or path.startswith("/api/competitors/"):
             from . import competitors, competitor_insights, competitor_jobs
             c.execute("BEGIN")
@@ -416,6 +429,10 @@ class Handler(BaseHTTPRequestHandler):
                 return {"saved":True}
             if path.startswith("/api/governance/records/"):
                 from . import entities
+                if path.endswith("/storyboard") and c.execute(
+                        "SELECT 1 FROM tasks WHERE id=? AND json_extract(input,'$.workflow')='dashboard_production'",
+                        (data.get("script_id"),)).fetchone():
+                    raise ValueError("请在热点制作工作台保存分镜及其版本")
                 return {"record":entities.record(c,path.rsplit("/",1)[-1],data)}
             if path=="/api/tasks":
                 return {"id":jobs.create(c,data["kind"],data.get("input",{}),data.get("dependencies",[]))}
@@ -439,6 +456,8 @@ class Handler(BaseHTTPRequestHandler):
                 row=c.execute("select * from tasks where id=?",(tid,)).fetchone()
                 if not row:
                     raise LookupError()
+                if json.loads(row["input"]).get("workflow")=="dashboard_production":
+                    raise ValueError("请在热点制作工作台操作，以保留审核与版本记录")
                 if bits[3]=="review":
                     jobs.review(c,tid,catalog.flag(data["approve"]))
                     return {"saved":True}
@@ -462,6 +481,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         try:
             self.dispatch()
+        except PermissionError as e:
+            self.send(403,{"error":str(e)})
         except (ValueError,TypeError,KeyError,sqlite3.IntegrityError) as e:
             self.send(400,{"error":str(e)[:200]})
         except LookupError:

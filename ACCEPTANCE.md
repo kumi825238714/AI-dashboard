@@ -316,3 +316,25 @@ node --check public_web/public.js
 游客通过原 IP 的 `/ai-dashboard/#scores` 与 `/ai-dashboard/#competitors` 查看静态只读快照。06:42:37 使用全新 Chrome 隐身上下文验收，证书通过默认校验，4 个看板请求均无 Cookie 或认证头。评分页显示 72 条、3 页，抽查 78.42 分的热点，六项权重、八项指标、置信度、缺项、门禁及来源均可展开。同行页逐一打开抖音、小红书、B 站、微博的四个账号，六部作品和九次历史观测均可查。抽查的 B 站教程播放量从 847,910 增至 848,641，收藏从 27,549 增至 27,568。
 
 06:43:05 独立 HTTPS 复核四个公开文件均返回 200，页面、脚本、样式与发布版本逐字节一致。快照 SHA-256 为 `826a1bfc216b325ed4aa5abd44b5f9f342d094e616ccb939e2865ce7d920ba11`，与云端发布回执相同。完整回归 199 项通过。原始验收结果见 `data/deploy-11-12/guest-browser.json` 与 `data/deploy-11-12/guest-http.json`。
+
+## 14｜AI 教培垂直热点看板 · 2026-12-04 本地验收
+
+**数据与入口。** 从既有模块 12 验收库通过 SQLite 只读备份建立本机工作副本，执行模块 11 的免费本地评分任务。正式本机入口为 `http://127.0.0.1:18746/`。以既有只读角色复查主榜、队列和筛选方案接口均为 HTTP 200。工作副本基线为 180 条原始内容、198 个指标快照、34 份来源证据、179 个事件，保留原有同行与历史选题。浏览器及写操作验收使用另外的数据库。正式入口初始生产计划为 0。
+
+**真实链路。** B 站事件 `evt-d914148259194e42b4eb1d88a661ab4b` 对应视频 `BV1KPkizvETN` 和第 45 号快照。其评分为 75.492。独立 HTTP 验收从七项组合筛选进入原始来源，创建 4 个角度的选题，将一个已采纳选题制成 15 秒脚本，保存脚本 v2、管理员审核、3 个合计 15 秒的分镜和提示词 v2，最后保存负责人和截止日期。第 10 次保存可刷新重读。跳过采纳、跳过脚本审核均返回错误并留下失败记录，编辑代审返回 403。同一请求重放只保留一份选题。合并验收在测试副本另取两条记录，核对两组来源仍可追溯。源表行数保持一致，DataXAPI 记录 4→4，模型成本记录 0→0。
+
+**浏览器。** 独立 Chrome 配置目录实际访问本机 HTTP 服务。8 组检查覆盖角色登录、18 个导航、日夜模式持久化、每页 25 条、保存与复用七项筛选、下载完整及筛选后 JSON、原始证据与时窗、全流程制作和刷新持久化。全量导出 179 条，两页各显示 25 条。复用具体 B 站 A 类热点的方案后，页面与导出均为 1 条。最终一轮浏览器验收事件 `evt-9bb94c6afe541d5e5660490af1cb3048`，15 秒，3 个镜头，排期为 2026-12-05。另测 1536×960 桌面首屏可见趋势、主榜和右侧详情，400×840 手机支持单列。最终浏览器截图位于本地 `data/module-14/overview-final.png`，其中队列数字属于验收副本。
+
+**运行命令。** 以下 HTTP 验收要求目标为全新文件。浏览器验收使用单独的本机可写验收服务及其角色文件。
+
+```sh
+INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q
+python3 -B checks/dashboard14_acceptance.py data/module-14/workspace/intelligence.sqlite data/module-14/api-final.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18747 data/module-14/browser/access.json data/module-14/overview-final.png
+```
+
+完整回归 209 项全部通过。制作专项另覆盖 6 种时长、退回修改、并发版本冲突、单镜修订、过时上游阻止继续制作及历史可读。
+
+**改动文件。** 服务为 `intelligence/service.py`、`intelligence/dashboard14.py`、`intelligence/dashboard_workspace.py`、`intelligence/dashboard_production.py`。界面为 `web/index.html`、`web/app.js`、`web/dashboard14.js`、`web/dashboard14.css`、`web/production14.js`、`web/production14.css`。测试为 `tests/test_dashboard14.py`、`tests/test_dashboard_production.py`、`tests/test_dashboard14_ui.py` 及上列两个验收脚本。README 记录新增接口与表。
+
+**当前范围。** 本机数据来自已有采集证据。缺少双快照、可比样本或已核实学习提问时，相关分位或榜单如实留空。本次数据无已核实自有课程映射、跨平台事件及发布效果记录。制作草稿由本地规则生成，完成至提示词和排期。要核对实际视频成片，需要另行批准使用视频生成服务。本次交付地点为本机，公网发布待用户另行指示。

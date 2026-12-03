@@ -212,3 +212,26 @@ readlink /srv/edu-dashboard-public/current
 原公网看板在 `/ai-dashboard/#scores` 提供评分与来源，在 `/ai-dashboard/#competitors` 提供同行账号、原文和作品历史。游客读取静态快照，账号管理与费用审批继续在运营端进行。
 
 云端运行包首次加载已验收的四个账号和九次真实观测，记录初始化回执。每次免费刷新会处理已到期的同行任务，并在分类和评分成功后切换整份游客快照。抖音、小红书与微博的历史保留实际观测日期。旧版已发布热点沿用同一证据对应的初始策略评分，云端重新取得和分类的内容使用本轮分数。
+
+## 14｜AI 教培垂直热点看板
+
+本地运营端从“数据总览”进入。顶部七项筛选可组合、保存或导出，主榜每页 25 条。点击标题可核对原文、快照、平台内增长分位、评分项与审核门槛。首页的热点指标随筛选变化，制作待办显示团队工作区的记录。筛选方案、收藏和运营备注由这个工作区的账号共享。
+
+从热点详情选择“建立选题 / 查看制作”。每个可制作的热点默认生成四个不同角度的规则草稿。采纳后可选 5、10、15、20、25、30 秒，保存脚本并提交审核。管理员通过当前版本后才能生成分镜与 Seedance 提示词。制作计划记录负责人、截止日期和各产物版本。每一环节可编辑、比较和导出历史，单个镜头也可单独修订。视频生成属于后续付费执行环节。已有任务的选题、脚本和提示词可在对应库中查阅。
+
+本次本地运行使用已验收来源库的独立工作副本，复用原来的本机角色文件。重新启动该工作台可运行以下命令。浏览器访问 `http://127.0.0.1:18746/`，在登录页选择角色和本机的 `data/access.json`。此启动方式按需读取数据库，后台采集器关闭。
+
+```sh
+python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-worker --port 18746
+```
+
+| 接口 | 用途及权限 |
+|---|---|
+| `GET /api/dashboard`、`/api/dashboard/export` | 各角色查询榜单、趋势与分布。导出返回全部符合当前条件的行 |
+| `GET /api/dashboard/events/{id}?window=7d` | 原始来源、证据 ID、平台内指标、评分依据、备注和当前制作进度 |
+| `GET /api/dashboard/presets`、`POST /api/dashboard/presets`、`DELETE /api/dashboard/presets/{id}` | 读取团队筛选方案，编辑或管理员可保存和移除 |
+| `POST /api/dashboard/events/{id}/{favorite,note,verify,merge}` | 收藏、备注、对照当前快照核验或人工合并。合并仅限管理员 |
+| `GET /api/dashboard/production`、`GET /api/dashboard/events/{id}/production` | 团队队列、已有制作版本、待办与失败记录 |
+| `POST /api/dashboard/events/{id}/production` | 运营或管理员按 `action` 和当前 `revision` 保存，可提供 `request_id` 幂等重试。脚本审核仅限管理员 |
+
+主榜与导出共用 `view`、`platform`、`window`、`q`、`category`、`lifecycle`、`min_score`、`quality`、`sort`。老事件从已有库读取。运营服务启动时增量创建 `dashboard_event_meta`、`dashboard_filter_preset`、`dashboard_action_failure`、`dashboard_production_event`、`dashboard_production_action`，并复用已有任务、依赖、日志、脚本版本与分镜表。

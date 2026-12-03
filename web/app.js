@@ -494,9 +494,14 @@ async function item(id){const [r,g]=await Promise.all([api("content/"+id),api("g
  modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?(r.platform==="webintel"?"":btn("加入快照追踪","track",id))+btn("调度创作","generate",id):""}</div>`+
  table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+(["image","video"].includes(b.content_type)&&r.platform==="xiaohongshu"?notePerformance(s):"")+auditWindows(g)+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.linked_comments?.length?details("已采集的笔记评论",r.linked_comments):"")+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
- if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
- if(admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);
- if(canWrite()&&["script","seedance_prompt"].includes(t.kind)&&["approval","failed","blocked","review"].includes(t.state))actions+=btn("编辑人工草稿","editdraft",id);
+ const managed=t.input?.workflow==="dashboard_production";
+ if(managed){
+   const stage={topics:"topics",script:"scripts",seedance_prompt:"prompts"}[t.kind]||"topics";
+   actions+='<button data-prod-open="'+esc(t.input.event_id)+'" data-stage="'+stage+'" data-item="'+esc(t.kind==="topics"?"":id)+'">打开热点制作工作台</button>';
+ }
+ if(!managed&&admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
+ if(!managed&&admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);
+ if(!managed&&canWrite()&&["script","seedance_prompt"].includes(t.kind)&&["approval","failed","blocked","review"].includes(t.state))actions+=btn("编辑人工草稿","editdraft",id);
  actions+=btn("复制结果","copy",id)+btn("导出 JSON","export",id);if(out.evidence)actions+=btn("查看原始证据","evidence",out.evidence);
  modal(kinds[t.kind],`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
 }
