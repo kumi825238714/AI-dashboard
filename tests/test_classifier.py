@@ -154,6 +154,48 @@ class ClassificationTests(unittest.TestCase):
         self.assertFalse(result["auto_eligible"])
         self.assertNotIn("13800000000", str(result["evidence"]))
 
+    def test_school_learning_activity_needs_a_specific_ai_teaching_subject(self):
+        for title in (
+            "聚焦 AI 通识校本实践，探索低段AI启蒙教育——西山区开展省级人工智能实验区专题系列教研活动",
+            "开展省级人工智能实验区专题系列教研活动",
+            "高校开展助力老年人跨越数字鸿沟的AI智能体验课活动",
+            "云南教师团观摩AI教育应用交流活动",
+            "融合·赋能·提质｜AI驱动下的中职教育变革研讨会在昆明举办",
+        ):
+            with self.subTest(title=title):
+                output = self.run_case(title)
+                self.assertEqual("A", output["category"])
+                cue = next(x["quote"] for x in output["evidence"] if x["kind"] == "category")
+                self.assertIn(cue, title)
+                self.assertIn(cue, output["knowledge_points"])
+        for title in ("青少年人工智能综合实践大赛颁奖仪式顺利举行", "智创未来·AI同行科技作文竞赛评审落幕",
+                      "AI产业交流活动", "本市中小学教育变革研讨", "高等院校举行人工智能实验区揭牌仪式",
+                      "中小学运动会举办，邀请 AI 企业参观"):
+            with self.subTest(title=title):
+                self.assertEqual("E", self.run_case(title, publisher_label="教育体育局")["category"])
+
+    def test_exact_named_model_requires_its_own_verified_research_source(self):
+        from intelligence.china_models import MODEL_SOURCES
+        source = MODEL_SOURCES["kimi_research"]
+        attrs = dict(source_type="official_news", credibility="first_party", source_id="kimi_research",
+                     publisher_id="moonshot", feed_url=source["url"], url="https://www.kimi.com/blog/kimi-k3-1-pro")
+        row = classify({"title": "Kimi K3.1 Pro", **attrs}, {}, [])
+        self.assertEqual("B", row["category"])
+        self.assertIn("Kimi K3.1 Pro", row["knowledge_points"])
+        self.assertNotIn("发布", row["reason"])
+        self.assertNotIn("发布", row["teaching_angle"])
+        for changes in ({"url": "https://example.org/blog/kimi-k3-1-pro"}, {"url": "https://www.kimi.com/login"},
+                        {"source_type": "授权文章导入"}, {"publisher_id": "minimax"}, {"feed_url": None},
+                        {"original_url": "https://other.example.org/blog/kimi-k3-1-pro"},
+                        {"title": "MiniMax M2.5"}, {"title": "客户试用 Kimi K3.1 Pro"},
+                        {"title": "Kimi K3.1 Pro 运动会"}, {"title": "Kimi K3.1 ProMaxWhatever"}):
+            with self.subTest(changes=changes):
+                rejected = classify({"title": "Kimi K3.1 Pro", **attrs, **changes}, {}, self.terms)
+                self.assertEqual("E", rejected["category"])
+        risky = self.run_case("Kimi K3.1 Pro", description="网传相关资料", **attrs)
+        self.assertFalse(risky["auto_eligible"])
+        self.assertIn("传闻待核验", risky["risks"])
+
     def test_weights_thresholds_and_absent_input(self):
         body = {"title": "ChatGPT 提示词教程", "url": self.url}
         weights = {k: int(k == "user_demand") for k in classifier_settings()["weights"]}

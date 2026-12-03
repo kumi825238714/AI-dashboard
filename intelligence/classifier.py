@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from .xiaohongshu import web_url
 
-ALGORITHM_VERSION = "education-rules-v2"
+ALGORITHM_VERSION = "education-rules-v3"
 DEFAULT_CLASSIFIER = {
     "weights": {"education_relevance": 30, "explainability": 15, "skill_transfer": 15,
                 "user_demand": 12, "short_form": 10, "brand_acquisition": 8, "natural_fit": 10},
@@ -45,6 +45,19 @@ TEACH = rule(r"教程|教学|教你|教会|手把手|入门|培训|实战课|训
              r"(?:[一二三四五六七八九十两1-9]+步(?:法|学会|教你|上手|掌握|指南|指导))|"
              r"怎么用|如何(?:使用|用|学习)|是什么|一分钟学|\b(?:tutorials?|courses?|workshops?|"
              r"teaching|classrooms?|lesson plans?|beginner[s’']* guide|how to|getting started|get started|step.by.step)\b")
+# A school or a general event does not establish a teaching objective. Keep
+# the AI subject and the observed form of instruction or teacher research together.
+SCHOOL_AI = rule(
+    r"(?:\bAI\b|人工智能)\s*(?:通识(?:教育|校本实践)|启蒙教育|(?:智能)?体验课|"
+    r"(?:教育|教学)应用(?:交流|观摩)|(?:教育)?实验区(?:专题)?(?:系列)?教研|"
+    r"(?:驱动下的|赋能的?|推动的?)?(?:中职|职教|职业|基础|高等)?教育变革研讨)"
+)
+OWN_MODEL_TITLE = {
+    "kimi_research": rule(r"Kimi[ -]+K"),
+    "minimax_research": rule(r"MiniMax[ -]+[MH]"),
+    "deepseek_news": rule(r"DeepSeek[ -]+[VR]"),
+}
+MODEL_VARIANT = rule(r"\d+(?:\.\d+)*(?:[ -](?:Pro|Flash|Thinking|Instruct|Code|Preview|Lite|Exp|Vision|\d{4}))*")
 RELEASE = rule(r"发布|推出|上线|上新|更新|升级|开源|新版|新功能|开放公测|\b(?:releases?|released|"
                r"launch(?:es|ed)?|introduc(?:e[sd]?|ing)|announc(?:e[sd]?|ing)|roll(?:s|ing)? out|"
                r"now available|new features?|upgrad(?:e[sd]?|ing))\b")
@@ -149,6 +162,24 @@ def _hit(fields, pattern):
     return None
 
 
+def _official_model_title(body, title):
+    """An exact, versioned product title from its developer's own article directory."""
+    source_id = body.get("source_id")
+    prefix = OWN_MODEL_TITLE.get(source_id)
+    if not prefix or body.get("source_type") != "official_news" or body.get("credibility") != "first_party":
+        return None
+    name = prefix.match(title)
+    if not name or not MODEL_VARIANT.fullmatch(title[name.end():]):
+        return None
+    from .china_models import MODEL_SOURCES
+    from .webintel import valid_article_url
+    directory = MODEL_SOURCES[source_id]
+    if (body.get("publisher_id") != directory["publisher_id"] or body.get("feed_url") != directory["url"]
+            or not valid_article_url(source_id, _url(body))):
+        return None
+    return {"field": "title", "quote": title}
+
+
 def _vocabulary(fields, terms):
     """Honor current aliases, combinations, disabled entries and exclusions."""
     active, suppressed = [], []
@@ -246,8 +277,11 @@ def classify(body, analysis, terms, cfg=None):
             continue
         specific.append((term, ref))
     capability = _hit(fields, CAPABILITY)
-    ai = anchor or capability or (specific[0][1] if specific else None)
+    model_title = _official_model_title(body, title)
+    ai = anchor or capability or model_title or (specific[0][1] if specific else None)
     teach, release = _hit(fields, TEACH), _hit(fields, RELEASE)
+    school_activity = _hit({k: v for k, v in fields.items() if k in ("title", "body", "description", "text")}, SCHOOL_AI)
+    teach = teach or school_activity
     first_party = body.get("source_type") in ("official_release", "official_news") and body.get("credibility") == "first_party"
     introduction = _hit(fields, INTRODUCTION) if first_party else None
     if introduction:
@@ -273,6 +307,8 @@ def classify(body, analysis, terms, cfg=None):
         category, basis = "B", release or ai
     elif ai and teach:
         category, basis = "A", teach
+    elif model_title:
+        category, basis = "B", model_title
     elif ai and (capability_release or release and (product or named_model)):
         category, basis = "B", capability_release or release
     elif ai and (concept or action):
@@ -282,6 +318,10 @@ def classify(body, analysis, terms, cfg=None):
 
     points = []
     if category != "E":
+        if basis is model_title and model_title:
+            points.append(model_title["quote"])
+        if basis is school_activity and school_activity:
+            points.append(school_activity["quote"])
         points.extend(t["term"] for t, _ in specific)
         for ref in (capability, concept, action, ai):
             if ref and ref["quote"].casefold() not in {"ai", "人工智能"}:
@@ -299,6 +339,12 @@ def classify(body, analysis, terms, cfg=None):
     reason = {"A": "原文提供教学或学习线索", "B": "原文记录模型或工具发布变更",
               "C": "原文给出可解释的行业或技术切口", "D": "事件原文记述了具体应用，须人工核查自然度与风险",
               "E": "现有原文不足以确定可讲解的教培关联，保留监控"}[category]
+    if model_title and basis is model_title:
+        reason = "开发者官网以具体型号为题收录了这款模型"
+        angles["B"] = f"对照官方原文辨认「{title}」的型号和版本"
+    if school_activity and basis is school_activity:
+        reason = "原文明确列出 AI 学习或教研活动"
+        angles["A"] = f"结合原文讨论「{school_activity['quote']}」面向的学习或教学目标"
     if basis:
         reason += f"（{basis['field']}「{basis['quote']}」）"
     audience = [name for name, pattern in AUDIENCES if _hit(fields, pattern)] if category != "E" else []
