@@ -1,0 +1,248 @@
+// Node 20+. Run against a disposable local acceptance server and its own access.json.
+// node checks/dashboard14_browser.mjs http://127.0.0.1:PORT /path/to/acceptance/access.json [overview.png]
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {access, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const [originArg, accessFile, screenshotPath] = process.argv.slice(2);
+if (!originArg || !accessFile) throw new Error('请提供本地验收服务地址及其专用角色文件路径');
+const origin = new URL(originArg);
+assert(['127.0.0.1','localhost','[::1]'].includes(origin.hostname) && origin.protocol === 'http:'
+  && !origin.username && !origin.password && !origin.hash && !origin.search && origin.pathname==='/', '只运行本地验收服务');
+await access(accessFile);
+const application = process.env.CHROME_BIN || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+const temp = await mkdtemp(path.join(os.tmpdir(),'edu14-chrome-'));
+const downloads=path.join(temp,'downloads');
+await mkdir(downloads);
+const report={checks:[]};
+let browser, exitPromise, active='启动隔离 Chrome';
+try {
+  browser=spawn(application, ['--headless=new','--remote-debugging-pipe','--no-first-run','--disable-sync',
+    '--disable-default-apps','--disable-background-networking','--disable-component-update','--disable-extensions',
+    '--disable-client-side-phishing-detection','--no-default-browser-check','--window-size=1536,960',
+    '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--user-data-dir='+path.join(temp,'profile'),'about:blank'],
+    {stdio:['ignore','ignore','ignore','pipe','pipe']});
+  exitPromise=new Promise(resolve=>{browser.once('close',resolve);browser.once('error',resolve)});
+  const pending=new Map();
+  let id=0, session, buffer='', closed=false;
+  const exceptions=[];
+  browser.stdio[4].setEncoding('utf8');
+  browser.stdio[4].on('data',chunk=>{
+    buffer+=chunk;
+    let pos;
+    while((pos=buffer.indexOf('\0'))!==-1){
+      const msg=JSON.parse(buffer.slice(0,pos));buffer=buffer.slice(pos+1);
+      const job=pending.get(msg.id);
+      if(job){pending.delete(msg.id);clearTimeout(job.timer);msg.error?job.reject(new Error(msg.error.message)):job.resolve(msg.result)}
+      if(msg.method==='Runtime.exceptionThrown') exceptions.push((msg.params.exceptionDetails.exception?.description||msg.params.exceptionDetails.text).split('\n')[0].slice(0,140));
+    }
+  });
+  function disconnect(){
+    closed=true;
+    for(const job of pending.values()){clearTimeout(job.timer);job.reject(new Error('Chrome 调试管道已关闭'))}
+    pending.clear();
+  }
+  browser.once('error',disconnect);browser.once('close',disconnect);browser.stdio[3].on('error',disconnect);
+  function send(method,params={},sid){
+    if(closed)throw new Error('Chrome 进程已退出');
+    return new Promise((resolve,reject)=>{
+      const key=++id;
+      const timer=setTimeout(()=>{pending.delete(key);reject(new Error('Chrome 协议超时 '+method))},30000);
+      pending.set(key,{resolve,reject,timer});
+      browser.stdio[3].write(JSON.stringify({id:key,method,params,sessionId:sid})+'\0');
+    });
+  }
+  const tab=(method,params={})=>send(method,params,session);
+  const target=await send('Target.createTarget',{url:'about:blank'});
+  session=(await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;
+  await Promise.all([tab('Runtime.enable'),tab('Page.enable'),tab('DOM.enable'),
+    send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads})]);
+  async function run(fn,...args){
+    const expression='('+fn.toString()+')(...'+JSON.stringify(args)+')';
+    const ret=await tab('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});
+    if(ret.exceptionDetails)throw new Error(ret.exceptionDetails.exception?.description || ret.exceptionDetails.text);
+    return ret.result.value;
+  }
+  async function until(label,fn,timeout=25000){
+    const start=Date.now();let value;
+    while (Date.now()-start<timeout){
+      value=await fn();if(value)return value;
+      await sleep(100);
+    }
+    const hint=await run(()=>document.querySelector('#prod-error')?.textContent||document.querySelector('#loginerr')?.textContent||
+      document.querySelector('#workspace .error')?.textContent||'');
+    const status=await run(()=>({title:document.title,ready:document.readyState,loginHidden:document.querySelector('#login')?.hidden}));
+    throw new Error(label+'超时 '+JSON.stringify(status)+' '+exceptions.join(' / ')+(hint?'，页面反馈 '+hint.slice(0,160):''));
+  }
+  const ready=(selector)=>until(selector,()=>run(s=>Boolean(document.querySelector(s)),selector));
+  const click=async(selector)=>{
+    await ready(selector);
+    assert(await run(s=>{const e=document.querySelector(s); if(e.disabled||!e.getClientRects().length)return false;e.click();return true},selector),'控件不可操作 '+selector);
+  };
+  const set=async(selector,value,change=true)=>{
+    await ready(selector);
+    await run((s,v,dispatch)=>{const e=document.querySelector(s);e.value=v;if(dispatch)e.dispatchEvent(new Event('change',{bubbles:true}))},selector,value,change);
+  };
+  const textOf=selector=>run(s=>document.querySelector(s)?.textContent||'',selector);
+  const rows=()=>run(()=>Array.from(document.querySelectorAll('.ops-rank tr[data-event]'),r=>r.dataset.event));
+  const stage=async(name,action)=>{
+    active=name;const result=await action();report.checks.push({name,...result});console.log('通过 '+name);
+  };
+  const nav=async(name)=>{
+    const sel='.ops-nav-group a[href="#'+name+'"]';
+    const title=await textOf(sel);await click(sel);
+    await until('打开导航 '+name,()=>run((s,t)=>document.querySelector(s)?.getAttribute('aria-current')==='page' &&
+      document.querySelector('#workspace h1')?.textContent===t && !document.querySelector('#workspace .error') &&
+      !document.querySelector('#workspace')?.textContent.includes('正在读取看板') &&
+      !document.querySelector('#workspace')?.textContent.includes('读取失败'),sel,title));
+  };
+  const reload=async()=>{
+    await tab('Page.reload',{ignoreCache:true});
+    await ready('.ops-nav-group a');
+  };
+  await stage('使用专用角色文件登录',async()=>{
+    const navigation=await tab('Page.navigate',{url:origin.href});if(navigation.errorText)throw new Error('导航失败 '+navigation.errorText);
+    await ready('#login:not([hidden]) #keyfile');
+    await set('#keyrole','admin');
+    const dom=await tab('DOM.getDocument');
+    const file=await tab('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#keyfile'});
+    await tab('DOM.setFileInputFiles',{nodeId:file.nodeId,files:[path.resolve(accessFile)]});
+    await ready('#layout:not([hidden]) #ops-filters');
+    assert((await textOf('#session')).includes('管理员'));
+    return {};
+  });
+  await stage('18 个运营导航均能打开',async()=>{
+    const links=await run(()=>Array.from(document.querySelectorAll('.ops-nav-group a'),a=>a.hash.slice(1)));
+    assert.equal(new Set(links).size,18);
+    for(const link of links)await nav(link);
+    return {pages:links.length};
+  });
+  await stage('日夜切换与刷新',async()=>{
+    await nav('overview');
+    const mode=()=>run(()=>document.documentElement.dataset.theme);
+    const start=await mode();await click('#ops-theme');const changed=await mode();
+    assert(start!==changed);await reload();await ready('#ops-filters');assert.equal(await mode(),changed);
+    await click('#ops-theme');assert.equal(await mode(),start);
+    if(screenshotPath){
+      await ready('#ops-detail .ops-inspector');
+      await tab('Emulation.setDeviceMetricsOverride',{width:1536,height:960,deviceScaleFactor:1,mobile:false});
+      const image=await tab('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      await writeFile(screenshotPath,Buffer.from(image.data,'base64'),{mode:0o600});
+    }
+    return {};
+  });
+  let allIds, exportCount, presetId;
+  const presetName='浏览器验收 · '+new Date().toISOString();
+  await stage('25 条分页与完整筛选导出',async()=>{
+    await nav('all');await ready('.ops-rank tr[data-event]');
+    const first=await rows();assert.equal(first.length,25);
+    await click('[data-ops="next"]');
+    const second=await until('下一页',async()=>{const ids=await rows();return ids.length&&ids[0]!==first[0]&&ids});
+    assert(second.length<=25&&!second.some(id=>first.includes(id)));
+    await click('[data-ops="export"]');
+    const download=await until('浏览器导出文件',async()=>(await readdir(downloads)).find(f=>f.endsWith('.json')));
+    const doc=JSON.parse(await readFile(path.join(downloads,download),'utf8'));
+    await rm(path.join(downloads,download));
+    assert(doc.items.length>25 && doc.items.length===doc.total);
+    assert.deepEqual(doc.items.slice(0,25).map(r=>r.id),first);
+    assert.deepEqual(doc.items.slice(25,25+second.length).map(r=>r.id),second);
+    exportCount=doc.total;allIds=doc.items;
+    return {first:first.length,second:second.length,exported:exportCount};
+  });
+  let selected;
+  await stage('七项筛选、保存与重新应用方案',async()=>{
+    selected=allIds.find(r=>r.category==='A'&&r.title&&r.platforms.length&&!r.risks?.length&&r.total_score!=null);
+    assert(selected,'验收库需要有实际来源、评分和分类的教培事件');
+    for(const field of ['platform','window','q','category','lifecycle','min_score','quality'])await ready('#ops-filters [name="'+field+'"]');
+    const choices={platform:selected.platforms[0],window:'all',q:selected.title.slice(0,24),category:selected.category,
+      lifecycle:selected.lifecycle,min_score:String(Math.floor(selected.total_score)),quality:selected.quality};
+    for(const [k,v] of Object.entries(choices))await set('#ops-filters [name="'+k+'"]',v,false);
+    await run(()=>document.querySelector('#ops-filters').requestSubmit());
+    await until('筛选命中实际选题',async()=>{const ids=await rows();return ids.length<25&&ids.includes(selected.id)});
+    await click('[data-ops="preset-save"]');await set('#modal [name="name"]',presetName,false);
+    await run(()=>document.querySelector('#modal form').requestSubmit());
+    presetId=await until('保存方案',()=>run(n=>Array.from(document.querySelectorAll('[name=preset] option')).find(o=>o.textContent===n)?.value,presetName));
+    await click('[data-ops=reset]');await until('重置筛选',async()=>(await rows()).length===25);
+    await set('#ops-filters [name=preset]',presetId);
+    await until('重新应用筛选',async()=>{const ids=await rows();return ids.length<25&&ids.includes(selected.id)});
+    const previous=new Set(await readdir(downloads));
+    await click('[data-ops="export"]');
+    const filteredFile=await until('已应用方案的导出文件',async()=>(await readdir(downloads)).find(f=>f.endsWith('.json')&&!previous.has(f)));
+    const filtered=JSON.parse(await readFile(path.join(downloads,filteredFile),'utf8'));
+    assert.deepEqual(filtered.items.map(r=>r.id),await rows());
+    assert(filtered.items.every(r=>r.category===choices.category&&r.platforms.includes(choices.platform) &&
+      r.lifecycle===choices.lifecycle && r.total_score>=Number(choices.min_score) && r.quality===choices.quality));
+    return {category:selected.category,platform:selected.platforms[0],matching:filtered.total,exported:filtered.items.length};
+  });
+  await stage('原始证据抽屉及趋势时间窗',async()=>{
+    await click('[data-ops=detail][data-id="'+selected.id+'"]');
+    await click('[data-ops=tab][data-id=sources]');
+    await click('#ops-detail [data-action=evidence]');
+    await until('原始响应 SHA-256',()=>run(()=>/SHA-256\s+[a-f0-9]{64}/i.test(document.querySelector('#modalBody')?.textContent || '')));
+    await click('#close');
+    await click('[data-ops=tab][data-id=trend]');
+    await set('#ops-window','all');await until('全时窗',()=>run(()=>document.querySelector('#ops-window')?.value==='all'));
+    await click('[data-ops=tab][data-id=score]');await ready('#ops-detail .ops-detail-scroll');return {};
+  });
+  let eventId=selected.id, plannedTitle;
+  const prod=(action)=>'[data-prod-action="'+action+'"]';
+  const controls=async(action,next)=>{
+    await until('制作操作就绪 '+action,()=>run(s=>{let b=document.querySelector(s);return b&&!b.disabled&&document.querySelector('#prod-panel')?.getAttribute('aria-busy')!=='true'},prod(action)));
+    await click(prod(action));if(next)await ready(prod(next));
+  };
+  await stage('实际选题、脚本、审核、分镜、提示词及排期',async()=>{
+    await click('[data-ops="produce"]');
+    await ready('#prod-panel');
+    if(!await run(s=>!!document.querySelector(s),prod('generate_topics'))){
+      await click('#close');await click('[data-ops=reset]');await nav('education');
+      const candidates=await rows();
+      let found=false;
+      for (const id of candidates){
+        await click('[data-ops=detail][data-id="'+id+'"]');
+        await click('[data-ops=produce][data-id="'+id+'"]');await ready('#prod-panel');
+        if(await run(s=>!!document.querySelector(s),prod('generate_topics'))){eventId=id;found=true;break}
+        await click('#close');
+      }
+      assert(found,'隔离库首页没有尚未生产且可用的真实教培热点');
+    }
+    await controls('generate_topics','accept');await controls('accept','generate_script');
+    await set('#prod-duration','15',false);await controls('generate_script','submit_script');
+    const script=await run(()=>document.querySelector('#prod-text')?.value||'');
+    assert(script.trim().length>10,'生成的口播脚本为空');
+    await controls('submit_script','approve');
+    await controls('approve','generate_storyboard');await controls('generate_storyboard','generate_prompt');
+    const shots=await run(()=>Array.from(document.querySelectorAll('.prod-seconds'),x=>Number(x.value)));
+    assert(shots.length>0 && shots.reduce((a,b)=>a+b,0)===15,'分镜时长与脚本不一致');
+    await controls('generate_prompt','plan');
+    assert((await run(()=>document.querySelector('#prod-text')?.value||'')).trim().length>10);
+    await set('#prod-owner','Codex 验收',false);
+    const due=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now()+86400000);
+    await set('#prod-due',due,false);await controls('plan');
+    await until('计划写入',()=>run(()=>document.querySelector('#prod-panel')?.textContent.includes('负责人 Codex 验收')));
+    plannedTitle=await textOf('#prod-panel h3');
+    return {event:eventId,duration:15,shots:shots.length,due,scriptCharacters:script.length};
+  });
+  await stage('刷新后核对持久化计划与方案',async()=>{
+    await click('#close');await nav('production');await reload();await nav('production');
+    await until('已保存制作计划',()=>run((id,title)=>Array.from(document.querySelectorAll('[data-prod-open]')).some(b=>
+      b.dataset.prodOpen===id&&b.textContent.includes(title)),eventId,plannedTitle));
+    await click('[data-prod-open="'+eventId+'"]');await ready('#prod-panel');
+    assert((await textOf('#prod-panel')).includes('负责人 Codex 验收'));
+    await click('#close');await nav('all');await ready('#ops-filters [name=preset]');
+    assert(await run((id,n)=>Array.from(document.querySelectorAll('[name=preset] option')).some(o=>o.value===id&&o.textContent===n),presetId,presetName));
+    return {};
+  });
+  assert.deepEqual(exceptions,[],'页面发生未处理的 JS 异常');
+  console.log(JSON.stringify(report,null,2));
+} catch(err) {
+  console.error('浏览器验收中断 · '+active+' · '+err.message);
+  process.exitCode=1;
+} finally {
+  if(browser&&browser.exitCode===null){browser.kill('SIGTERM');await Promise.race([exitPromise,sleep(1700)]);if(browser.exitCode===null)browser.kill('SIGKILL')}
+  if(exitPromise)await exitPromise;
+  await rm(temp,{recursive:true,force:true,maxRetries:3});
+}
