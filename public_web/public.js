@@ -310,22 +310,37 @@ const valueLabels = {relevance:"AI 教培相关度",growth:"热度增长速度",
   demand:"用户学习需求",acquisition:"商业获客潜力",freshness:"热点新鲜度"};
 const confidenceLabels = {high: "高", medium: "中", low: "低"};
 const poolLabels = {priority: "优先选题", observe: "观察", low: "降低优先级", unscored: "未评分"};
+const indicatorLabels = {platform_heat: "平台热度", education_relevance: "教培相关度", spread_potential: "传播潜力",
+  knowledge_value: "知识科普价值", acquisition_value: "课程获客价值", competition: "内容竞争程度",
+  video_feasibility: "视频生成可行性", data_credibility: "数据可信度"};
+const statusLabels = {complete: "完整", partial: "部分数据", unscorable: "无法评分"};
 function valueCell(item) {
   const value = item.value_score;
   if (!value) return "尚无评分";
   return button(Number.isFinite(value.total_score) ? fmt(value.total_score) + " 分" : "无法评分", () => {
     document.querySelector("#detail-title").textContent = item.title;
     const body = document.querySelector("#modalBody");
-    const when = el("p", "计算于 " + date(value.computed_at));
+    const when = el("p", "计算于 " + date(value.computed_at), "minor");
     const missing = (value.missing || []).map(key => valueLabels[key] || key);
     const level = confidenceLabels[value.confidence_level] || "未知";
-    const note = el("p", "数据置信度：" + level + (missing.length ? "。缺少：" + missing.join("、") : "") + "。评分用于选题优先级。");
+    const total = Number.isFinite(value.total_score) ? fmt(value.total_score) + " 分" : "无法评分";
+    const overview = el("p", [total, statusLabels[value.status], poolLabels[value.pool]].filter(Boolean).join(" · "));
+    const confidence = Number.isFinite(value.confidence) ? "（" + fmt(value.confidence) + "）" : "";
+    const note = el("p", "数据置信度 " + level + confidence + (missing.length ? "。缺少" + missing.join("、") : ""));
     const rows = Object.entries(value.factors || {}).map(([key, factor]) =>
       [valueLabels[key] || key, fmt(factor.value), fmt(factor.weight) + "%",
         factor.effective_weight == null ? "—" : fmt(factor.effective_weight) + "%", factor.reason || "—"]);
     const links = el("div", null, "actions");
     for (const url of value.sources || []) links.append(articleLink({title:"查看原始来源",url}));
-    body.replaceChildren(when, note, table(["分项","分数","配置权重","实际权重","评分依据"],rows,"暂无分项"), links);
+    body.replaceChildren(overview, note);
+    if (value.gate_reasons?.length) body.append(el("p", "门禁依据　" + value.gate_reasons.join("。")));
+    body.append(when, el("h3", "综合分计算"), table(["分项","分数","配置权重","实际权重","评分依据"],rows,"暂无分项"));
+    if (value.indicators) {
+      const indicators = Object.entries(indicatorLabels).map(([key, label]) =>
+        [label, fmt(value.indicators[key]?.value), value.indicators[key]?.reason || "—"]);
+      body.append(el("h3", "独立指标"), table(["指标", "分数", "指标依据"], indicators, ""));
+    }
+    body.append(links, el("p", "评分用于安排选题及生产优先级。", "minor"));
     dialog.showModal();
   }, "link");
 }

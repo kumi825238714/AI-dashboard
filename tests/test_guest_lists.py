@@ -116,6 +116,8 @@ window.addEventListener("load", async () => {
 
 SCORE_PEER_FIXTURE = """
 const score = total_score => ({total_score, computed_at: 123, pool: "observe", confidence_level: "medium",
+  ...(total_score === 89.25 ? {confidence: 0.778, gate_reasons: ["缺少已核验的教学证据"], indicators: {
+    platform_heat: {value: 0, reason: "平台百分位为零"}, competition: {value: null, reason: "账号样本不足"}}} : {}),
   missing: ["growth"], factors: {growth: {value: null, weight: 20, effective_weight: null,
     reason: "缺少第二次观测"}}, sources: ["https://example.test/news"]});
 const history = Array.from({length: 26}, (_, i) => ({at: 10 + i, metrics: {views: i, likes: null}}));
@@ -144,6 +146,12 @@ window.addEventListener("load", () => {
       press(view, "89.25 分");
       check(dialog.open && dialog.innerText.includes("缺少第二次观测") &&
         dialog.querySelector("a").href === "https://example.test/news", "同源评分明细");
+      const indicators = dialog.querySelectorAll("table")[1];
+      check(rows(indicators).length === 8 && rows(indicators)[0].cells[1].textContent === "0" &&
+        rows(indicators)[5].cells[1].textContent === "—" && indicators.innerText.includes("账号样本不足"), "八项指标与原因");
+      check(dialog.innerText.includes("中（0.778）") && dialog.innerText.includes("缺少已核验的教学证据"), "置信度与门禁");
+      document.querySelector("#close").click(); press(view, "0 分");
+      check(dialog.open && dialog.querySelectorAll("table").length === 1 && !dialog.innerText.includes("undefined"), "旧快照");
       document.querySelector("#close").click();
       press(view, "下一页");
       check(rows(view).length === 1, "评分分页");
