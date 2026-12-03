@@ -37,7 +37,7 @@ class PublicExportTests(unittest.TestCase):
             con.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('task','collect','success','PRIVATE',0,0)")
             con.execute("INSERT INTO collection_status(task,platform,scope,status,message,count,at) VALUES('task','douyin','keyword','partial','PRIVATE',1,2)")
         result = public_export.build_snapshot(self.db)
-        self.assertEqual(set(result), {"generated_at", "sources", "items", "keywords", "news"})
+        self.assertEqual(set(result), {"generated_at", "sources", "items", "keywords", "news","hotspots"})
         self.assertEqual(result["news"], [])
         self.assertNotIn("PRIVATE", json.dumps(result))
         by_platform = {item["platform"]: item for item in result["items"]}

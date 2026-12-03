@@ -182,3 +182,55 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 在独立内存副本复查，社交库 47 条内容生成 47 个事件，真实资讯库 70 条生成 70 个事件、54 对待审候选。两个真实库均未出现达到自动阈值的跨平台同题，自动合并、人工拆分及重建持久性由专门的隔离样本检验。一小时窗口、来源、质量、百分位和审核权限均可经 API 复核。
 
 最终全量测试 111 项通过，两个前端脚本语法检查通过。抖音视频 7706200422771428635 的点赞 26565，在 7 条同平台同类型样本中为 P83.33，算法版本 native-observations-v1。旧库可映射 30 条已有选题候选，既有分镜和发布表现均为空；版本归档与新增分镜、发布观测通过隔离用例实际写读。
+
+### 09 教培热点分类与生产准入
+
+新增 intelligence/classifier.py（中英文规则、原文证据、维度和可配置权重）、hotspots.py（事件卡和 D 类人工审核）、evaluation.py（冻结输入、标注版本和评估）。接入调度、审核、实际模型执行前的准入、配置、运营和公开前端。新增 hotspot_review、education_eval_sample 和 education_eval_label，复用热点事件及资料快照。接口与复算命令见 README。两份参考标签、复算程序位于 checks/。自动分类任务、人工审核、Codex 辅助标注各自留痕。E 类在生成任务创建时被拦截；已审批任务在来源变为 E 类后会在模型调用前进入 blocked，回归用例验证费用为零。
+
+独立验收库合并此前实际采集的社交平台和官方资讯，保留各条原始观测及来源身份。共 117 条内容、135 个指标快照。任务 `8f2f46f715c74677b3276cf045408713` 实际生成 117 张热点卡，A 42、B 32、C 16、D 0、E 27。有 90 张可进入逐任务人工创作流程，其中 17 张达到自动优先门槛。D 类双项审核及输入变化导致旧审核失效通过隔离回归测试。本批真实来源没有 D 类通过案例。
+
+应用户要求由 Codex 给出类别、相关度和理由。25 条参考标注先在提交 `c323145` 冻结，其中 20 条来自真实采集、5 条为验收情境。v1 分类与标签一致 19/25，相关度平均绝对误差 31.00 分。改进直接学习措辞及官方功能介绍的识别后，v2 在同一参考集一致 23/25，平均绝对误差 21.16 分。另用提交 `8f80d17` 冻结的 10 条留出样本复核，类别一致 8/10，平均绝对误差 23.90 分。这 10 条未提供给规则开发方。标注者为 Codex；人类独立标注数为 0，人工准确率字段为 null。样本量与各类占比不支持推断线上总体准确率。
+
+实际无头 Chrome 打开本机运营看板，显示 117 张卡，标注面板可读全部 35 条 Codex 判断与理由；独立静态包用匿名浏览器打开，显示 89 条经公开投影的热点。全量 `python3 -B -m unittest discover -s tests -q`（配置可运行 FFmpeg）135 项通过，运营端与公开端 JavaScript 语法和 `git diff --check` 均通过。本轮新付费调用 0 次。证据库、评估 JSON 和未发布的静态包保存在 data/acceptance-20261204/。
+
+### 09 逐条标注与复核
+
+相关度为 0–100 分。前 25 条属于参考集，其后 10 条属于独立留出集。下表同时展示 Codex 的判断和 v2 实际预测。内容标题为空时使用已取得正文的简短摘录。
+
+| 分组 | 题目 | Codex 类别／分数 | v2 类别／分数 | 标注依据 | 来源 |
+|---|---|---|---|---|---|
+| 参考 | 【2026最新Codex】Codex保姆级完整教程-Codex新手保姆级教程-最强AI助手！从入门到进阶，22分钟速通Codex！【附教程文档… | A／94 | A／69 | 面向新手的 Codex 安装及使用教程；产品效果宣传需另核。 | [哔哩哔哩](https://www.bilibili.com/video/BV1BVEs6LENZ/) |
+| 参考 | iPad能用codex了？再也不会压泡面了！ | A／87 | A／69 | 有明确的 iPad 使用场景和手把手教学目标。 | [哔哩哔哩](https://www.bilibili.com/video/BV1DAab61Est/) |
+| 参考 | 2026年11月全B站最细Codex App 保姆级全攻略【从安装到使用】海量实战教程， 一期精通Codex | A／92 | A／69 | 标题承诺从安装到使用的实战教程；简介未补充细节。 | [哔哩哔哩](https://www.bilibili.com/video/BV1GP1QzhEEk/) |
+| 参考 | ChatGPT 一直说权限不够？我从 Work 切到 Codex，才把任务接上 | A／94 | A／69 | 作者记录了实际权限报错和恢复任务的操作过程。 | [哔哩哔哩](https://www.bilibili.com/video/BV1HVkizbEua/) |
+| 参考 | Codex手机号验证，从注册到使用，一分钟教会你！ | A／77 | A／69 | 一分钟注册及验证教学有具体技能点，教学范围较窄。 | [哔哩哔哩](https://www.bilibili.com/video/BV1JG1rzLEF7/) |
+| 参考 | 普通人从零开始学 AI，到底应该从哪里入门。 | A／95 | A／69 | 有面向普通人的 AI 自学路线与具体使用场景。 | [抖音](https://www.douyin.com/video/7652970718400971185) |
+| 参考 | 一百分钟，带你从零学会AI，全程干货！AI保姆级入门教程 | A／93 | A／76 | 面向零基础的理论与使用教程，适合拆为知识点。 | [抖音](https://www.douyin.com/video/7671310685409676553) |
+| 参考 | 0基础，带你做出你人生第一个AI视频！ | A／90 | A／76 | 明确教初学者制作首条 AI 视频。 | [抖音](https://www.douyin.com/video/7676216498687462706) |
+| 参考 | 新手学AI从哪开始？15分钟带你上手豆包工作 | A／95 | A／69 | 有具体产品、入门受众和上手目标。 | [抖音](https://www.douyin.com/video/7687190652404157723) |
+| 参考 | 全网最详细的 AI 入门课 | A／93 | A／69 | 入门课围绕一系列实际 AI 技术术语。 | [抖音](https://www.douyin.com/video/7706200422771428635) |
+| 参考 | The Gemini app is now available on lower-memory Android devices. | B／76 | B／54 | 官方公告扩大 Gemini 设备支持，可用作设备适配说明。 | [官方资讯](https://blog.google/innovation-and-ai/products/gemini-app/gemini-lower-memory-devices/) |
+| 参考 | Bringing dots to more people in ChatGPT | B／79 | B／54 | ChatGPT 功能开放，适合演示应用场景。 | [官方资讯](https://openai.com/index/bringing-dots-to-more-people-in-chatgpt) |
+| 参考 | Gemini Decisions API: Fast, calibrated multimodal decisions | B／85 | B／54 | 新的模型接口和多模态决策功能提供具体教学切口。 | [官方资讯](https://blog.google/innovation-and-ai/technology/developers-tools/gemini-decisions-api/) |
+| 参考 | Introducing Tool Retrieval in the Gemini API | B／90 | B／60 | 官方 API 功能同时涉及工具检索和 Token 成本。 | [官方资讯](https://blog.google/innovation-and-ai/technology/developers-tools/gemini-api-tool-retrieval/) |
+| 参考 | OpenAI and AWS expand partnership at re:Invent | C／51 | C／48 | 企业合作与 AI 部署新闻，需要另找有证据的教学案例。 | [官方资讯](https://openai.com/index/openai-aws-reinvent-2026) |
+| 参考 | 大部分人学AI，完全可以按照这四步！ | A／88 | A／69 | 标题有直接的分步学习目标，当前正文提供的步骤细节较少。 | [小红书](https://www.xiaohongshu.com/explore/68c805c2000000001d034b88) |
+| 参考 | 2026年必须掌握的AI技能 #人工智能 #大模型 #ai #AI工具 #姜学长 | A／72 | A／69 | 聚焦 AI 技能学习，原始材料缺少具体技能演示。 | [小红书](https://www.xiaohongshu.com/explore/6999bc57000000000a02c42f) |
+| 参考 | 新手小白快速入门AI编程vibecoding | A／94 | A／80 | 用户和知识点明确，面向零基础 AI 编程。 | [小红书](https://www.xiaohongshu.com/explore/69eb6254000000001a02e649) |
+| 参考 | AI的七层关系，你搞懂了几层？ | A／90 | C／57 | 解释提示词、智能体、Token 和上下文的关系。 | [小红书](https://www.xiaohongshu.com/explore/69fc3dbd000000003701c6a6) |
+| 参考 | AI小白必看｜14天入门路线图，从0到1搞定 | A／95 | A／80 | 14 天入门学习路线直接面向初学者。 | [小红书](https://www.xiaohongshu.com/explore/6a1a408f0000000035021a17) |
+| 参考 | 零基础 RAG 实操课：用自己的文档做检索问答。 | A／98 | A／76 | 直接面向初学者，有具体实操产出。 | 验收情境 |
+| 参考 | 产品官方公告：新版本增加多模态输入。 | B／78 | B／54 | 产品功能更新可转成输入方式演示；原文没有课程。 | 验收情境 |
+| 参考 | 算力行业报告分析大模型推理的能耗与成本。 | C／68 | C／48 | 行业技术报告可解释推理成本，面向有基础的学习者。 | 验收情境 |
+| 参考 | 博物馆开放馆藏：随公告附经馆方核实的 AI 图像辨识误判案例。 | D／62 | E／0 | 主事件是文化开放，馆方实例提供了讨论识别局限的自然关联，须审核。 | 验收情境 |
+| 参考 | 本地业余足球联赛公布决赛比分。 | E／0 | E／0 | 比分本身没有 AI 关联或教学证据。 | 验收情境 |
+| 留出 | 再见Codex!手把手教你爽用Gemini反重力 | A／85 | A／69 | 明确以手把手演示介绍具体 AI 产品；材料以标题为主。 | [哔哩哔哩](https://www.bilibili.com/video/BV1KPkizvETN/) |
+| 留出 | codex下载安装教程（2026全新版本）小白学习codex使用教程必看，codex安装教程 | A／92 | A／69 | 有面向初学者的下载、安装和使用教程。 | [哔哩哔哩](https://www.bilibili.com/video/BV1Kk1CzYEEJ/) |
+| 留出 | AI入门必备知识：讲透8大AI核心概念，小白也能看懂！ | A／94 | A／69 | 为小白讲解八个 AI 核心概念。 | [抖音](https://www.douyin.com/video/7708649221955636531) |
+| 留出 | 普通人入门 ai 超级简单方法 | A／86 | A／69 | 明示四步 AI 入门方法，受众清晰。 | [抖音](https://www.douyin.com/video/7714500764169304015) |
+| 留出 | Connected intelligence for in-house legal | A／78 | C／57 | 官方面向企业法律团队的教学研讨，涉及 AI 工作流应用。 | [官方资讯](https://openai.com/business/learn/connected-intelligence-for-in-house-legal) |
+| 留出 | New Ask Maps features to help with holiday travel and prep | B／73 | E／0 | 谷歌官方 AI 分类下的功能更新，展示出行场景的产品用法。 | [官方资讯](https://blog.google/products-and-platforms/products/maps/ask-maps-holiday-travel-features-2026/) |
+| 留出 | 普通人学AI，如何入门 | A／93 | A／69 | 面向普通人的 AI 学习起点和认知路线。 | [小红书](https://www.xiaohongshu.com/explore/6a34d190000000002102320a) |
+| 留出 | 零基础 AI Agent 学习路线图 —— 实践版！ | A／96 | A／69 | 明确面向零基础的智能体实战学习路线与开源资料。 | [小红书](https://www.xiaohongshu.com/explore/6a4b7bda000000001700aab7) |
+| 留出 | 高校研究团队发表大模型推理芯片对比报告，给出吞吐量测试条件和误差范围。 | C／70 | C／57 | 技术研究可用于解释性能测量，但材料不是直接授课。 | 验收情境 |
+| 留出 | 周末城际列车时刻调整，车站发布了新版停靠时间表。 | E／0 | E／0 | 铁路运行信息没有 AI 相关事实或教学材料。 | 验收情境 |

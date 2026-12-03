@@ -120,9 +120,11 @@ def report(con, kind):
         if signals:
             score+=cfg["demand_weight"]
         if kind in ("topics", "daily"):
-            from . import quality
-            finding = quality.get(con, row["id"])
-            ref = dict(ref, quality=finding["status"], auto_eligible=finding["auto_eligible"])
+            from . import hotspots
+            card = hotspots.for_content(con, row["id"])
+            if not card or card["category"] == "E" or card["category"] in ("C", "D") and not card["allow_script"]:
+                continue
+            ref = dict(ref, category=card["category"], hotspot_id=card["id"], auto_eligible=card["auto_eligible"])
         selections.append(dict(ref,score=score,terms=[k["term"] for k in matched],priority=max(k["priority"] for k in matched),
                                idea="围绕「"+matched[0]["term"]+"」设计一个面向初学者的原创演示"))
     selections.sort(key=lambda item:-item["score"])

@@ -62,7 +62,8 @@ def keyword(obj):
     return out
 
 def settings(obj):
-    result = {}
+    from .classifier import classifier_settings
+    result = {"classifier":classifier_settings(obj.get("classifier", {}))}
     gov = {**DEFAULT_SETTINGS["governance"], **obj.get("governance", {})}
     result["governance"] = {key:integer(gov[key],1,8760) for key in ("stale_hours","event_window_hours")}
     for key in ("window_tolerance_ratio","min_confidence","event_candidate_threshold","event_auto_threshold"):

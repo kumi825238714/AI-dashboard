@@ -127,3 +127,25 @@ python3 app.py work --limit 1
 | `POST /api/governance/records/storyboard`、`.../publish_metric` | 管理员记录分镜或已经发生的发布指标；要求来源与脚本版本 |
 
 调度设置可修改新鲜度、窗口容差、事件阈值与特征权重。来源不足或过期的内容保留在看板，自动行动建议只使用质量门槛内的候选。发布指标登记只写入观测记录。
+
+## AI 教培热点与人工盲标
+
+“教培热点”按已入库事件展示 A—E 类、来源、教学切口、真实问题、生命周期、评分与建议动作。运营可运行 `classify` 任务保存本轮结果。D 类由管理员分别审核自然关联和风险，保留依据和版本。E 类持续监控。生成入口在建任务、费用审批和执行前检查准入，现有草稿仍可查询及导出。
+
+| 接口 | 用途 |
+|---|---|
+| `GET /api/hotspots`、`GET /api/hotspots/content/{id}` | 事件热点卡、单条来源的分类与准入 |
+| `POST /api/hotspots/review/{事件ID}` | 管理员提交 version、naturalness、risk、note |
+| `POST /api/evaluation/seed` | 管理员从已有真实来源建立待盲标样本 |
+| `POST /api/evaluation/samples`、`GET /api/evaluation/samples` | 冻结样本或查看标注队列 |
+| `POST /api/evaluation/label/{样本ID}` | 登记人工 category、relevance（0–100）、annotator、expected_version |
+| `GET /api/evaluation/results` | 统计标注数、类别覆盖、混淆矩阵、准确率和平均绝对误差 |
+
+真实内容和验收情境分开计算。人工标记与 Codex 辅助标记各有版本、分类一致率、相关度误差及混淆矩阵。“查看 Codex 标注”可单独查看辅助判断与理由。人工标签有独立版本；待标样本不进入准确率分母。公开包仅展示已保存分类任务中可公开来源的类别、日期和分数。
+
+可用已有验收库分组复算已冻结的 Codex 标注。两条命令分别输出 25 项参考集与 10 项独立留出集的结果。
+
+```sh
+python3 -B checks/classifier_acceptance.py --db data/acceptance-20261204/09-classification.sqlite
+python3 -B checks/classifier_acceptance.py --db data/acceptance-20261204/09-classification.sqlite --reference education_holdout
+```

@@ -10,7 +10,7 @@ from .store import SHANGHAI, config, day, digest, keywords, log, pack, reserve, 
 
 REPORTS = ("trend","market","topics","daily")
 GEN = ("script","seedance_prompt")
-KINDS = ("collect","import",*REPORTS,*GEN)
+KINDS = ("collect","import","classify",*REPORTS,*GEN)
 FAILED = ("failed","blocked","rejected","cancelled")
 APPROVAL_MESSAGE = "管理员通过"
 DEPENDENCY_BLOCKED_MESSAGE = "依赖任务未成功"
@@ -29,6 +29,14 @@ def url(value):
 
 def is_paid(kind,data):
     return kind=="collect" and data.get("platform") in ("douyin","xiaohongshu")
+
+def generation_gate(c, content_id):
+    from . import hotspots
+    card = hotspots.for_content(c,content_id)
+    if not card or not card["allow_script"]:
+        raise ValueError("当前教培准入规则要求暂停创作：" + ((card or {}).get("action") or "仅保留监控"))
+    return card
+
 
 def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind not in KINDS or not isinstance(data,dict):
@@ -66,6 +74,7 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
                 raise ValueError("生成任务需要业务 ID、输入版本及来源素材 ID")
         if not c.execute("select 1 from raw_content where id=?",(data["content_id"],)).fetchone():
             raise ValueError("素材不存在")
+        generation_gate(c, data["content_id"])
         params=data.get("params",{})
         if not isinstance(params,dict):
             raise ValueError("参数应为对象")
@@ -98,9 +107,11 @@ def change(c,task,state,message,output=None):
     log(c,task,state,message)
 
 def review(c,task,approve):
-    row=c.execute("select kind,state,output from tasks where id=?",(task,)).fetchone()
+    row=c.execute("select kind,state,output,input from tasks where id=?",(task,)).fetchone()
     if not row or row["state"] not in ("approval","review"):
         raise ValueError("当前任务无法审核")
+    if approve and row["kind"] in GEN:
+        generation_gate(c,json.loads(row["input"])["content_id"])
     if approve and row["state"] == "review" and c.execute(
         """select 1 from deps join tasks p on p.id=deps.parent
            where deps.task=? and p.state not in ('success','partial') limit 1""", (task,)
@@ -434,10 +445,18 @@ def run_one(store,fetch=None,generate=None):
     try:
         with store.connect() as c:
             cfg,terms=config(c),keywords(c)
+            if kind == "classify":
+                from . import hotspots
+                cards = hotspots.cards(c)
+                output = {"cards":cards, "count":len(cards), "keyword_version":digest(terms)}
             if kind in REPORTS:
                 output=insights.report(c,kind)
                 output["keyword_version"]=digest(terms)
             if kind in GEN:
+                try:
+                    generation_gate(c,data["content_id"])
+                except ValueError as exc:
+                    raise Blocked(str(exc)) from exc
                 meta=draft_context(c,data)
                 upstream=[json.loads(r[0]) for r in c.execute("select output from deps join tasks on parent=id where task=? and output is not null",(task,))]
         state="success"

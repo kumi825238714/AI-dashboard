@@ -4,10 +4,10 @@ const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",webintel:"行业资讯"};
 const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B",webintel:"讯"};
 const states={fresh:"新鲜",success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
-const kinds={collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
+const kinds={classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
-const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
+const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
 const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
 const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
 const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
@@ -58,6 +58,37 @@ function home(){
 function contents(){const platforms={"":"全部平台",...names};const filtered=S.items.filter(r=>(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
  return intro(S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
 }
+const classLabels={A:"直接教培",B:"模型与工具",C:"AI 技术与行业",D:"有教学关联的社会热点",E:"仅监控"};
+function hotspotsPage(){
+ const add=canWrite()?btn("运行分类任务","classify"):"";
+ const actions=add+(admin()?btn("人工标注与评测","evaluation"):"");
+ return intro("教培热点",actions)+panel("热点卡",table(["事件","教培分类","受众","相关度","置信度","推荐动作"],(S.cards||[]).map(c=>[btn(c.title,"hotspot",c.id,"link"),esc(c.category+" · "+classLabels[c.category]),esc(c.audience.join("、")),val(c.score),val(c.confidence),esc(c.action)]),"尚无可分类的来源"));
+}
+function showCard(id){
+ const c=S.cards.find(x=>x.id===id);
+ const sources=c.sources.map(s=>link(names[s.platform]||s.platform,s.original_url||s.url)).join(" · ");
+ modal(c.title,`<p>${esc(c.category+" · "+classLabels[c.category])} · ${esc(c.lifecycle)} · 首次发现 ${when(c.first_seen)}</p><p>${esc(c.summary||"")}</p><p>${esc(c.reason)}</p>${sources}<p>${esc(c.action)}</p>`+
+ details("学习者和可讲知识点",{受众:c.audience,知识点:c.knowledge_points,教学切口:c.teaching_angle})+
+ details("真实问题、风险和评判依据",{问题:c.real_questions,风险:c.risks,维度:c.dimensions,来源:c.sources})+
+ (c.category==="D"&&admin()?btn("审核关联自然度与风险","reviewHotspot",id):""));
+}
+function reviewCard(id){
+ const c=S.cards.find(x=>x.id===id);
+ modal("审核教学关联",form(check("现有来源支持自然的教学关联","naturalness",false)+check("风险核验通过","risk",false)+input("核验依据","note","","text","required")));
+ bindForm(async f=>api("hotspots/review/"+id,"POST",{version:c.version,naturalness:f.elements.naturalness.checked,risk:f.elements.risk.checked,note:f.elements.note.value}));
+}
+async function evaluationDesk(){
+ const [rows,r]=await Promise.all([api("evaluation/samples"),api("evaluation/results")]);
+ S.blindSamples=rows;
+ modal("人工标注与评测",btn("从已有来源抽样","seedLabels")+" "+btn("查看 Codex 标注","assistedLabels")+`<p>已标 ${val(r.labeled)} / ${val(r.total)} · 准确率 ${r.accuracy==null?"待标注":(100*r.accuracy).toFixed(1)+"%"} · 相关度平均绝对误差 ${val(r.relevance_mae)}</p><p>Codex 辅助标注 ${val(r.by_origin?.codex?.labeled||0)} 条 · 分类一致率 ${r.by_origin?.codex?.accuracy==null?"—":(100*r.by_origin.codex.accuracy).toFixed(1)+"%"} · 相关度平均绝对误差 ${val(r.by_origin?.codex?.relevance_mae)}</p>`+
+ table(["样本","来源","标注"],rows.map(s=>[esc(s.title),esc(s.kind==="content"?"已采集内容":"验收情境"),btn(s.label?"复核标注":"独立标注","labelSample",s.id)]),"暂无盲标样本")+details("人工标注的分类覆盖及混淆矩阵",{覆盖不足:r.missing_classes,混淆矩阵:r.confusion_matrix}));
+}
+function labelSample(id){
+ const s=S.blindSamples.find(x=>x.id===id),l=s.label||{};
+ modal("独立标注",`<p>${esc(s.title)}</p><p>${esc(s.text||"")}</p><p>${s.source_url?link("原始来源",s.source_url):esc(s.source)}</p>`+
+ form(`<label>分类<select name="category" required><option value="">请选择</option>${select(classLabels,l.category||"")}</select></label>`+input("教培相关度（0–100）","relevance",l.relevance??"","number",'min="0" max="100" required')+input("标注者","annotator","","text","required")));
+ bindForm(async f=>api("evaluation/label/"+id,"POST",{category:f.elements.category.value,relevance:Number(f.elements.relevance.value),annotator:f.elements.annotator.value,expected_version:l.version||0}));
+}
 function governance(){
  const {events,candidates}=S.governance;
  return intro("数据治理",admin()?btn("审核合并或拆分","eventDecision")+" "+btn("重算事件","rebuildEvents"):"")+
@@ -85,12 +116,13 @@ function keywords(){return intro("关键词中心",admin()?btn("管理分类","c
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
  $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,news,governance,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
  $("#workspace").innerHTML=views[S.page]();
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
 }
 async function refresh(){
  S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses,S.news,S.governance]=await Promise.all(["content","tasks","keywords","status","web-intelligence","governance/events"].map(p=>api(p)));
+ if(S.page==="hotspots")S.cards=await api("hotspots");
  $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
 }
 async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
@@ -114,6 +146,10 @@ function newTask(){const choices={collect:kinds.collect,pipeline:"采集、分�
  bindForm(async f=>{const d=Object.fromEntries(new FormData(f)),kind=d.kind;delete d.kind;if(d.scope!=="keyword")delete d.keyword_id;if(!["account","snapshot","topic","comments"].includes(d.scope))delete d.target;if(kind==="pipeline")await api("pipeline","POST",d);else await api("tasks","POST",{kind,input:kind==="collect"?d:{}});S.page="tasks"});
 }
 const govLabels={event_window_hours:"事件时间窗（小时）",event_candidate_threshold:"人工审核候选阈值",event_auto_threshold:"自动合并阈值",window_tolerance_ratio:"历史窗口允许偏差比例",stale_hours:"数据过期时长（小时）",min_confidence:"优先生产最低置信度"};
+const dimensionLabels={education_relevance:"直接教学相关度",explainability:"科普价值",skill_transfer:"技能教学",user_demand:"用户需求",short_form:"短视频适配",brand_acquisition:"品牌与获客",natural_fit:"关联自然度"};
+function classSettings(cfg){
+ return `<fieldset><legend>教培热点准入与评分</legend><div class="row">${input("最低相关度","cls_score",cfg.min_score,"number",'min="0" max="100" required')}${input("最低置信度","cls_conf",cfg.min_confidence,"number",'min="0" max="1" step="any" required')}${Object.entries(dimensionLabels).map(([k,label])=>input(label+"权重","cls_"+k,cfg.weights[k],"number",'min="0" max="100" required')).join("")}</div></fieldset>`;
+}
 const featureLabels={title:"标题",semantic:"语义近似",entities:"实体",keywords:"关键词",time:"时间"};
 function govSettings(cfg){
  return `<fieldset><legend>数据治理</legend><div class="row">${Object.entries(govLabels).map(([k,label])=>input(label,"gov_"+k,cfg[k],"number",'step="any" required')).join("")}${Object.entries(featureLabels).map(([k,label])=>input(label+"权重","weight_"+k,cfg.event_weights[k],"number",'min="0" max="100" required')).join("")}</div></fieldset>`;
@@ -124,8 +160,10 @@ function feedSettings(cfg){
 function growthSettings(rule){
  return `<fieldset><legend>抖音快速增长</legend><div class="row">${input("最短观测窗口（分钟）","growthMinutes",rule.min_window_minutes,"number",'min="1" max="43200" required')}${input("每小时新增赞评藏转合计阈值","growthRate",rule.min_interactions_per_hour,"number",'min="1" max="10000000" required')}</div></fieldset>`;
 }
-function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+govSettings(cfg.governance)+feedSettings(cfg.web_monitor)+growthSettings(cfg.douyin_growth)+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
+function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+classSettings(cfg.classifier)+govSettings(cfg.governance)+feedSettings(cfg.web_monitor)+growthSettings(cfg.douyin_growth)+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
  bindForm(async f=>{const d=structuredClone(cfg),e=f.elements;for(const [p,v] of Object.entries(d.platforms)){v.enabled=e[p+"_on"].checked;v.accounts=list(e[p+"_accounts"].value);for(const k of ["hot_minutes","keyword_minutes","account_minutes"])v[k]=Number(e[p+"_"+k].value)}
+ d.classifier.min_score=Number(e.cls_score.value);d.classifier.min_confidence=Number(e.cls_conf.value);
+ for(const k of Object.keys(dimensionLabels))d.classifier.weights[k]=Number(e["cls_"+k].value);
  for(const k of Object.keys(govLabels))d.governance[k]=Number(e["gov_"+k].value);
  for(const k of Object.keys(featureLabels))d.governance.event_weights[k]=Number(e["weight_"+k].value);
  d.web_monitor={minutes:Number(e.feed_minutes.value),limit:Number(e.feed_limit.value),sources:Object.keys(S.news.sources).filter(id=>e["feed_"+id].checked)};
@@ -156,7 +194,7 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
 }
 async function action(a,id){
  if(a==="logout"){await api("logout","POST");$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
- if(a==="nav"){S.page=id;S.search="";render();return}
+ if(a==="nav"){if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
  if(a==="filter"){S.platform=id;render();return}
  if(a==="refresh"){await refresh();return}
  if(a==="newtask")return newTask();
@@ -164,6 +202,16 @@ async function action(a,id){
  if(a==="categories")return categoryDialog();
  if(a==="catrename"){const rows=await api("categories"),r=rows.find(x=>x.id===id);modal("修改分类名称",form(input("分类名称","name",r.name,"text","required")));bindForm(async f=>api("categories/"+id,"PUT",{name:f.elements.name.value}));return}
  if(a==="catdelete"){if(confirm("仅可删除没有关键词和子分类的空分类，确认删除？")){await api("categories/"+id,"DELETE");await refresh();await categoryDialog()}return}
+ if(a==="classify"){await api("tasks","POST",{kind:"classify",input:{}});S.page="tasks";await refresh();return}
+ if(a==="hotspot")return showCard(id);
+ if(a==="reviewHotspot")return reviewCard(id);
+ if(a==="evaluation")return evaluationDesk();
+ if(a==="assistedLabels"){
+  const rows=(await api("evaluation/samples?assisted=1")).filter(r=>r.assisted_label);
+  modal("Codex 辅助标注",table(["内容","类别","相关度","理由"],rows.map(r=>[esc(r.title||r.text),esc(r.assisted_label.category),val(r.assisted_label.relevance),esc(r.assisted_label.reason)]),"暂无辅助标注"));return
+ }
+ if(a==="seedLabels"){await api("evaluation/seed","POST",{});return evaluationDesk()}
+ if(a==="labelSample")return labelSample(id);
  if(a==="eventDecision")return eventDecision();
  if(a==="rebuildEvents"){await api("governance/events/rebuild","POST",{});await refresh();return}
  if(a==="collectfeed"){await api("tasks","POST",{kind:"collect",input:{platform:"webintel",scope:"feed",source:id}});S.page="tasks";await refresh();return}

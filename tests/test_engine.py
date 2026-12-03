@@ -319,7 +319,7 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(call("tasks","POST",{"kind":"daily"},"admin",{"Origin":"https://elsewhere.test"})[0],403)
                 self.assertEqual(call("audit",role="admin")[1][0]["action"],"POST")
                 src="https://www.bilibili.com/video/BV1fmKc6DEWk/"
-                entered=call("tasks","POST",{"kind":"import","input":{"platform":"bilibili","records":[{"bvid":"BV1fmKc6DEWk","title":"isolated fixture"}],
+                entered=call("tasks","POST",{"kind":"import","input":{"platform":"bilibili","records":[{"bvid":"BV1fmKc6DEWk","title":"Codex 零基础教程（隔离测试）"}],
                       "source_url":src,"observed_at":stamp(),"provenance":"temporary test database"}},"admin")
                 self.assertEqual(entered[0],200)
                 while jobs.run_one(server.store):pass

@@ -8,7 +8,7 @@ const platforms = {
 const states = {
   success: "成功", partial: "部分可用", blocked: "受限", failed: "失败", idle: "尚未运行", stale: "历史数据",
 };
-const pages = {home: "情报总览", content: "平台情报", news: "行业资讯", keywords: "关键词中心"};
+const pages = {home: "情报总览", content: "平台情报", news: "行业资讯", hotspots:"教培热点", keywords: "关键词中心"};
 const labels = {views: "播放", likes: "点赞", comments: "评论", favorites: "收藏", shares: "分享", coins: "投币", danmaku: "弹幕", followers: "粉丝"};
 const rateLabels = {
   likes_per_view: "点赞率", comments_per_view: "评论率", favorites_per_view: "收藏率", shares_per_view: "分享率",
@@ -193,6 +193,15 @@ function content() {
   draw();
 }
 
+function hotspots(){
+  const labels={A:"直接教培",B:"模型与工具",C:"技术与行业",D:"可核验的教学关联"};
+  const rows=dataset.hotspots.map(c=>{
+    const a=el("a",c.title);
+    if(typeof c.url==="string" && /^https:\/\//i.test(c.url)){a.href=c.url;a.target="_blank";a.rel="noreferrer"}
+    return [a,c.category+" · "+labels[c.category],fmt(c.score),date(c.classified_at)];
+  });
+  view.append(panel("教培热点",table(["来源","类别","相关度","分类时间"],rows,"暂无已导出的热点卡")));
+}
 function news() {
   const titles = {official_news: "官方新闻", official_release: "官方版本发布"};
   const rows = dataset.news.map(item => {
@@ -245,7 +254,7 @@ function render() {
   if (!dataset) return;
   document.querySelector("#updated").textContent = "数据发布于 " + date(dataset.generated_at);
   view.replaceChildren();
-  ({home, content, news, keywords})[page]();
+  ({home, content, news, hotspots, keywords})[page]();
 }
 
 async function refresh() {
@@ -263,6 +272,7 @@ async function refresh() {
     if (!dataset || data.generated_at !== dataset.generated_at) {
       data.items.sort((a, b) => b.last_seen - a.last_seen);
       for (const item of data.items) item.snapshots = (item.snapshots || []).sort((a, b) => b.at - a.at);
+      data.hotspots = Array.isArray(data.hotspots) ? data.hotspots : [];
       data.news = Array.isArray(data.news) ? data.news : [];
       dataset = data;
       render();

@@ -207,6 +207,18 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path == "/api/hotspots":
+            from . import hotspots
+            return hotspots.cards(c)
+        if path.startswith("/api/hotspots/content/"):
+            from . import hotspots
+            return hotspots.for_content(c,path.rsplit("/",1)[-1])
+        if path == "/api/evaluation/samples" and role == "admin":
+            from . import evaluation
+            return evaluation.listing(c,include_assisted=query.get("assisted")==["1"])
+        if path == "/api/evaluation/results" and role == "admin":
+            from . import evaluation
+            return evaluation.evaluate(c)
         if path.startswith("/api/governance/"):
             from . import entities, events, quality
             if path == "/api/governance/events":
@@ -315,6 +327,18 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("delete from provider_hold where provider='dataxapi' and until is null")
             return result
         with s.tx() as c:
+            if path.startswith("/api/hotspots/review/"):
+                from . import hotspots
+                return hotspots.review(c,path.rsplit("/",1)[-1],data)
+            if path == "/api/evaluation/seed":
+                from . import evaluation
+                return {"samples":evaluation.seed(c)}
+            if path == "/api/evaluation/samples":
+                from . import evaluation
+                return evaluation.sample(c,data)
+            if path.startswith("/api/evaluation/label/"):
+                from . import evaluation
+                return evaluation.label(c,path.rsplit("/",1)[-1],data)
             if path == "/api/governance/events/rebuild":
                 from . import events
                 events.rebuild(c,config(c))
@@ -358,6 +382,7 @@ class Handler(BaseHTTPRequestHandler):
                     if row["kind"] not in jobs.GEN or row["state"] in ("running","queued","success","rejected"):
                         raise ValueError("当前阶段不能编辑草稿")
                     inp=json.loads(row["input"])
+                    jobs.generation_gate(c,inp["content_id"])
                     body=jobs.validate_draft(inp,data["draft"])
                     if body["source_url"]!=jobs.draft_context(c,inp)["url"]:
                         raise ValueError("请保留原始来源链接")

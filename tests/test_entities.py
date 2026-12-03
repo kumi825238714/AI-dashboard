@@ -18,7 +18,7 @@ class EntityTests(unittest.TestCase):
         self.at = store.stamp() - 500
         self.input = {"platform": "bilibili", "observed_at": self.at, "source_url": self.url,
                       "provenance": "隔离数据库的授权导入测试",
-                      "records": [{"bvid": "BV1fmKc6DEWk", "title": "Codex 隔离测试", "stat": {"like": 0},
+                      "records": [{"bvid": "BV1fmKc6DEWk", "title": "零基础 Codex 安装教程（隔离测试）", "stat": {"like": 0},
                                    "description": "测试数据摘要", "tags": ["测试标签"]}]}
         with self.store.tx() as c:
             self.import_id = jobs.create(c, "import", self.input)

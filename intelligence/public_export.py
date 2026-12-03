@@ -118,6 +118,27 @@ def _public_news(db):
     return news
 
 
+def _public_cards(db, items, news):
+    latest = db.execute("""select ended, output from tasks where kind='classify' and state='success'
+                           order by ended desc limit 1""").fetchone()
+    if not latest:
+        return []
+    official = {r["url"]:r for r in news}
+    cards = []
+    for card in json.loads(latest["output"] or "{}").get("cards", []):
+        if card.get("category") == "D" and not card.get("allow_script"):
+            continue
+        if card.get("risks") or card.get("category") not in ("A", "B", "C", "D"):
+            continue
+        for source in card.get("sources", []):
+            public = items.get(source.get("content_id")) or official.get(source.get("url"))
+            if public and public.get("url") and public.get("title"):
+                cards.append({"title":public["title"],"url":public["url"],"category":card["category"],
+                              "score":_number(card.get("score")),"classified_at":_number(latest["ended"])})
+                break
+    return cards
+
+
 def build_snapshot(db_path):
     """Return one coherent snapshot, using a read-only SQLite connection."""
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
@@ -183,6 +204,7 @@ def build_snapshot(db_path):
         """):
             keywords.append({key: _public_text(row[key]) for key in ("term", "category", "subcategory")})
         news = _public_news(db)
+        cards = _public_cards(db,items,news)
 
     return {"generated_at": int(time.time()), "sources": list(sources.values()),
-            "items": list(items.values()), "keywords": keywords, "news": news}
+            "items": list(items.values()), "keywords": keywords, "news": news, "hotspots": cards}
