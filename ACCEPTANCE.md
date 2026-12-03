@@ -242,3 +242,33 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 最终分类任务为 `9035941509de434da07d459b3efda420`，使用 `education-rules-v3`，在 B 站补充采集完成后复算。北京时间 04:24:59 的归档 SHA-256 为 `7c0a9f621ed7d037f72a565ded35d676c1768febae7751356b1d243c22307c4c`。在原 IP 路径匿名请求四个文件均得到 HTTP 200，逐字节与归档一致。Chrome 无痕窗口直接访问两个栏目，行业资讯显示 89 条，教培热点显示 63 条，两栏均能查看昆明市教育体育局的人工智能素养培训原文。云端未发现匹配的定时采集发布任务，游客页前台每 60 秒重读已发布快照。运行回执位于 `data/public-live/run-receipt-20261204.json`。
 
 新增命令为 `app.py refresh-public`，既有公开 JSON 路径继续使用。资讯与热点增加按日精度的发布日期，热点另显示来源和观测时间。复用原有数据库结构。完整测试使用 `INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q`，149 项全部通过。公开页及运营页的 JavaScript 语法检查通过。
+
+## 云端定时器与游客分类分页（2026-12-04）
+
+运行文件包括 `deploy/hourly/` 下的打包器、安装器与 systemd 单元，`intelligence/hourly_publish.py`、`public_continuity.py`、`public_export.py`、`public_refresh.py`、`public_release.py`，以及 `public_web/public.js` 和 `web/style.css`。游客继续读取原有静态 JSON 路径。私库复用现有表结构，每轮运行回执另存为 JSON。三组新增回归用例分别覆盖分页、历史数据衔接和发布失败时保留上一版。
+
+北京时间 04:50:25 至 04:50:29，在本机隔离目录以空私库、已上线静态快照及真实公开来源演练。DeepSeek、MiniMax、Kimi、云南省科技厅、昆明市教育体育局分别取得 18、18、7、1、7 条。Kimi 来源为 partial，B 站关键词请求受限，免费科技榜返回 12 条。分类任务 `bfe01a14c4484f9686fae96af816797f` 成功，结合已公开的历史记录输出 89 条资讯与 63 条热点。DataXAPI 和模型调用均为 0。回执在 `data/hourly-20261204/local-rehearsal-09b1qoml/private/last-run.json`。本机完整回归 156 项通过，包含 Chrome 筛选、翻页和空结果测试。
+
+上线前匿名访问得到 04:24:59 的快照，SHA-256 为 `117b780c69f8db8b317da82fa62b0211b1b33df069920d1ab6f20b49f5ce00dc`。通过阿里云云助手将白名单运行包部署到原 ECS，归档 SHA-256 为 `688d996c42d778a89c28aaf22d4a61fdb12d28233473a6ebf78527eb37d5d4c5`。云端运行环境为 Python 3.10.12、SQLite 3.37.2 和 systemd 249。
+
+北京时间 05:00:00，服务器定时器自行触发。运行 ID 为 `5eda311836da41ff898389e5a7f4d103`。05:00:08 发布成功，服务退出码 0。分类任务 `17b433ab261140f08aca631352a99cbb` 处理 55 条记录。本轮 DataXAPI 流水增加 0 次，模型流水增加 0 次。定时器已启用，实测下一次计划为 06:00:00。运行回执保存在云端 `/var/lib/edu-dashboard-refresh/last-run.json`，本机保存了匿名公网逐文件比对结果 `data/hourly-20261204/cloud-guest-http.json`。
+
+| 免费来源 | 本轮取得 | 云端实测 |
+|---|---:|---|
+| DeepSeek、MiniMax | 各 18 条 | 两个官方来源成功 |
+| Kimi | 7 条 | 部分成功，10 条未通过字段校验 |
+| 云南省科技厅 | 1 条 | 成功，原文及观测时间已更新 |
+| 昆明市教育体育局 | 0 条 | 来源关闭连接，单独复查结果相同。游客可查看此前的 7 条和原观测时间 |
+| B 站 | 12 条 | 关键词接口返回 HTTP 412，随后免费科技榜采集成功 |
+| 抖音、小红书 | 本轮未调用 | 各保留 7、19 条真实历史记录 |
+
+05:01:47 通过无 Cookie、无认证头的 HTTPS 请求复查原 IP 路径。页面、脚本、样式、快照全部返回 HTTP 200。公网快照 SHA-256 为 `833d546b3986ecc347ef3a3a7c3f4e75cc1fce783bf534aca7ea92c3b976f323`，与服务器回执相同。前端显示的发布时间为 05:00:08。
+
+| 游客栏目 | 筛选实测 | 各页实际条数 |
+|---|---|---|
+| 行业资讯 | 模型官方动态 43、政府资讯 8、平台内容 38。“平台内容”叠加“AI 应用技能”得到 5 条 | 25、25、25、14 |
+| 教培热点 | A 31、B 26、C 6、D 0。A 类第二页 6 条，B 类第二页 1 条，D 类显示空结果 | 25、25、13 |
+
+两个栏目在末页均停用“下一页”，切换分类均从该类第一页显示。线上总计 89 条资讯和 63 条热点，其中包含历史记录。
+
+部署后重跑 `INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q`，156 项通过，用时 4.860 秒。旧临时 FFmpeg 已清理，恢复测试依赖时使用官方 PyPI 的 imageio-ffmpeg 0.6.0 arm64 并校验 wheel 哈希。此依赖仅供本机媒体测试。公开脚本通过 `node --check public_web/public.js`，改动通过 `git diff --check`。

@@ -155,3 +155,24 @@ python3 app.py work --limit 1
 python3 -B checks/classifier_acceptance.py --db data/acceptance-20261204/09-classification.sqlite
 python3 -B checks/classifier_acceptance.py --db data/acceptance-20261204/09-classification.sqlite --reference education_holdout
 ```
+
+## 云服务器每小时免费更新
+
+在已部署静态看板的 Linux 服务器上，`edu-dashboard-refresh.timer` 可在启用约 45 秒后首次触发，之后每小时整点运行。服务器重启后可补跑。服务用专用账户读取 DeepSeek、MiniMax、Kimi 官网、云南省科技厅、昆明市教育体育局及 B 站公开来源。抖音、小红书沿用已有观测时间。私库的 DataXAPI 和模型预算设为零。
+
+从已提交版本生成独立安装包。安装器依赖现有看板发布目录、已验收快照、systemd 和 Python 3.9 以上。单文件安装器在目标服务器由管理员执行。运行时校验哈希，完成采集和分类后才切换公开版本。
+
+```sh
+python3 deploy/hourly/package.py --rev HEAD --out data/hourly-build
+```
+
+下列只读命令在服务器上核对上次触发时间、本轮采集和分类结果、实际费用调用数、公开版本及下一次执行时间。
+
+```sh
+systemctl list-timers --all edu-dashboard-refresh.timer
+systemctl show edu-dashboard-refresh.service -p Result -p ExecMainStatus
+sudo cat /var/lib/edu-dashboard-refresh/last-run.json
+readlink /srv/edu-dashboard-public/current
+```
+
+游客在行业资讯中可按来源类型及行业分类筛选，在教培热点中可按 A／B／C／D 类筛选。两栏各自保留筛选和页码，每页最多 25 条。
