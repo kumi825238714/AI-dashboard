@@ -1,0 +1,82 @@
+"""Editable monitoring vocabulary and schedule configuration."""
+import re
+
+PLATFORMS = ("douyin", "xiaohongshu", "bilibili")
+GROUPS = {
+    "AI 基础教育": {"入门与概念": "AI 入门|大语言模型|LLM|提示词|Token|多模态", "系统与开发": "MCP|Skills|Agent|RAG|工作流"},
+    "AI 模型与产品": {"模型与助手": "ChatGPT|Claude|Gemini|DeepSeek|Kimi|豆包|千问|文心"},
+    "AI 应用技能": {"开发与办公": "AI 编程|Codex|AI 办公|AI PPT|AI 自动化", "创意制作": "AI 绘画|AI 视频|Seedance|Sora|AI 数字人"},
+    "AI 教培市场": {"课程与认证": "AI 培训|AI 课程|AI 实战训练营|AI 职业教育|零基础学习|企业 AI 培训|AI 技能认证"},
+    "用户需求": {"学习与使用": "如何学习 AI|AI 能做什么|普通人怎么使用 AI", "就业与经营": "AI 副业|AI 创业|职场效率|企业降本增效"},
+    "同行与竞品": {"机构与创作者": "AI 培训机构|AI 博主|AI 知识付费", "推广与招生": "课程推广|训练营招生|同行爆款内容"},
+}
+ALIASES = {"AI 入门": ["人工智能入门"], "提示词": ["Prompt"], "大语言模型": ["大型语言模型"], "Agent": ["智能体"], "RAG": ["检索增强生成"], "千问": ["通义千问", "Qwen"], "AI 编程": ["AI编程"], "Codex": ["OpenAI Codex"]}
+DEFAULT_SETTINGS = {
+    "platforms": {p: {"enabled": False, "hot_minutes": 30 if p == "douyin" else 60,
+                       "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
+    "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
+    "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
+    "low_follower_limit": 10000,
+}
+
+def seed_terms():
+    for group, children in GROUPS.items():
+        for sub, words in children.items():
+            for term in words.split("|"):
+                yield keyword({"term": term, "category": group, "subcategory": sub,
+                               "synonyms": ALIASES.get(term, []), "brand": group == "AI 模型与产品" or term in ("Codex","Seedance","Sora"),
+                               "priority": 9 if term in ("AI 入门","AI 编程","Codex") else 5})
+
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"整数应在 {low} 到 {high} 之间")
+    return value
+
+def strings(values):
+    if not isinstance(values, list) or len(values) > 100 or any(not isinstance(v,str) or not v.strip() or len(v)>256 for v in values):
+        raise ValueError("请提供非空文本组成的数组（最多 100 项）")
+    return list(dict.fromkeys(v.strip() for v in values))
+
+def flag(value):
+    if type(value) is not bool:
+        raise ValueError("开关值必须为布尔值")
+    return value
+
+def keyword(obj):
+    out = {}
+    for k in ("term","category","subcategory"):
+        v = obj.get(k)
+        if not isinstance(v,str) or not v.strip() or len(v)>120:
+            raise ValueError("请填写有效的关键词、一级分类和二级分类")
+        out[k] = v.strip()
+    for k in ("synonyms","excludes","combinations"):
+        out[k] = strings(obj.get(k, []))
+    out.update(priority=integer(obj.get("priority",5),1,10), enabled=flag(obj.get("enabled",True)),
+               brand=flag(obj.get("brand",False)), minutes=integer(obj.get("minutes",60),1,43200))
+    return out
+
+def settings(obj):
+    result = {}
+    for k in ("daily_requests","daily_model_calls","track_min_favorites","track_min_likes","low_follower_limit"):
+        result[k] = integer(obj[k],0,10000000)
+    result["daily_hour"] = integer(obj["daily_hour"],0,23)
+    hours = obj["snapshot_hours"]
+    if not isinstance(hours,list) or len(hours)>12:
+        raise ValueError("快照窗口最多 12 个")
+    result["snapshot_hours"] = sorted(set(integer(h,1,720) for h in hours))
+    result["platforms"] = {}
+    for p in PLATFORMS:
+        s = obj["platforms"][p]
+        result["platforms"][p] = {"enabled":flag(s["enabled"]), "accounts":strings(s["accounts"])}
+        for k in ("hot_minutes","keyword_minutes","account_minutes"):
+            result["platforms"][p][k] = integer(s[k],1,43200)
+    return result
+
+def match(text, keywords):
+    def contains(term):
+        pattern = re.escape(term).replace(r"\ ",r"\s*")
+        if term.isascii() and term.isalnum():
+            pattern = r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])"
+        return bool(re.search(pattern,text,re.I))
+    return [k for k in keywords if k["enabled"] and not any(contains(x) for x in k["excludes"])
+            and any(contains(x) for x in [k["term"], *k["synonyms"], *k["combinations"]])]
