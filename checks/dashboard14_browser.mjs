@@ -1,4 +1,5 @@
-// Node 20+. Run against a disposable local acceptance server and its own access.json.
+// Node 20+. The full production workflow writes to a disposable local acceptance database.
+// node checks/dashboard14_browser.mjs http://127.0.0.1:PORT --reader-only
 // node checks/dashboard14_browser.mjs http://127.0.0.1:PORT /path/to/acceptance/access.json [overview.png]
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -8,11 +9,12 @@ import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [originArg, accessFile, screenshotPath] = process.argv.slice(2);
-if (!originArg || !accessFile) throw new Error('请提供本地验收服务地址及其专用角色文件路径');
+const readerOnly=accessFile==='--reader-only';
+if (!originArg || !accessFile) throw new Error('请提供本地看板地址，以及 --reader-only 或专用验收角色文件路径');
 const origin = new URL(originArg);
 assert(['127.0.0.1','localhost','[::1]'].includes(origin.hostname) && origin.protocol === 'http:'
   && !origin.username && !origin.password && !origin.hash && !origin.search && origin.pathname==='/', '只运行本地验收服务');
-await access(accessFile);
+if(!readerOnly)await access(accessFile);
 const application = process.env.CHROME_BIN || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
 const temp = await mkdtemp(path.join(os.tmpdir(),'edu14-chrome-'));
@@ -89,7 +91,8 @@ try {
   };
   const textOf=selector=>run(s=>document.querySelector(s)?.textContent||'',selector);
   const rows=()=>run(()=>Array.from(document.querySelectorAll('.ops-rank tr[data-event]'),r=>r.dataset.event));
-  const stage=async(name,action)=>{
+  const stage=async(name,action,{reader=false}={})=>{
+    if(readerOnly && !reader)return;
     active=name;const result=await action();report.checks.push({name,...result});console.log('通过 '+name);
   };
   const nav=async(name)=>{
@@ -101,18 +104,39 @@ try {
       !document.querySelector('#workspace')?.textContent.includes('读取失败'),sel,title));
   };
   const reload=async()=>{
+    const before=await run(()=>performance.timeOrigin);
     await tab('Page.reload',{ignoreCache:true});
+    await until('完成刷新',()=>run(t=>document.readyState==='complete' && performance.timeOrigin!==t,before));
     await ready('.ops-nav-group a');
   };
-  await stage('使用专用角色文件登录',async()=>{
-    const navigation=await tab('Page.navigate',{url:origin.href});if(navigation.errorText)throw new Error('导航失败 '+navigation.errorText);
+  const switchRole='#session [data-action="logout"]';
+  async function expectReader(){
+    await ready('#layout:not([hidden]) #ops-filters');
+    await until('只读查看',async()=>(await textOf('#session')).includes('只读查看'));
+    assert(await run(()=>document.querySelector('#login').hidden),'游客看到密钥输入页');
+    assert(!await run(()=>Boolean(document.querySelector('[data-ops="preset-save"]'))),'游客看到写入操作');
+  }
+  async function chooseRole(){
+    await click(switchRole);
     await ready('#login:not([hidden]) #keyfile');
+  }
+  await stage('首次打开与刷新均可免密只读查看',async()=>{
+    const navigation=await tab('Page.navigate',{url:origin.href});if(navigation.errorText)throw new Error('导航失败 '+navigation.errorText);
+    await expectReader();
+    await reload();await expectReader();
+    await chooseRole();await click('#guest-return');await expectReader();
+    return {page:await textOf('#workspace h1'),visibleRows:(await rows()).length};
+  },{reader:true});
+  await stage('主动切换并使用专用角色文件登录',async()=>{
+    await chooseRole();
     await set('#keyrole','admin');
     const dom=await tab('DOM.getDocument');
     const file=await tab('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#keyfile'});
     await tab('DOM.setFileInputFiles',{nodeId:file.nodeId,files:[path.resolve(accessFile)]});
     await ready('#layout:not([hidden]) #ops-filters');
     assert((await textOf('#session')).includes('管理员'));
+    await reload();await ready('#layout:not([hidden]) #ops-filters');
+    assert((await textOf('#session')).includes('管理员'),'管理员刷新后角色发生变化');
     return {};
   });
   await stage('18 个运营导航均能打开',async()=>{
@@ -188,13 +212,14 @@ try {
     await set('#ops-window','all');await until('全时窗',()=>run(()=>document.querySelector('#ops-window')?.value==='all'));
     await click('[data-ops=tab][data-id=score]');await ready('#ops-detail .ops-detail-scroll');return {};
   });
-  let eventId=selected.id, plannedTitle;
+  let eventId, plannedTitle;
   const prod=(action)=>'[data-prod-action="'+action+'"]';
   const controls=async(action,next)=>{
     await until('制作操作就绪 '+action,()=>run(s=>{let b=document.querySelector(s);return b&&!b.disabled&&document.querySelector('#prod-panel')?.getAttribute('aria-busy')!=='true'},prod(action)));
     await click(prod(action));if(next)await ready(prod(next));
   };
   await stage('实际选题、脚本、审核、分镜、提示词及排期',async()=>{
+    eventId=selected.id;
     await click('[data-ops="produce"]');
     await ready('#prod-panel');
     if(!await run(s=>!!document.querySelector(s),prod('generate_topics'))){
@@ -234,6 +259,11 @@ try {
     assert((await textOf('#prod-panel')).includes('负责人 Codex 验收'));
     await click('#close');await nav('all');await ready('#ops-filters [name=preset]');
     assert(await run((id,n)=>Array.from(document.querySelectorAll('[name=preset] option')).some(o=>o.value===id&&o.textContent===n),presetId,presetName));
+    return {};
+  });
+  await stage('管理员结束操作后返回只读看板',async()=>{
+    await nav('overview');await chooseRole();await click('#guest-return');
+    await expectReader();await reload();await expectReader();
     return {};
   });
   assert.deepEqual(exceptions,[],'页面发生未处理的 JS 异常');
