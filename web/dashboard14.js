@@ -127,15 +127,19 @@ function plotTrend(canvas,trend){
 }
 
 function scoreTag(value){return Number.isFinite(value)?`<b class="ops-score">${num(value)}</b>`:"—";}
-function rowHTML(row){
+function rowHTML(row,index){
   const title=button(row.title||row.id,"detail",row.id,"ops-row-title");
-  return `<tr data-event="${html(row.id)}" ${state.active===row.id?'aria-selected="true"':""}><td>${title}<small>${html((row.platforms||[]).map(p=>platformNames[p]||p).join(" · ")||"平台未知")}</small></td><td>${scoreTag(row.total_score)}</td><td>${num(row.growth_percentile)}</td><td>${num(row.relevance)}</td><td>${num(row.demand)}</td><td>${txt(row.lifecycle)}</td><td>${quality(row.quality)}</td><td>${num(row.confidence)}</td><td>${txt(row.production_state)}</td><td>${txt(row.owner)}</td><td>${clockTime(row.first_seen)}</td><td>${clockTime(row.last_seen)}</td><td>${listText(row.risks)}</td></tr>`;
+  const platforms=[...new Set(row.platforms||[])];
+  const sources=platforms.length?platforms.length+" 个平台 · "+platforms.map(p=>platformNames[p]||p).join(" · "):"平台待核实";
+  const rank=(state.data.page-1)*(state.data.page_size||25)+index+1;
+  const marks=[row.favorite?"已收藏":null,row.note?"有备注":null].filter(Boolean).join(" · ");
+  return `<tr data-event="${html(row.id)}" ${state.active===row.id?'aria-selected="true"':""}><td class="ops-rank-number">${rank}</td><td>${title}<small>${html(sources)}${marks?" · "+html(marks):""}</small></td><td>${scoreTag(row.total_score)}</td><td>${num(row.growth_percentile)}</td><td>${num(row.relevance)}</td><td>${num(row.demand)}</td><td>${txt(row.lifecycle)}</td><td>${quality(row.quality)}</td><td>${num(row.confidence)}</td><td>${txt(row.production_state)}</td><td>${txt(row.owner)}</td><td>${clockTime(row.first_seen)}</td><td>${clockTime(row.last_seen)}</td><td>${listText(row.risks)}</td></tr>`;
 }
 function quality(q){return q?tag(qualities[q]||q,["fresh","partial","stale","failed"].includes(q)?"ops-"+q:""):"—";}
 function ranking(data){
   const rows=data.items||[];
   const sort=`<label class="ops-inline-label">排序<select id="ops-sort">${optionTags(data.options?.sorts||Object.keys(sortNames),sortNames,state.filters.sort,null)}</select></label>`;
-  const cols=["热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
+  const cols=["排名","热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
   const body=rows.length?`<div class="tablewrap ops-scroller"><table class="ops-rank"><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.map(rowHTML).join("")}</tbody></table></div>`:info("当前条件下没有热点。可以调整筛选或等待下一次成功采集。");
   const pager=`<div class="ops-pages"><span>${num(data.total)} 条 · 第 ${num(data.page)} / ${num(Math.max(1,data.pages||0))} 页</span><button data-ops="prev" ${data.page<=1?"disabled":""}>上一页</button><button data-ops="next" ${data.page>=data.pages||!data.total?"disabled":""}>下一页</button></div>`;
   return section(state.view==="overview"?"热点主榜":titles[state.view],body+pager,sort);
@@ -198,6 +202,9 @@ async function choose(id,changeTab=true){
    const d=await api("dashboard/events/"+encodeURIComponent(id)+"?"+params({window:state.drawerWindow}));
    if(version!==state.detailEpoch||!isCurrent(epoch))return;
    state.detail=d;drawDetail();
+   if(changeTab&&matchMedia("(max-width:970px)").matches){
+     const title=$("#ops-detail h3");title.tabIndex=-1;title.focus({preventScroll:true});title.scrollIntoView({block:"start"});
+   }
  }catch(e){
    if(version===state.detailEpoch&&isCurrent(epoch))$("#ops-detail").innerHTML=info("未能读取详情："+e.message)+button("重试详情","detail",id);
  }
@@ -257,7 +264,7 @@ function savePreset(){
  const filters=formFilters();
  if(!root().querySelector("#ops-filters").reportValidity())return;
  const rows=state.presets.map(x=>`<li>${html(x.name)} ${button("删除","delete-preset",x.id,"link")}</li>`).join("");
- editable("保存筛选方案",form(input("方案名称","name","","text",'maxlength="80" required'),"保存方案")+(rows?`<h3>已保存方案</h3><ul>${rows}</ul>`:""),
+ editable("保存筛选方案",form(input("方案名称","name","","text",'maxlength="60" required'),"保存方案")+(rows?`<h3>已保存方案</h3><ul>${rows}</ul>`:""),
    d=>api("dashboard/presets","POST",{name:d.name,filters}));
 }
 async function exportRows(){
@@ -274,11 +281,11 @@ async function doAction(act,arg){
  if(act==="delete-preset"){await api("dashboard/presets/"+encodeURIComponent(arg),"DELETE");$("#modal").close();return show(state.view);}
  if(act==="export")return exportRows();
  if(act==="detail")return choose(arg);
- if(act==="tab"){state.tab=arg;drawDetail();return;}
+ if(act==="tab"){state.tab=arg;drawDetail();$("#ops-detail [aria-pressed=true]")?.focus();return;}
  if(act==="produce")return window.Production14.open(arg);
  const id=state.active,base="dashboard/events/"+encodeURIComponent(id)+"/",meta=state.detail?.meta||state.detail?.card||{};
- if(act==="favorite"){await api(base+"favorite","POST",{enabled:!meta.favorite});return choose(id,false);}
- if(act==="note")return editable("编辑运营备注",form(`<label>备注<textarea name="note" maxlength="2000">${html(meta.note||"")}</textarea></label>`),d=>api(base+"note","POST",{note:d.note}));
+ if(act==="favorite"){await api(base+"favorite","POST",{enabled:!meta.favorite});return show(state.view);}
+ if(act==="note")return editable("编辑运营备注",form(`<label>备注<textarea name="note" maxlength="4000">${html(meta.note||"")}</textarea></label>`),d=>api(base+"note","POST",{note:d.note}));
  if(act==="verify"){
    const source=(state.detail.sources||state.detail.card.sources)[Number(arg)];
    await api(base+"verify","POST",{content_id:source.content_id,snapshot_id:source.snapshot_id,evidence_id:source.evidence_id});return choose(id,false);
@@ -291,6 +298,9 @@ function clear(){state.epoch++;state.detailEpoch++;state.active="";state.view=""
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-ops]");if(!b||b.disabled)return;
  b.disabled=true;Promise.resolve(doAction(b.dataset.ops,b.dataset.id)).catch(err=>toast(err.message)).finally(()=>{b.disabled=false;});
+});
+document.addEventListener("production14-saved",()=>{
+ if(intelligencePages.has(S.page) && !$("#layout").hidden)show(S.page);
 });
 document.addEventListener("submit",e=>{
  if(e.target.id!=="ops-filters")return;e.preventDefault();state.filters=formFilters();state.page=1;show(state.view);
