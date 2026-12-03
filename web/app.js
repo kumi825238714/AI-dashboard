@@ -1,0 +1,126 @@
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩"};
+const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B"};
+const states={success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
+const kinds={collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
+const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
+const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
+const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
+const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
+const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
+const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
+const badge=s=>`<span class="badge ${esc(s)}">${esc(states[s]||s)}</span>`;
+const br=p=>`<span class="brand ${esc(p)}">${esc(marks[p])}</span>${esc(names[p])}`;
+const details=(label,obj)=>`<details><summary>${esc(label)}</summary><pre>${esc(JSON.stringify(obj,null,2))}</pre></details>`;
+const btn=(txt,action,arg="",cls="")=>`<button type="button" class="${cls}" data-action="${action}" data-id="${esc(arg)}">${esc(txt)}</button>`;
+const link=(title,href)=>/^https?:\/\//i.test(href||"")?`<a target="_blank" rel="noreferrer" href="${esc(href)}">${esc(title)}</a>`:"—";
+const select=(options,v)=>Object.entries(options).map(([k,n])=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(n)}</option>`).join("");
+const input=(label,key,v="",type="text",more="")=>`<label>${esc(label)}<input name="${key}" type="${type}" value="${esc(v)}" ${more}></label>`;
+const check=(label,key,on)=>`<label class="check"><input name="${key}" type="checkbox" ${on?"checked":""}>${esc(label)}</label>`;
+const list=v=>v.split(/[\n，,]/).map(s=>s.trim()).filter(Boolean);
+const canWrite=()=>S.overview?.role!=="viewer";
+const admin=()=>S.overview?.role==="admin";
+async function api(path,method="GET",body){
+ const opt={method,headers:{}};
+ if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
+ const r=await fetch("/api/"+path,opt);const result=await r.json();
+ if(!r.ok){if(r.status===401){$("#layout").hidden=true;$("#login").hidden=false}throw new Error(result.error||String(r.status))}
+ return result;
+}
+function toast(s){$("#toast").textContent=s;$("#toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").hidden=true,4200)}
+function modal(title,body){$("#modalTitle").textContent=title;$("#modalBody").innerHTML=body;if(!$("#modal").open)$("#modal").showModal()}
+function bindForm(fn){$("#modal form").onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type="submit"]')||e.submitter;if(submit)submit.disabled=true;
+ try{await fn(e.target);$("#modal").close();await refresh();toast("已保存")}catch(err){let msg=$("#modal .error");if(!msg){msg=document.createElement("p");msg.className="error";e.target.append(msg)}msg.textContent=err.message}finally{if(submit)submit.disabled=false}}}
+function form(body,submit="保存"){return `<form>${body}<div><button type="submit" class="primary">${esc(submit)}</button></div></form>`}
+const intro=(heading,actions="")=>`<div class="intro"><div><div class="eyebrow">${esc(new Date().toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai",year:"numeric",month:"long",day:"numeric",weekday:"long"}))}</div><h1>${esc(heading)}</h1></div><div class="actions">${actions}</div></div>`;
+const panel=(head,body,action="")=>`<section class="panel"><div class="sectionhead"><h2>${esc(head)}</h2>${action}</div>${body}</section>`;
+const table=(heads,rows,empty)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(col=>`<td>${col}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:`<div class="empty">${esc(empty)}</div>`;
+function contentTable(items){return table(["平台","内容","作者","播放","收藏","观测时间"],items.map(r=>[br(r.platform),btn(r.body.title||r.body.publisher_label||r.external_id,"item",r.id,"link"),esc(r.body.author?.name||r.body.author||"—"),val(r.metrics.views),val(r.metrics.favorites),when(r.last_seen)]),"当前筛选下暂无采集记录")}
+function tasksTable(ts){return table(["任务","输入","状态","计划执行","任务记录"],ts.map(t=>[esc(kinds[t.kind]),esc([names[t.input.platform],scopes[t.input.scope],t.input.query||t.input.target||t.input.business_id].filter(Boolean).join(" · ")||"工作区"),badge(t.state),when(t.due),btn(t.id.slice(0,8),"task",t.id,"link")]),"暂无任务")}
+function home(){
+ const o=S.overview;
+ const kpis=[["内容记录",o.content],["历史快照",o.snapshots],["待执行及运行中",o.queue],["待人工审核",o.reviews]];
+ const feeds=o.sources.map(f=>`<div class="feed"><h3>${br(f.platform)}</h3>${badge(f.status)} ${f.stale?badge("stale"):""}<p>${val(f.content_count)} 条内容 · ${f.at?when(f.at):"等待首次采集"}</p>${btn("查看来源","source",f.platform,"link")}</div>`).join("");
+ const actions=S.tasks.find(t=>t.kind==="daily"&&t.state==="success")?.output?.actions||[];
+ return intro("情报总览",canWrite()?btn("创建任务","newtask","","primary"):"")+`<div class="kpis">${kpis.map(([n,v])=>`<div class="kpi"><span>${n}</span><b>${val(v)}</b></div>`).join("")}</div>`+panel("平台采集状态",`<div class="feeds">${feeds}</div>`)+panel("最近采集",contentTable(S.items.slice(0,7)),btn("全部情报","nav","content","link"))+panel("每日行动",actions.length?`<div class="pad">${actions.map(a=>`<p>${esc(a.action)} ${a.source?btn("查看依据","item",a.source.content_id,"link"):""}</p>`).join("")}</div>`:'<div class="empty">等待每日行动任务生成建议。</div>',canWrite()?btn("生成建议","daily"):"");
+}
+function contents(){const platforms={"":"全部平台",...names};const filtered=S.items.filter(r=>(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
+ return intro(S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
+}
+function keywords(){return intro("关键词中心",admin()?btn("管理分类","categories")+btn("新增关键词","keyword","","primary"):"")+panel("行业监控词库",table(["关键词","一级 / 二级分类","同义词","优先级","监控周期","状态"],S.terms.map(k=>[btn(k.term,"keyword",k.id,"link")+(k.brand?" · 品牌":""),esc(k.category+" / "+k.subcategory),esc(k.synonyms.join("、")||"—"),val(k.priority),val(k.minutes)+" 分钟",k.enabled?"启用":"暂停"]),"词库为空"))}
+function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
+function render(){
+ $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
+ const views={home,content:contents,keywords,settings,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ $("#workspace").innerHTML=views[S.page]();
+ if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
+}
+async function refresh(){
+ S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses]=await Promise.all(["content","tasks","keywords","status"].map(p=>api(p)));
+ $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
+}
+async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
+$("#loginform").onsubmit=e=>{e.preventDefault();login($("#key").value.trim())};
+$("#keyfile").onchange=async e=>{try{const f=e.target.files[0];if(f)await login(JSON.parse(await f.text())[$("#keyrole").value]);e.target.value=""}catch(_){$("#loginerr").textContent="无法读取角色密钥文件"}};
+$("#close").onclick=()=>$("#modal").close();
+function keywordDialog(id){const k=S.terms.find(k=>k.id===id)||{term:"",category:"",subcategory:"",priority:5,minutes:60,enabled:true,synonyms:[],excludes:[],combinations:[]};
+ if(!admin()){modal(k.term,details("监控词配置",k).replace("<details>","<details open>"));return}
+ modal(id?"编辑关键词":"新增关键词",form(input("关键词","term",k.term,"text","required")+`<div class="row">${input("一级分类","category",k.category,"text","required")}${input("二级分类","subcategory",k.subcategory,"text","required")}</div>`+["synonyms","excludes","combinations"].map((key,i)=>input(["同义词（逗号分隔）","排除词（逗号分隔）","搜索组合（逗号分隔）"][i],key,k[key].join("，"))).join("")+`<div class="row">${input("优先级 1–10","priority",k.priority,"number",'min="1" max="10" required')}${input("监控间隔（分钟）","minutes",k.minutes,"number",'min="1" required')}</div>`+check("品牌词","brand",k.brand)+check("启用监控","enabled",k.enabled))+(id?btn("删除此词","delkeyword",id):""));
+ bindForm(async f=>{const d=Object.fromEntries(new FormData(f));for(const key of ["synonyms","excludes","combinations"])d[key]=list(d[key]);for(const key of ["brand","enabled"])d[key]=f.elements[key].checked;d.minutes=Number(d.minutes);d.priority=Number(d.priority);await api(id?"keywords/"+id:"keywords",id?"PUT":"POST",d)});
+}
+async function categoryDialog(){
+ const rows=await api("categories"),roots=rows.filter(r=>!r.parent_id);
+ const parentName=id=>rows.find(v=>v.id===id)?.name||"";
+ modal("管理行业分类",table(["一级分类","二级分类","操作"],rows.map(r=>[esc(r.parent_id?parentName(r.parent_id):r.name),esc(r.parent_id?r.name:"—"),btn("改名","catrename",r.id,"link")+" "+btn("删除","catdelete",r.id,"link")]),"暂无分类")+form(`<label>添加到<select name="parent"><option value="">一级分类</option>${roots.map(r=>`<option value="${esc(r.id)}">${esc(r.name)} 的二级分类</option>`).join("")}</select></label>`+input("新分类名称","name","","text","required"),"新增分类"));
+ bindForm(async f=>{await api("categories","POST",{name:f.elements.name.value,parent_id:f.elements.parent.value||null})});
+}
+function newTask(){const choices={collect:kinds.collect,pipeline:"采集、分析及行动建议",trend:kinds.trend,market:kinds.market,topics:kinds.topics,daily:kinds.daily};
+ modal("创建任务",form(`<label>任务类型<select name="kind">${select(choices,"collect")}</select></label><fieldset id="collectFields"><legend>采集目标</legend><div class="row"><label>平台<select name="platform">${select(names,S.platform||"bilibili")}</select></label><label>范围<select name="scope">${select({hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",topic:"小红书话题",comments:"小红书笔记评论"},"keyword")}</select></label></div><label id="termField">监控词<select name="keyword_id">${S.terms.filter(t=>t.enabled).map(t=>`<option value="${t.id}">${esc(t.term)}</option>`).join("")}</select></label><div id="targetField" hidden>${input("目标内容或账号 ID","target")}</div></fieldset>`,"创建"));
+ const f=$("#modal form");const sync=()=>{for(const opt of [...f.elements.scope.options].filter(o=>["topic","comments"].includes(o.value)))opt.disabled=f.elements.platform.value!=="xiaohongshu";if(f.elements.scope.selectedOptions[0]?.disabled)f.elements.scope.value="keyword";$("#collectFields").hidden=!["collect","pipeline"].includes(f.elements.kind.value);$("#termField").hidden=f.elements.scope.value!=="keyword";$("#targetField").hidden=!["account","snapshot","topic","comments"].includes(f.elements.scope.value)};f.onchange=sync;sync();
+ bindForm(async f=>{const d=Object.fromEntries(new FormData(f)),kind=d.kind;delete d.kind;if(d.scope!=="keyword")delete d.keyword_id;if(!["account","snapshot","topic","comments"].includes(d.scope))delete d.target;if(kind==="pipeline")await api("pipeline","POST",d);else await api("tasks","POST",{kind,input:kind==="collect"?d:{}});S.page="tasks"});
+}
+function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
+ bindForm(async f=>{const d=structuredClone(cfg),e=f.elements;for(const [p,v] of Object.entries(d.platforms)){v.enabled=e[p+"_on"].checked;v.accounts=list(e[p+"_accounts"].value);for(const k of ["hot_minutes","keyword_minutes","account_minutes"])v[k]=Number(e[p+"_"+k].value)}
+ d.snapshot_hours=list(e.hours.value).map(Number);Object.keys(d).filter(k=>typeof d[k]==="number").forEach(k=>d[k]=Number(e[k].value));await api("settings","PUT",d)});
+}
+async function item(id){const r=await api("content/"+id),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
+ modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?btn("加入快照追踪","track",id)+btn("调度创作","generate",id):""}</div>`+
+ table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+details("内容字段",b));}
+async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
+ if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
+ if(admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);
+ if(canWrite()&&["script","seedance_prompt"].includes(t.kind)&&["approval","failed","blocked","review"].includes(t.state))actions+=btn("编辑人工草稿","editdraft",id);
+ actions+=btn("复制结果","copy",id)+btn("导出 JSON","export",id);if(out.evidence)actions+=btn("查看原始证据","evidence",out.evidence);
+ modal(kinds[t.kind],`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
+}
+async function action(a,id){
+ if(a==="logout"){await api("logout","POST");$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
+ if(a==="nav"){S.page=id;S.search="";render();return}
+ if(a==="filter"){S.platform=id;render();return}
+ if(a==="refresh"){await refresh();return}
+ if(a==="newtask")return newTask();
+ if(a==="keyword")return keywordDialog(id);
+ if(a==="categories")return categoryDialog();
+ if(a==="catrename"){const rows=await api("categories"),r=rows.find(x=>x.id===id);modal("修改分类名称",form(input("分类名称","name",r.name,"text","required")));bindForm(async f=>api("categories/"+id,"PUT",{name:f.elements.name.value}));return}
+ if(a==="catdelete"){if(confirm("仅可删除没有关键词和子分类的空分类，确认删除？")){await api("categories/"+id,"DELETE");await refresh();await categoryDialog()}return}
+ if(a==="config")return configDialog();
+ if(a==="item")return item(id);
+ if(a==="task")return task(id);
+ if(a==="delkeyword"){if(confirm("删除后，该词的待执行采集将停止。确认删除？")){await api("keywords/"+id,"DELETE");$("#modal").close();await refresh()}return}
+ if(a==="source"){const f=S.overview.sources.find(s=>s.platform===id);modal(names[id]+"数据源",`<p>${badge(f.status)} ${esc(f.message)}</p><p>最近一次新增数据 ${when(f.last_success)}</p>`+table(["时间","范围","状态","详情"],S.statuses.filter(s=>s.platform===id).slice(0,30).map(s=>[when(s.at),esc(scopes[s.scope]),badge(s.status),btn("打开任务","task",s.task,"link")]),"尚无请求记录")+btn("浏览平台情报","platform",id));return}
+ if(a==="platform"){$("#modal").close();S.platform=id;S.page="content";render();return}
+ if(a==="evidence"){const d=await api("evidence/"+id);modal("原始来源证据",`<div>${link("打开来源",d.source_url)} · ${when(d.collected_at)}</div><div class="minor wrap">SHA-256 ${esc(d.sha256)}</div>`+details("原始响应",d.response).replace("<details>","<details open>"));return}
+ if(a==="daily"){await api("tasks","POST",{kind:"daily"});S.page="tasks";await refresh();return}
+ if(a==="track"){await api("content/"+id+"/track","POST");toast("已加入追踪池");return}
+ if(a==="generate"){modal("调度创作",form(`<label>类型<select name="kind">${select({script:kinds.script,seedance_prompt:kinds.seedance_prompt},"script")}</select></label>`+input("业务 ID","business_id",id,"text","required")+input("输入版本","input_version","1","text","required")+input("目标时长（秒）","duration",30,"number",'min="1" max="600" required')+input("依赖任务 ID（可选）","dep"),"创建待审批任务"));bindForm(async f=>{const d=Object.fromEntries(new FormData(f));await api("tasks","POST",{kind:d.kind,input:{content_id:id,business_id:d.business_id,input_version:d.input_version,params:{duration_seconds:Number(d.duration)}},dependencies:d.dep?[d.dep.trim()]:[]});S.page="tasks"});return}
+ if(a==="approve"||a==="reject"){await api("tasks/"+id+"/review","POST",{approve:a==="approve"});await refresh();return task(id)}
+ if(a==="retry"){const r=await api("tasks/"+id+"/retry","POST");await refresh();return task(r.id)}
+ if(a==="editdraft"){const t=await api("tasks/"+id),r=await api("content/"+t.input.content_id),draft=t.output?.draft;modal("编辑人工草稿",form(`<label>正文<textarea name="text" rows="9" required>${esc(draft?.text||"")}</textarea></label>`+input("时长（秒）","duration",draft?.duration_seconds||t.input.params?.duration_seconds||30,"number",'min="1" max="600" required')));bindForm(async f=>{await api("tasks/"+id+"/draft","POST",{version:t.output?.version||0,draft:{text:f.elements.text.value,content_id:r.id,source_url:r.body.url,duration_seconds:Number(f.elements.duration.value)}})});return}
+ if(a==="copy"||a==="export"){const t=await api("tasks/"+id);const text=JSON.stringify(t.output||t,null,2);if(a==="copy"){await navigator.clipboard.writeText(text);toast("已复制结果")}else{const u=URL.createObjectURL(new Blob([text],{type:"application/json"}));const el=document.createElement("a");el.href=u;el.download=id+".json";el.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}}
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(b)action(b.dataset.action,b.dataset.id).catch(err=>toast(err.message))});
+const visit=location.hash.slice(1);
+if(visit.startsWith("visit-")){history.replaceState(null,"",location.pathname);login(visit)}else refresh().catch(e=>{if($("#login").hidden)toast(e.message)});
+setInterval(()=>{if(!document.hidden&&!$("#layout").hidden&&!$("#modal").open&&!["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))refresh().catch(e=>toast(e.message))},15000);

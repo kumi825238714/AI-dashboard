@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+
+from intelligence import jobs
+from intelligence.service import LocalServer, load_keys
+from intelligence.store import Store, pack, task_row
+
+ROOT=Path(__file__).resolve().parent
+def main():
+    p=argparse.ArgumentParser(description="AI 教培热点情报总控")
+    p.add_argument("--db",default=str(ROOT/"data"/"intelligence.sqlite"))
+    sub=p.add_subparsers(dest="command",required=True)
+    server=sub.add_parser("serve")
+    server.add_argument("--port",type=int,default=18746)
+    server.add_argument("--no-worker",action="store_true")
+    en=sub.add_parser("enqueue")
+    en.add_argument("kind",choices=jobs.KINDS)
+    en.add_argument("input",help="JSON 对象或 @本地文件")
+    en.add_argument("--depends",action="append",default=[])
+    worker=sub.add_parser("work")
+    worker.add_argument("--limit",type=int,default=1)
+    sub.add_parser("tick")
+    visit=sub.add_parser("view-link",help="生成两分钟有效的一次性只读登录链接")
+    visit.add_argument("--port",type=int,default=18746)
+    inspect=sub.add_parser("task")
+    inspect.add_argument("id")
+    args=p.parse_args()
+    os.umask(0o077)
+    store=Store(args.db)
+    if args.command=="serve":
+        base=Path(store.path).parent
+        keys=load_keys(base/"access.json")
+        http=LocalServer(("127.0.0.1",args.port),store,keys)
+        event=threading.Event()
+        def loop():
+            last=0
+            import time
+            while not event.is_set():
+                try:
+                    now=time.monotonic()
+                    if now-last>20 or not last:
+                        jobs.tick(store)
+                        last=now
+                    if jobs.run_one(store):
+                        continue
+                except Exception as e:
+                    print("调度异常",type(e).__name__,file=sys.stderr,flush=True)
+                event.wait(1)
+        if not args.no_worker:
+            threading.Thread(target=loop,daemon=True).start()
+        print(f"http://127.0.0.1:{http.server_port}  本机访问密钥文件：{base/'access.json'}",flush=True)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            event.set()
+            http.server_close()
+    elif args.command=="view-link":
+        import hashlib,secrets,time
+        token="visit-"+secrets.token_urlsafe(32)
+        with store.tx() as c:
+            c.execute("delete from tickets where expires<=?",(time.time(),))
+            c.execute("insert into tickets values(?,?)",(hashlib.sha256(token.encode()).hexdigest(),time.time()+120))
+        print(f"http://127.0.0.1:{args.port}/#"+token)
+    elif args.command=="enqueue":
+        val=args.input
+        data=json.loads(Path(val[1:]).read_text() if val.startswith("@") else val)
+        with store.tx() as c:
+            print(jobs.create(c,args.kind,data,args.depends))
+    elif args.command=="tick":
+        jobs.tick(store)
+    elif args.command=="work":
+        for _ in range(args.limit):
+            task=jobs.run_one(store)
+            if not task:
+                break
+            print(task)
+    else:
+        with store.connect() as c:
+            r=c.execute("select * from tasks where id=?",(args.id,)).fetchone()
+            if r:
+                print(pack(task_row(c,r,True)))
+            else:
+                p.error("任务不存在")
+if __name__=="__main__":
+    main()

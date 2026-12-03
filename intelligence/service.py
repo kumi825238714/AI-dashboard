@@ -1,0 +1,322 @@
+"""Local API. Role keys stay with the service owner; browser sessions use HttpOnly cookies."""
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import secrets
+import sqlite3
+import threading
+import time
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import catalog, jobs, taxonomy
+from .store import config, day, keywords, log, pack, stamp, task_row
+
+WEB=Path(__file__).resolve().parent.parent/"web"
+ROLES=("viewer","editor","admin")
+def load_keys(location):
+    if not location.exists():
+        keys={r:secrets.token_urlsafe(32) for r in ROLES}
+        try:
+            fd=os.open(location, os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd,"w") as f:
+                json.dump(keys,f,indent=2)
+    keys=json.loads(location.read_text())
+    if any(not keys.get(k) for k in ROLES) or len(set(keys.values()))!=3:
+        raise ValueError("本地角色密钥文件无效")
+    return keys
+
+def overview(c):
+    feeds=[]
+    for p in catalog.PLATFORMS:
+        row=c.execute("select * from collection_status where platform=? order by at desc limit 1",(p,)).fetchone()
+        good=c.execute("select at from collection_status where platform=? and status in ('success','partial') and count>0 order by at desc limit 1",(p,)).fetchone()
+        entry=dict(row) if row else {"platform":p,"status":"idle","message":"尚未运行"}
+        entry["last_success"]=good[0] if good else None
+        entry["stale"]=bool(good and row and row["status"] in ("blocked","failed","partial"))
+        entry["content_count"]=c.execute("select count(*) from raw_content where platform=?",(p,)).fetchone()[0]
+        feeds.append(entry)
+    return {"sources":feeds,"content":c.execute("select count(*) from raw_content").fetchone()[0],
+            "snapshots":c.execute("select count(*) from metric_snapshot").fetchone()[0],
+            "queue":c.execute("select count(*) from tasks where state in ('running','queued')").fetchone()[0],
+            "reviews":c.execute("select count(*) from tasks where state in ('review','approval')").fetchone()[0],
+            "keywords":c.execute("select count(*) from keywords").fetchone()[0],
+            "budget":dict(c.execute("select kind,count from usage where day=?",(day(),))),
+            "settings":config(c)}
+
+def content(c,platform=None):
+    sql="""select r.*,s.metrics,s.analysis,s.derived from raw_content r join metric_snapshot s
+         on s.id=(select id from metric_snapshot where content=r.id order by at desc,id desc limit 1)"""
+    result=[]
+    for r in c.execute(sql+(" where r.platform=?" if platform else "")+" order by last_seen desc limit 500",(platform,) if platform else ()):
+        d=dict(r)
+        for k in ("metrics","body","analysis","derived"):
+            d[k]=json.loads(d[k])
+        result.append(d)
+    return result
+
+def history(c,cid):
+    r=c.execute("select * from raw_content where id=?",(cid,)).fetchone()
+    if not r:
+        raise LookupError()
+    snaps=[]
+    for row in c.execute("""select s.*, e.source_url,e.task from metric_snapshot s join source_evidence e on s.evidence=e.id
+                          where s.content=? order by s.at desc,s.id desc""",(cid,)):
+        d=dict(row)
+        for k in ("metrics","derived","analysis","raw"):
+            d[k]=json.loads(d[k])
+        snaps.append(d)
+    return {"id":cid,"platform":r["platform"],"body":json.loads(r["body"]),"snapshots":snaps}
+
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads=True
+    def __init__(self,address,store,keys):
+        self.store=store
+        self.keys=keys
+        self.sessions={}
+        self.lock=threading.Lock()
+        super().__init__(address,Handler)
+
+class Handler(BaseHTTPRequestHandler):
+    server_version="EduIntel"
+    def log_message(self,fmt,*args):
+        # Dispatch and review actions are stored in SQLite. Omit URLs and keys from stdout.
+        pass
+
+    def send(self,status,data=None,ctype="application/json; charset=utf-8",extra=None):
+        raw=pack(data).encode() if ctype.startswith("application/json") else data
+        self.send_response(status)
+        self.send_header("Content-Type",ctype)
+        self.send_header("Content-Length",str(len(raw)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        for k,v in (extra or {}).items():
+            self.send_header(k,v)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def role(self):
+        auth=self.headers.get("Authorization","")
+        if auth.startswith("Bearer "):
+            return self.key_role(auth[7:])
+        cookies=SimpleCookie()
+        cookies.load(self.headers.get("Cookie",""))
+        sid=cookies.get("session")
+        with self.server.lock:
+            session=self.server.sessions.get(sid.value) if sid else None
+        return session[0] if session and session[1]>stamp() else None
+
+    def key_role(self,value):
+        return next((r for r,k in self.server.keys.items() if isinstance(value,str) and value.isascii() and hmac.compare_digest(k,value)),None)
+
+    def dispatch(self):
+        port=self.server.server_port
+        allowed={f"127.0.0.1:{port}",f"localhost:{port}"}
+        if self.headers.get("Host") not in allowed:
+            return self.send(403,{"error":"无效主机"})
+        parts=urlsplit(self.path)
+        path=parts.path.rstrip("/") or "/"
+        method=self.command
+        if not path.startswith("/api/"):
+            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css"):
+                raise LookupError()
+            file=WEB/("index.html" if path=="/" else path[1:])
+            return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
+        data={}
+        if method!="GET":
+            if self.headers.get("Origin") not in (None,*["http://"+h for h in allowed]):
+                return self.send(403,{"error":"请从本机看板提交"})
+            if self.headers.get_content_type()!="application/json":
+                return self.send(415,{"error":"请提交 JSON"})
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<=n<=8*1024*1024:
+                return self.send(413,{"error":"请求过大"})
+            data=json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(data,dict):
+                raise ValueError("请求需要 JSON 对象")
+        if path=="/api/login" and method=="POST":
+            role=self.key_role(data.get("token"))
+            token=data.get("token")
+            if not role and isinstance(token,str) and token.startswith("visit-") and len(token)<128:
+                with self.server.store.tx() as c:
+                    consumed=c.execute("delete from tickets where digest=? and expires>?",(hashlib.sha256(token.encode()).hexdigest(),stamp())).rowcount
+                if consumed:role="viewer"
+            if not role:
+                return self.send(401,{"error":"访问密钥无效"})
+            sid=secrets.token_urlsafe(40)
+            with self.server.lock:
+                self.server.sessions={k:v for k,v in self.server.sessions.items() if v[1]>stamp()}
+                self.server.sessions[sid]=(role,stamp()+8*3600)
+            return self.send(200,{"role":role},extra={"Set-Cookie":f"session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"})
+        role=self.role()
+        if not role:
+            return self.send(401,{"error":"请使用本机访问密钥登录"})
+        if path=="/api/logout" and method=="POST":
+            cookies=SimpleCookie()
+            cookies.load(self.headers.get("Cookie",""))
+            if cookies.get("session"):
+                with self.server.lock:
+                    self.server.sessions.pop(cookies["session"].value,None)
+            return self.send(200,{"signed_out":True},extra={"Set-Cookie":"session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+        if method=="GET":
+            with self.server.store.connect() as c:
+                result=self.read(c,path,parse_qs(parts.query),role)
+            return self.send(200,result)
+        required="admin"
+        if path=="/api/tasks" and data.get("kind")!="import" or path=="/api/pipeline" or path.endswith("/draft") or path.endswith("/track"):
+            required="editor"
+        if ROLES.index(role)<ROLES.index(required):
+            return self.send(403,{"error":"当前角色没有此权限"})
+        result=self.write(method,path,data)
+        with self.server.store.tx() as c:
+            c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))
+        return self.send(200,result)
+
+    def read(self,c,path,query,role):
+        if path=="/api/overview":
+            return dict(overview(c),role=role)
+        if path=="/api/content":
+            return content(c,query.get("platform",[None])[0])
+        if path=="/api/categories":
+            return taxonomy.list_categories(c)
+        if path=="/api/keywords":
+            return keywords(c)
+        if path=="/api/settings":
+            return config(c)
+        if path=="/api/tasks":
+            return [task_row(c,r) for r in c.execute("select * from tasks order by created desc limit 300")]
+        if path=="/api/audit" and role=="admin":
+            return [dict(r) for r in c.execute("select * from audit order by id desc limit 200")]
+        if path=="/api/status":
+            return [dict(r) for r in c.execute("select * from collection_status order by at desc limit 300")]
+        group,_,item=path.removeprefix("/api/").partition("/")
+        if group=="tasks":
+            r=c.execute("select * from tasks where id=?",(item,)).fetchone()
+            if r:
+                result=task_row(c,r,True)
+                cost=c.execute("select * from cost_ledger where task=?",(r["id"],)).fetchone()
+                result["cost"]=dict(cost) if cost else None
+                if jobs.is_paid(r["kind"],result["input"]):
+                    from . import dataxapi
+                    import importlib
+                    job=dict(result["input"])
+                    job.setdefault("query","关键词")
+                    try:
+                        ep,_=importlib.import_module("intelligence."+job["platform"]).datax_request(job)
+                        result["quote"]={"endpoint":ep,"max_usd":dataxapi.CAPABILITIES[ep][2]}
+                    except ValueError:
+                        pass
+                charge=c.execute("select endpoint,cap_micros,actual_micros,state,request_id,http_status,retry from datax_calls where task=?",(item,)).fetchone()
+                result["datax_billing"]=dict(charge) if charge else None
+                return result
+        if group=="content":
+            return history(c,item)
+        if group=="evidence":
+            r=c.execute("select * from source_evidence where id=?",(item,)).fetchone()
+            if not r:
+                old=c.execute("select evidence from attempts where id=?",(item,)).fetchone()
+                if old and old[0]:r=json.loads(old[0])
+            if r:
+                return dict(dict(r),response=json.loads(r["response"]))
+        raise LookupError()
+
+    def write(self,method,path,data):
+        s=self.server.store
+        bits=path.strip("/").split("/")
+        if len(bits) in (2,3) and bits[1]=="categories":
+            with s.tx() as c:
+                if method=="POST" and len(bits)==2:
+                    return {"id":taxonomy.create_category(c,data["name"],data.get("parent_id"))}
+                if method=="PUT" and len(bits)==3:
+                    taxonomy.rename_category(c,bits[2],data["name"])
+                    return {"saved":True}
+                if method=="DELETE" and len(bits)==3:
+                    taxonomy.delete_category(c,bits[2])
+                    return {"deleted":True}
+            raise LookupError()
+        if path=="/api/settings" and method=="PUT":
+            s.configure(data)
+            return {"saved":True}
+        if path=="/api/keywords" and method=="POST":
+            return {"id":s.set_keyword(data)}
+        if len(bits)==3 and bits[1]=="keywords":
+            if method=="DELETE":
+                s.delete_keyword(bits[2])
+                return {"deleted":True}
+            if method=="PUT":
+                return {"id":s.set_keyword(data,bits[2])}
+        if method!="POST":
+            raise LookupError()
+        if len(bits)==4 and bits[1]=="tasks" and bits[3]=="receipt":
+            from .provider import reconcile
+            return reconcile(s,bits[2])
+        if path=="/api/provider/resume":
+            from .dataxapi import account
+            result=account()
+            if float(result["balance"])<=0:
+                raise ValueError("供应商余额不足")
+            with s.tx() as c:
+                c.execute("delete from provider_hold where provider='dataxapi' and until is null")
+            return result
+        with s.tx() as c:
+            if path=="/api/tasks":
+                return {"id":jobs.create(c,data["kind"],data.get("input",{}),data.get("dependencies",[]))}
+            if path=="/api/pipeline":
+                parent=jobs.create(c,"collect",data)
+                trend=jobs.create(c,"trend",{},[parent])
+                market=jobs.create(c,"market",{},[parent])
+                topics=jobs.create(c,"topics",{},[trend,market])
+                daily=jobs.create(c,"daily",{},[topics])
+                return {"ids":[parent,trend,market,topics,daily]}
+            if len(bits)==4 and bits[1]=="content" and bits[3]=="track":
+                row=c.execute("select * from raw_content where id=?",(bits[2],)).fetchone()
+                if not row:
+                    raise LookupError()
+                jobs.track(c,row,config(c))
+                return {"tracked":True}
+            if len(bits)==4 and bits[1]=="tasks":
+                tid=bits[2]
+                row=c.execute("select * from tasks where id=?",(tid,)).fetchone()
+                if not row:
+                    raise LookupError()
+                if bits[3]=="review":
+                    jobs.review(c,tid,catalog.flag(data["approve"]))
+                    return {"saved":True}
+                if bits[3]=="retry":
+                    return {"id":jobs.retry(c,tid)}
+                if bits[3]=="draft":
+                    if row["kind"] not in jobs.GEN or row["state"] in ("running","queued","success","rejected"):
+                        raise ValueError("当前阶段不能编辑草稿")
+                    inp=json.loads(row["input"])
+                    body=jobs.validate_draft(inp,data["draft"])
+                    if body["source_url"]!=jobs.draft_context(c,inp)["url"]:
+                        raise ValueError("请保留原始来源链接")
+                    prev=json.loads(row["output"] or "{}")
+                    if data.get("version")!=prev.get("version",0):
+                        raise ValueError("草稿版本已变化，请刷新")
+                    jobs.change(c,tid,"review","人工保存草稿",{"draft":body,"provider":"manual","version":prev.get("version",0)+1})
+                    return {"saved":True}
+        raise LookupError()
+
+    def handle_request(self):
+        try:
+            self.dispatch()
+        except (ValueError,TypeError,KeyError,sqlite3.IntegrityError) as e:
+            self.send(400,{"error":str(e)[:200]})
+        except LookupError:
+            self.send(404,{"error":"记录或接口不存在"})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            self.send(500,{"error":"本地服务异常，请检查数据库及服务日志"})
+    do_GET=do_POST=do_PUT=do_DELETE=handle_request

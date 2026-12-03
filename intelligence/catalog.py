@@ -16,7 +16,8 @@ DEFAULT_SETTINGS = {
                        "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
     "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
     "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
-    "low_follower_limit": 10000,
+    "low_follower_limit": 10000, "priority_weight": 1, "growth_weight": 1, "demand_weight": 1,
+    "datax_daily_usd":0.062,"datax_max_call_usd":0.02,"daily_model_usd": 1.0, "input_usd_per_million": 2.0, "output_usd_per_million": 10.0,
 }
 
 def seed_terms():
@@ -59,6 +60,15 @@ def settings(obj):
     result = {}
     for k in ("daily_requests","daily_model_calls","track_min_favorites","track_min_likes","low_follower_limit"):
         result[k] = integer(obj[k],0,10000000)
+    for k in ("priority_weight","growth_weight","demand_weight"):
+        result[k] = integer(obj[k],0,100)
+    for k in ("datax_daily_usd","datax_max_call_usd","daily_model_usd","input_usd_per_million","output_usd_per_million"):
+        v=obj[k]
+        if type(v) not in (int,float) or not 0<=v<=1000000:
+            raise ValueError("模型预算和单价必须为非负有限数")
+        if k.startswith("datax_") and round(v,6)!=v:
+            raise ValueError("DataXAPI 预算最多保留六位小数")
+        result[k]=v
     result["daily_hour"] = integer(obj["daily_hour"],0,23)
     hours = obj["snapshot_hours"]
     if not isinstance(hours,list) or len(hours)>12:

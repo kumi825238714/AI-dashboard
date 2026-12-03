@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import catalog
+from . import catalog, taxonomy
 
 SHANGHAI = timezone(timedelta(hours=8))
 def pack(value):
@@ -22,6 +22,7 @@ def digest(value):
     return hashlib.sha256(pack(value).encode()).hexdigest()
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS tickets(digest TEXT PRIMARY KEY, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS keywords(id TEXT PRIMARY KEY, term TEXT NOT NULL UNIQUE COLLATE NOCASE, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, input TEXT NOT NULL,
@@ -34,9 +35,18 @@ CREATE TABLE IF NOT EXISTS usage(day TEXT, kind TEXT, count INTEGER NOT NULL, PR
 CREATE TABLE IF NOT EXISTS source_evidence(id TEXT PRIMARY KEY, task TEXT UNIQUE REFERENCES tasks(id), platform TEXT, source_url TEXT,
  collected_at REAL, response TEXT, sha256 TEXT);
 CREATE TABLE IF NOT EXISTS raw_content(id TEXT PRIMARY KEY, platform TEXT, external_id TEXT, body TEXT NOT NULL,
- first_seen REAL NOT NULL, last_seen REAL NOT NULL, tracked INTEGER DEFAULT 0, UNIQUE(platform,external_id));
+ first_seen REAL NOT NULL, last_seen REAL NOT NULL, discovered REAL, tracked INTEGER DEFAULT 0, UNIQUE(platform,external_id));
 CREATE TABLE IF NOT EXISTS metric_snapshot(id INTEGER PRIMARY KEY, content TEXT REFERENCES raw_content(id), evidence TEXT REFERENCES source_evidence(id),
- at REAL, metrics TEXT NOT NULL, derived TEXT NOT NULL, raw TEXT NOT NULL, analysis TEXT NOT NULL, UNIQUE(content,evidence));
+ at REAL, metrics TEXT NOT NULL, derived TEXT NOT NULL, raw TEXT NOT NULL, analysis TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS snapshot_observation ON metric_snapshot(content,at);
+CREATE TABLE IF NOT EXISTS cost_ledger(task TEXT PRIMARY KEY REFERENCES tasks(id),day TEXT,reserved_usd REAL,actual_usd REAL,
+ input_tokens INTEGER,output_tokens INTEGER,state TEXT,transcription_usd REAL,provider TEXT);
+CREATE TABLE IF NOT EXISTS datax_calls(task TEXT PRIMARY KEY REFERENCES tasks(id),endpoint TEXT,day TEXT,cap_micros INTEGER NOT NULL,
+ actual_micros INTEGER,idem TEXT UNIQUE NOT NULL,state TEXT,request_id TEXT,http_status INTEGER,receipt TEXT,retry TEXT,at REAL,params TEXT NOT NULL,response TEXT,job TEXT);
+CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,task TEXT REFERENCES tasks(id),at REAL,output TEXT,evidence TEXT,status TEXT);
+CREATE TABLE IF NOT EXISTS datax_leases(task TEXT PRIMARY KEY REFERENCES tasks(id),token TEXT NOT NULL,until REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS provider_hold(provider TEXT PRIMARY KEY,reason TEXT NOT NULL,until REAL);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at REAL,role TEXT,action TEXT,resource TEXT);
 CREATE INDEX IF NOT EXISTS snapshot_content ON metric_snapshot(content,at);
 CREATE TABLE IF NOT EXISTS collection_status(task TEXT PRIMARY KEY REFERENCES tasks(id), platform TEXT, scope TEXT, status TEXT,
  message TEXT, count INTEGER, at REAL, evidence TEXT REFERENCES source_evidence(id));
@@ -48,12 +58,19 @@ class Store:
         Path(self.path).parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
-            con.executescript(SCHEMA)
+            con.executescript(SCHEMA + taxonomy.SCHEMA)
         with self.tx() as con:
+            if "discovered" not in {r["name"] for r in con.execute("pragma table_info(raw_content)")}:
+                con.execute("alter table raw_content add column discovered real")
+            columns={r["name"] for r in con.execute("pragma table_info(datax_calls)")}
+            for column in ("response","job"):
+                if column not in columns:
+                    con.execute("alter table datax_calls add column "+column+" text")
             if con.execute("select 1 from settings where id=1").fetchone() is None:
                 con.execute("insert into settings values(1,?)",(pack(catalog.DEFAULT_SETTINGS),))
                 for obj in catalog.seed_terms():
                     con.execute("insert into keywords values(?,?,?)",(uid(),obj["term"],pack(obj)))
+            taxonomy.bootstrap(con)
 
     @contextmanager
     def connect(self):
@@ -89,6 +106,7 @@ class Store:
             else:
                 kid = uid()
                 c.execute("insert into keywords values(?,?,?)",(kid,obj["term"],pack(obj)))
+            taxonomy.sync_keyword(c,kid,obj)
         return kid
 
     def delete_keyword(self,kid):
@@ -119,12 +137,13 @@ def task_row(c,r,detail=False):
     d = dict(r)
     if d["kind"]=="import" and not detail:
         payload = json.loads(d["input"])
-        d["input"] = {k:v for k,v in payload.items() if k!="records"}
+        d["input"] = {k:v for k,v in payload.items() if k not in ("records","source_response")}
     else:
         d["input"] = json.loads(d["input"])
     d["output"] = json.loads(d["output"]) if d["output"] else None
     d.pop("token",None)
     d["dependencies"] = [v[0] for v in c.execute("select parent from deps where task=?",(d["id"],))]
     if detail:
+        d["prior_attempts"]=[{"id":a["id"],"at":a["at"],"output":json.loads(a["output"] or "{}")} for a in c.execute("select id,at,output from attempts where task=? order by at",(d["id"],))]
         d["logs"] = [dict(v) for v in c.execute("select at,state,message from logs where task=? order by seq",(d["id"],))]
     return d

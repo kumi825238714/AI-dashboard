@@ -1,0 +1,73 @@
+# 知讯 · AI 教培情报工作台
+
+本机运行的 P0 情报系统，包含业务总控、关键词中心、抖音、小红书和哔哩哔哩采集器。需要 Python 3.9 或更高版本，依赖均来自标准库。项目研发规则见 [AGENTS.md](AGENTS.md)，实际取数、扣费、测试和分模块验收见 [ACCEPTANCE.md](ACCEPTANCE.md)。
+
+## 启动与登录
+
+```sh
+python3 -B app.py serve
+```
+
+打开 http://127.0.0.1:18746 。首次启动会在 `data/` 下创建 SQLite 数据库和权限为 0600 的角色密钥文件 `access.json`。在自己的机器上可选择该文件和所需角色登录。向同事分发时只提供所需角色的单独密钥。管理员可维护词库、设置预算、准许付费执行及审核草稿。运营可创建任务、保存草稿。只读角色可查看来源、快照和导出结果。
+
+```sh
+python3 -B app.py view-link
+```
+
+此命令生成一次性只读登录链接，有效期两分钟。页面登录后的会话有效期为八小时。页面右上角可切换角色。另一个服务已占用端口时，可为上述两个命令指定相同的 `--port`。
+
+## 创建和追踪任务
+
+在「任务调度」中创建单项任务，或选择「采集、分析及行动建议」。后者会建立带依赖的采集、趋势分析、市场研究、选题和每日行动任务。在「平台情报」打开一条内容可查看原始来源、原始响应、历史指标、变化窗口及判断依据。可从详情调度脚本和视频提示词，或在模型不可用时编辑人工草稿。待审核草稿可复制和导出。
+
+```sh
+python3 -B app.py enqueue collect '{"platform":"bilibili","scope":"snapshot","target":"BV1fmKc6DEWk"}'
+python3 -B app.py work --limit 1
+python3 -B app.py task <任务ID>
+```
+
+`serve` 默认包含后台调度器，每 20 秒检查到期项目。定时采集在「调度设置」中按平台启用。默认抖音热榜 30 分钟，其他热榜与重点关键词 60 分钟，账号 120 分钟。关键词以自身间隔和平台最低间隔中较长者为准。重点内容按首次发现后 1、6、24 小时建立补拍任务。关机期间 SQLite 保留任务，服务重启后调度到期任务。每个 DataXAPI 付费任务都须获得本次审批，配置预算仅设上限。
+
+单独执行 `app.py tick` 可以检查到期计划。`--db` 是全局参数，放在子命令前可指定独立数据库。命令行按操作系统本地用户权限运行。
+
+## 数据源、模型和费用
+
+- 抖音和小红书的在线任务使用 DataXAPI。看板走 HTTPS，Codex 已注册同名 MCP。两者在 macOS 优先使用服务端环境变量 `DATAXAPI_API_KEY`，其次读取登录钥匙串服务 `com.dataxapi.agent`、账号 `local-agent`。密钥没有进入项目。工程目录移动后，应将 Codex MCP 中的桥接器绝对路径更新为新位置。[DataXAPI 接入说明](https://dataxapi.com/agents.md)
+- 取数价格以供应商回执为准。本轮报价下，抖音搜索 US$0.02、详情 US$0.002，小红书搜索与详情各 US$0.02。每次请求带幂等键及硬限价。看板持久化已预留金额、结算金额和请求 ID。额度耗尽或扣费未确认时暂停后续调用。免费回执复核见下方接口。MCP 直连由当前 Codex 对话取得人工批准，独立于看板流水。
+- B 站使用实际可访问的公开视频接口，遇到访问限制记录状态。也支持管理员导入已授权或合法保存的原始数据。绝对数按平台口径展示。缺少播放或粉丝分母时，对应比率保留 `null`。
+- 在线默认 `gpt-6.2-sol`，可用 `OPENAI_MODEL` 调整同系列模型。将 `OPENAI_API_KEY` 注入后端环境。默认费率根据 Sol 配置为每百万输入 US$2、每百万输出 US$10；更换模型时应同步核对并调整。模型按返回的 Token 和配置费率估算费用。[OpenAI 模型目录](https://developers.openai.com/api/docs/models)
+- `INTEL_MODEL_MODE=auto` 按 OpenAI 端点的网络可达性路由。也可设为 `online` 或 `offline`。离线 Kimi 需要本机已运行的 OpenAI 兼容推理服务。服务根地址 `KIMI_LOCAL_URL` 默认 `http://127.0.0.1:8000/v1`，模型名 `KIMI_LOCAL_MODEL` 默认 `kimi-k2`，可按服务配置 `KIMI_LOCAL_KEY`。本地模型权重和推理服务由运行环境提供。
+- 采集、计算比率、词匹配和统计都走普通程序。生成任务只处理文本并校验来源 ID、原链接、时长和正文。Seedance 提示词作为草稿进入审核。第一阶段只到草稿交付。
+
+## HTTP 接口
+
+JSON 接口支持角色 Bearer 密钥或同源 HttpOnly 会话。服务仅绑定本机回环地址。
+
+| 路径 | 用途 |
+|---|---|
+| `POST /api/login`、`POST /api/logout` | 登录或退出 |
+| `GET /api/overview`、`GET /api/status` | 总览与采集状态 |
+| `GET /api/content?platform=douyin`、`GET /api/content/{id}` | 平台内容与快照详情 |
+| `GET /api/evidence/{id}`、`POST /api/content/{id}/track` | 原始响应和加入追踪池 |
+| `GET/POST /api/categories`、`PUT/DELETE /api/categories/{id}` | 独立建立、重命名或删除空的一二级分类 |
+| `GET/POST /api/keywords`、`PUT/DELETE /api/keywords/{id}` | 编辑关键词及两级分类、同义词、排除词、组合、品牌、优先级、频率 |
+| `GET/PUT /api/settings` | 平台计划、账号池、阈值、权重和预算 |
+| `POST /api/tasks`、`POST /api/pipeline` | 提交独立任务或带依赖的工作流 |
+| `GET /api/tasks`、`GET /api/tasks/{id}` | 任务输入、输出、依赖、日志、历史尝试和费用 |
+| `POST /api/tasks/{id}/review`、`/retry`、`/draft` | 审批、重试、保存人工草稿 |
+| `POST /api/tasks/{id}/receipt`、`POST /api/provider/resume` | 免费核对 DataXAPI 回执、余额恢复后解除暂停 |
+| `GET /api/audit` | 管理员查看写操作记录 |
+
+采集输入含 `platform` 和 `scope`。热榜用 `hot`，重点词用 `keyword` 与 `keyword_id`，账号或快照用 `account` 或 `snapshot` 与 `target`。小红书另支持 `topic` 和 `comments`。抖音低粉榜可用 `scope=hot`、`board=low_fan`。按页产生独立请求，额外页需要相应授权。
+
+授权导入使用 `python3 -B app.py enqueue import @文件.json`。输入对象含 `platform`、`source_url`、含时区的 `observed_at`、`provenance` 和 `records` 数组。可另传 `source_response` 保留完整响应。原始记录和摘要分别保存。样例与契约测试使用临时数据库。
+
+## 复查
+
+```sh
+python3 -B -m unittest discover -v
+node --check web/app.js
+python3 -B checks/keyword_acceptance.py --db /tmp/新的关键词验收.sqlite
+```
+
+最后一条会向 B 站请求免费公开数据，需要网络和一个新数据库路径。运行 01–05 验收时使用的主数据库位于 `data/intelligence.sqlite`，只读检查可用 `sqlite3 -readonly data/intelligence.sqlite`。

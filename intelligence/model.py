@@ -41,12 +41,20 @@ def online():
     except OSError:
         return False
 
-def generate(prompt, *, transport=post, probe=online):
+def route(probe=online):
     mode = os.environ.get("INTEL_MODEL_MODE","auto")
     if mode not in ("auto","online","offline"):
         raise Unavailable("INTEL_MODEL_MODE 必须为 auto、online 或 offline")
     use_online = mode=="online" or (mode=="auto" and probe())
-    if use_online:
+    if use_online and not os.environ.get("OPENAI_API_KEY"):
+        raise Unavailable("在线 GPT-6.2 缺少 OPENAI_API_KEY")
+    if not use_online:
+        local_url()
+    return "online" if use_online else "offline"
+
+def generate(prompt, *, transport=post, probe=online, selected=None):
+    mode=os.environ.get("INTEL_MODEL_MODE","auto")
+    if (selected or route(probe))=="online":
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
             raise Unavailable("在线 GPT-6.2 缺少 OPENAI_API_KEY")
@@ -60,7 +68,7 @@ def generate(prompt, *, transport=post, probe=online):
         except (OSError, error.URLError) as err:
             if mode!="auto" or probe():
                 raise Unavailable("OpenAI 请求未完成，请检查网络") from err
-            return local_generate(prompt,transport)
+            return dict(local_generate(prompt,transport),cloud_request_unconfirmed=True)
         text = "\n".join(c["text"] for o in res.get("output",[]) for c in o.get("content",[]) if c.get("type")=="output_text")
         usage = res.get("usage") or {}
         if not text.strip() or res.get("status") not in (None,"completed"):
