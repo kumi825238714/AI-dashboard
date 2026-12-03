@@ -26,6 +26,13 @@ def main():
     material.add_argument("file",type=Path)
     material.add_argument("--part",type=int,help="B 站分 P 编号")
     material.add_argument("--provenance",required=True,help="经核对的素材授权来源")
+    full=sub.add_parser("attach-structure-video",help="对照平台快照，分析本地授权完整视频的画面变化")
+    full.add_argument("platform",choices=["douyin","xiaohongshu","bilibili"])
+    full.add_argument("external_id")
+    full.add_argument("file",type=Path)
+    full.add_argument("--provenance",required=True,help="本地完整素材的授权来源")
+    full.add_argument("--observations",type=Path,help="操作员结合授权完整作品核验的可见表现与时间码 JSON")
+    full.add_argument("--change-threshold",type=int,default=24,help="相邻灰阶采样的平均绝对差阈值（1–255）")
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
@@ -81,6 +88,12 @@ def main():
         finally:
             event.set()
             http.server_close()
+    elif args.command=="attach-structure-video":
+        from intelligence import structure_media
+        try:
+            print(pack(structure_media.attach(store,args.platform,args.external_id,args.file,args.provenance,args.change_threshold,args.observations)))
+        except (OSError,ValueError) as exc:
+            p.error(str(exc))
     elif args.command=="analyze-material":
         from intelligence.materials import attach
         try:

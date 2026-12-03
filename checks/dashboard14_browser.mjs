@@ -127,6 +127,26 @@ try {
     await chooseRole();await click('#guest-return');await expectReader();
     return {page:await textOf('#workspace h1'),visibleRows:(await rows()).length};
   },{reader:true});
+  await stage('本机游客打开原创选题和结构库',async()=>{
+    await nav('topicAgent');await click('[data-agent-action="tab"][data-id="cards"]');
+    await until('已保存选题列表',()=>run(()=>document.querySelector('#workspace h2')?.textContent==='已保存选题'));
+    const topicCount=await run(()=>document.querySelectorAll('#workspace [data-prod-open]').length);
+    if(topicCount){
+      await click('#workspace [data-prod-open]');await ready('.agent-card');
+      assert(!await run(()=>!!document.querySelector('[data-prod-action="edit_topic"]')));
+      await click('#close');
+    }
+    await nav('videoStructures');await click('[data-agent-action="tab"][data-id="reports"]');
+    await until('已保存结构报告列表',()=>run(()=>document.querySelector('#workspace h2')?.textContent==='已保存结构报告'));
+    const reportCount=await run(()=>document.querySelectorAll('#workspace [data-agent-action="report"]').length);
+    if(reportCount){
+      await click('#workspace [data-agent-action="report"]');await ready('.agent-report');
+      assert((await textOf('.agent-report')).includes('原创改编'));
+      await click('#close');
+    }
+    await nav('overview');
+    return {visible_topic_records:topicCount,visible_structure_reports:reportCount};
+  },{reader:true});
   await stage('主动切换并使用专用角色文件登录',async()=>{
     await chooseRole();
     await set('#keyrole','admin');
@@ -139,9 +159,9 @@ try {
     assert((await textOf('#session')).includes('管理员'),'管理员刷新后角色发生变化');
     return {};
   });
-  await stage('18 个运营导航均能打开',async()=>{
+  await stage('20 个运营导航均能打开',async()=>{
     const links=await run(()=>Array.from(document.querySelectorAll('.ops-nav-group a'),a=>a.hash.slice(1)));
-    assert.equal(new Set(links).size,18);
+    assert.equal(new Set(links).size,20);
     for(const link of links)await nav(link);
     return {pages:links.length};
   });
@@ -212,7 +232,7 @@ try {
     await set('#ops-window','all');await until('全时窗',()=>run(()=>document.querySelector('#ops-window')?.value==='all'));
     await click('[data-ops=tab][data-id=score]');await ready('#ops-detail .ops-detail-scroll');return {};
   });
-  let eventId, plannedTitle;
+  let eventId, planId;
   const prod=(action)=>'[data-prod-action="'+action+'"]';
   const controls=async(action,next)=>{
     await until('制作操作就绪 '+action,()=>run(s=>{let b=document.querySelector(s);return b&&!b.disabled&&document.querySelector('#prod-panel')?.getAttribute('aria-busy')!=='true'},prod(action)));
@@ -222,14 +242,16 @@ try {
     eventId=selected.id;
     await click('[data-ops="produce"]');
     await ready('#prod-panel');
-    if(!await run(s=>!!document.querySelector(s),prod('generate_topics'))){
+    const canStart=()=>run(()=>!!document.querySelector('[data-prod-action="generate_topics"]') &&
+       document.querySelector('[data-prod-stage="topics"] small')?.textContent==="0");
+    if(!await canStart()){
       await click('#close');await click('[data-ops=reset]');await nav('education');
       const candidates=await rows();
       let found=false;
       for (const id of candidates){
         await click('[data-ops=detail][data-id="'+id+'"]');
         await click('[data-ops=produce][data-id="'+id+'"]');await ready('#prod-panel');
-        if(await run(s=>!!document.querySelector(s),prod('generate_topics'))){eventId=id;found=true;break}
+        if(await canStart()){eventId=id;found=true;break}
         await click('#close');
       }
       assert(found,'隔离库首页没有尚未生产且可用的真实教培热点');
@@ -248,18 +270,60 @@ try {
     const due=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now()+86400000);
     await set('#prod-due',due,false);await controls('plan');
     await until('计划写入',()=>run(()=>document.querySelector('#prod-panel')?.textContent.includes('负责人 Codex 验收')));
-    plannedTitle=await textOf('#prod-panel h3');
+    planId=await run(()=>document.querySelector('#prod-select').value);
     return {event:eventId,duration:15,shots:shots.length,due,scriptCharacters:script.length};
   });
   await stage('刷新后核对持久化计划与方案',async()=>{
     await click('#close');await nav('production');await reload();await nav('production');
-    await until('已保存制作计划',()=>run((id,title)=>Array.from(document.querySelectorAll('[data-prod-open]')).some(b=>
-      b.dataset.prodOpen===id&&b.textContent.includes(title)),eventId,plannedTitle));
-    await click('[data-prod-open="'+eventId+'"]');await ready('#prod-panel');
+    await until('已保存制作计划',()=>run((event,plan)=>Array.from(document.querySelectorAll('[data-prod-open]')).some(b=>
+      b.dataset.prodOpen===event&&b.dataset.item===plan),eventId,planId));
+    await click('[data-prod-open="'+eventId+'"][data-item="'+planId+'"]');await ready('#prod-panel');
     assert((await textOf('#prod-panel')).includes('负责人 Codex 验收'));
     await click('#close');await nav('all');await ready('#ops-filters [name=preset]');
     assert(await run((id,n)=>Array.from(document.querySelectorAll('[name=preset] option')).some(o=>o.value===id&&o.textContent===n),presetId,presetName));
     return {};
+  });
+  await stage('原创选题 Agent 的单卡收藏、编辑及采纳',async()=>{
+    await nav('topicAgent');
+    await click('[data-agent-action="priority"]');await ready('.agent-result');
+    await click('[data-agent-action="tab"][data-id="cards"]');
+    const selector='#workspace [data-prod-open="'+eventId+'"][data-item]';
+    await ready(selector);
+    const items=await run(q=>Array.from(document.querySelectorAll(q),b=>b.dataset.item),selector);
+    assert(items.length>=3);
+    const second=items[1];await click(selector+'[data-item="'+second+'"]');await ready('.agent-card');
+    await click('[data-prod-action="favorite_topic"]');
+    await until('选题已收藏',()=>run(()=>document.querySelector('[data-prod-action="favorite_topic"]')?.textContent.includes('取消')));
+    await click('.agent-extra-edit summary');
+    const core='课堂练习只核对一项可回溯的输入。';
+    await set('[data-agent-field="core_point"]',core,false);await click('[data-prod-action="edit_topic"]');
+    await until('原创卡已保存',()=>run(v=>document.querySelector('.agent-card')?.textContent.includes(v),core));
+    await controls('accept','generate_script');await set('#prod-duration','10',false);
+    await controls('generate_script','submit_script');
+    assert((await run(()=>document.querySelector('#prod-text').value)).length>0);
+    await click('#close');
+    await click('[data-agent-action="tab"][data-id="courses"]');await ready('#workspace [data-agent-action="course"]');
+    return {event_id:eventId,topic_id:second,script_seconds:10};
+  });
+  await stage('视频拆解报告归档与重新打开',async()=>{
+    await nav('videoStructures');
+    const analyze='#workspace [data-agent-action="analyze"]';
+    await ready(analyze);
+    const contentId=await run(q=>document.querySelector(q).dataset.id,analyze);
+    await click(analyze+'[data-id="'+contentId+'"]');await ready('.agent-report');
+    const reportTitle=await textOf('.agent-report h3');
+    assert(reportTitle && (await textOf('.agent-report')).includes('结构维度'));
+    assert((await textOf('.agent-report')).includes('原创改编'));
+    await click('#close');await click('[data-agent-action="tab"][data-id="reports"]');
+    await ready('#workspace [data-agent-action="report"]');
+    await reload();await nav('videoStructures');await click('[data-agent-action="tab"][data-id="reports"]');
+    await ready('#workspace [data-agent-action="report"]');
+    const reportButton=await run(title=>Array.from(document.querySelectorAll('#workspace tr')).find(row=>
+      row.querySelector('a')?.textContent===title)?.querySelector('[data-agent-action="report"]')?.dataset.id,reportTitle);
+    assert(reportButton,'重新加载后未找到已保存的报告');
+    await click('[data-agent-action="report"][data-id="'+reportButton+'"]');await ready('.agent-report');
+    assert.equal(await textOf('.agent-report h3'),reportTitle);
+    await click('#close');return {content_id:contentId,report_id:reportButton,title:reportTitle};
   });
   await stage('管理员结束操作后返回只读看板',async()=>{
     await nav('overview');await chooseRole();await click('#guest-return');

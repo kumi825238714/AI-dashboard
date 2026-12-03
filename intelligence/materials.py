@@ -1,4 +1,5 @@
 """Attach analyses of operator-supplied authorized files to a specific observation."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -68,6 +69,26 @@ def file_analysis(platform, body, path):
     raise ValueError("素材格式须与已收录内容类型一致；视频用 MP4 或 MOV，小红书封面用 PNG 或 JPEG")
 
 
+@contextmanager
+def local_evidence(original,limit):
+    original = Path(original)
+    if not original.is_file() or not 0 < original.stat().st_size <= limit:
+        raise ValueError("文件为空或超过大小上限（字幕 4 MiB，视频／封面 512 MiB）")
+    # Hash and analyze the same private copy, including when the input changes while reading.
+    checksum = hashlib.sha256()
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / ("material" + original.suffix.lower())
+        with original.open("rb") as src, path.open("wb") as dest:
+            total = 0
+            for block in iter(lambda: src.read(1024 * 1024), b""):
+                total += len(block)
+                if total > limit:
+                    raise ValueError("素材超出大小限制")
+                checksum.update(block)
+                dest.write(block)
+        yield path, checksum.hexdigest()
+
+
 def attach(store, platform, external_id, original, provenance, part=None):
     if not isinstance(provenance, str) or not provenance.strip() or len(provenance) > 500:
         raise ValueError("请说明授权来源，最多 500 字")
@@ -87,20 +108,7 @@ def attach(store, platform, external_id, original, provenance, part=None):
         limit = 4 * 1024 * 1024
     elif part is not None:
         raise ValueError("--part 只适用于 B 站字幕")
-    if not original.is_file() or not 0 < original.stat().st_size <= limit:
-        raise ValueError("文件为空或超过大小上限（字幕 4 MiB，视频／封面 512 MiB）")
-    # Hash and analyze the same private copy, including when the input changes while reading.
-    checksum = hashlib.sha256()
-    with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / ("material" + original.suffix.lower())
-        with original.open("rb") as src, path.open("wb") as dest:
-            total = 0
-            for block in iter(lambda: src.read(1024 * 1024), b""):
-                total += len(block)
-                if total > limit:
-                    raise ValueError("素材超出大小限制")
-                checksum.update(block)
-                dest.write(block)
+    with local_evidence(original,limit) as (path,file_hash):
         if platform == "bilibili":
             from . import subtitles
             result = subtitles.analyze(path, body, json.loads(row["raw"]), part, terms)
@@ -108,7 +116,6 @@ def attach(store, platform, external_id, original, provenance, part=None):
             version = "cues-v1-p%s-%s" % (result["part"], digest(terms)[:16])
         else:
             kind, version, result = file_analysis(platform, body, path)
-    file_hash = checksum.hexdigest()
     with store.tx() as con:
         con.execute("""insert into material_analysis(content,observed_at,kind,version,sha256,
                        source_url,provenance,created,result) values(?,?,?,?,?,?,?,?,?)

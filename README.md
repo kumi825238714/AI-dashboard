@@ -235,3 +235,31 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 | `POST /api/dashboard/events/{id}/production` | 运营或管理员按 `action` 和当前 `revision` 保存，可提供 `request_id` 幂等重试。脚本审核仅限管理员 |
 
 主榜与导出共用 `view`、`platform`、`window`、`q`、`category`、`lifecycle`、`min_score`、`quality`、`sort`。老事件从已有库读取。运营服务启动时增量创建 `dashboard_event_meta`、`dashboard_filter_preset`、`dashboard_action_failure`、`dashboard_production_event`、`dashboard_production_action`，并复用已有任务、依赖、日志、脚本版本与分镜表。
+
+## 15｜热点转原创选题 Agent
+
+在本机「内容生产 → 热点转原创选题 Agent」可从优先池、观察池或全部热点中选择来源。展开输入查看同版评分、实际取得的学习提问、同行作品与已登记课程。每批默认四张卡，可选三至五张和不同方向。每卡保留来源 ID、一个核心知识点、学习问题、原创表达、需复核说法、课程 ID、建议时长和素材要求。企业案例与课程获客方向分别要求可追溯的企业案例和实际课程匹配。运营人员可收藏、修改、采纳单卡，随后在当前版本上生成指定时长脚本。
+
+「生成优先池选题」只处理已保存评分、通过当前证据和自动生产门槛的热点。同一批输入重跑沿用已有选题。热点事实、来源作者的观点和本工作台的原创编排分别展示。传播潜力、获客价值与 Seedance 可行性是制作判断。
+
+管理员可在「公司课程方向」登记课程名称、方向、匹配词与资料链接，或停用已有记录。未登记课程时也可制作知识内容。收藏由本机内容团队共享。游客可查看已保存的选题和证据。
+
+## 16｜爆款视频结构拆解 Agent
+
+在「内容生产 → 爆款视频结构拆解 Agent」选择真实视频。候选使用同平台视频指标和可比样本分位，经教培分类、风险和来源校验。报告列出入选依据、可分析范围、每个维度的证据、七种结构类型及原创改编建议。已有报告可在结构库中按平台或标题查询。重复分析相同输入返回同一报告和任务。快照、规则或授权素材发生变化，可生成新的可追溯版本。
+
+只有标题、简介、公开指标时，结构判断限于实际取得的文字，封面链接不代表已分析封面。需要分析实际画面时可用以下命令关联一部有授权的本地完整作品。文件按平台及原作品 ID 绑定到已有快照，FFmpeg 以每秒两帧测量灰阶，校验素材与平台时长，并保存文件哈希、采样结果及授权出处。人物、情绪、留存和转化等仍须有各自可核验的证据。对完整作品已有人工逐段核验时，可用 `--observations 文件.json` 关联可见表现与时间码。JSON 数组的每项包含 `dimension`、起止秒数 `start`、`end` 和 `observation`，例如人物观察使用 `people`。报告标注人工来源并保留独立版本。
+
+```sh
+python3 -B app.py --db data/module-14/workspace/intelligence.sqlite attach-structure-video 平台 原作品ID 授权文件.mp4 --provenance '素材授权记录'
+```
+
+| 功能 | 本地接口 |
+|---|---|
+| 查询或管理公司课程 | `GET /api/production-courses`，管理员 `POST /api/production-courses`、`PUT /api/production-courses/{id}` |
+| 生成优先池选题 | 运营或管理员 `POST /api/topic-agent/priority`，请求体为 `{}` |
+| 查看与处理单条选题 | `GET/POST /api/dashboard/events/{id}/production`，新增 `generate_topics` 的数量和方向、`edit_topic` 多字段及 `favorite_topic` |
+| 候选、报告库及版本详情 | `GET /api/structures/candidates`、`GET /api/structures/reports`、`GET /api/structures/reports/{id}`，列表支持 `platform`、`q`、`page` |
+| 拆解真实视频 | 运营或管理员 `POST /api/structures/reports`，请求体为 `{"content_id":"已有内容ID"}` |
+
+课程方向保存在 `dashboard_course`。结构策略与报告使用 `video_structure_policy`、`video_structure_report`。选题沿用现有制作版本，任务输入、依赖、状态和日志沿用现有任务表。画面观测使用 `material_analysis`。两项 Agent 的本地规则执行不调用模型或付费采集接口。

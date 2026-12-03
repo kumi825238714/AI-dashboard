@@ -338,3 +338,28 @@ node checks/dashboard14_browser.mjs http://127.0.0.1:18747 data/module-14/browse
 **改动文件。** 服务为 `intelligence/service.py`、`intelligence/dashboard14.py`、`intelligence/dashboard_workspace.py`、`intelligence/dashboard_production.py`。界面为 `web/index.html`、`web/app.js`、`web/dashboard14.js`、`web/dashboard14.css`、`web/production14.js`、`web/production14.css`。测试为 `tests/test_dashboard14.py`、`tests/test_dashboard_production.py`、`tests/test_dashboard14_ui.py` 及上列两个验收脚本。README 记录新增接口与表。
 
 **当前范围。** 本机数据来自已有采集证据。缺少双快照、可比样本或已核实学习提问时，相关分位或榜单如实留空。本次数据无已核实自有课程映射、跨平台事件及发布效果记录。制作草稿由本地规则生成，完成至提示词和排期。要核对实际视频成片，需要另行批准使用视频生成服务。本次交付地点为本机，公网发布待用户另行指示。
+
+## 15｜热点转原创选题 Agent · 2026-12-04 本地验收
+
+本机「内容生产 → 热点转原创选题 Agent → 选题库」可查看 4 张待确认新卡。选用观察池中 71.556 分的抖音《0基础，带你做出你人生第一个AI视频！》，原文为 `https://www.douyin.com/video/7676216498687462706`。正式任务 `20d619883d9e4644a625d944c2586684` 的四个方向为 AI 知识科普、认知反差、学习避坑和实操教程。该批选题采用纯知识方向，公司课程目录当前为空。正式工作区没有代用户采纳、审批或发布。
+
+在隔离 HTTP 副本使用有评分和来源的 B 站作品，生成 4 张卡，单独收藏、修改唯一核心点并采纳其中一张，生成 20 秒脚本，核对卡片 v2、脚本所指版本及同批其余卡的版本。另在测试副本单独调整优先评分阈值至 70 并重新运行真实本地评分任务。8 个满足门槛的热点各得 4 张卡，再次执行新增 0 张。正式库继续使用原有评分策略。缺少可核企业实例或课程时，强制指定相应方向会得到可读错误。原有选题和下游脚本可继续查阅。
+
+## 16｜爆款视频结构拆解 Agent · 2026-12-04 本地验收
+
+正式本机工作区从本机已采集、带证据的 3 个平台选出 7 条视频，分别为抖音 2 条、B 站 3 条、小红书 2 条。7 份 v1 报告均通过实际本地 HTTP 接口保存并重新读取。抖音作品 `7676216498687462706` 使用快照 5，在本库 7 条可比抖音视频中为第 100 百分位，记录 206267 个赞。报告 ID 为 `67e63117fe0d4ca2bd6d8b5ef451d1c5`。报告保存冻结的同平台比较样本、依据、14 个分析维度、7 种类型的判定依据、原创改编步骤、任务输入和日志。首次分析和相同输入重试返回同一任务和版本。
+
+本批资料由标题、简介等已取得文字及平台观察构成，未取得这些真实作品的授权完整视频。报告中开场、结尾、人物、情绪、剪辑节奏等相应字段保留空值及原因。完整视频解码、时长对照、带哈希的素材版本、封面分析以及人工复核时间码正反例在隔离技术测试中通过。对目标作品追加授权素材和人工时间码后，可重跑拆解生成新版本。
+
+**接口及数据库。** 详见 README 的 15、16 小节。两个模块通过已有本地服务、角色、任务日志、审批和收藏入口访问。新增 `dashboard_course`、`video_structure_policy`、`video_structure_report`，使用原生产版本和素材表。全程原始内容 180、快照 198、来源证据 34；历史 DataXAPI 调用记录 4→4，模型成本记录 0→0，发布表现记录 0→0。
+
+**改动文件。** 业务逻辑在 `intelligence/original_topics.py`、`dashboard_production.py`、`priority_topics.py`、`production_courses.py`、`video_structures.py`、`structure_media.py` 和 `materials.py`。命令行与接口变更在 `app.py`、`intelligence/service.py`。运营端改动在 `web/index.html`、`web/app.js`、`web/dashboard14.js`、`web/production14.js`、`web/agents1516.js`、`web/agents1516.css`。新增或调整的测试为 `tests/test_original_topics.py`、`test_editorial_courses.py`、`test_video_structures.py`、`test_structure_media.py`、`test_agents1516_ui.py`、`test_dashboard14_ui.py`，真实验收程序位于 `checks/`。
+
+**验证命令与证据。** 完整回归 224 项通过。全新浏览器的免密查看检查打开了正式库的 4 张新卡所在列表和 7 份报告所在列表，并分别打开一张卡、一份报告。独立可写 Chrome 验收覆盖 20 个导航、收藏和单卡编辑、采纳后 10 秒脚本、管理员审核、任务排期、报告归档重开和退回只读角色。正式记录与运行结果位于本机 `data/modules-15-16/live-run.json`、`live-browser.txt`、`final-api.json` 和 `final-browser.txt`。HTTP 验收需要全新的目标文件，写入浏览器验收需使用独立数据库副本和对应的角色文件。
+
+```sh
+INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q
+python3 -B checks/production_agents_acceptance.py data/module-14/workspace/intelligence.sqlite 新验收库.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
+node checks/dashboard14_browser.mjs http://127.0.0.1:18749 data/modules-15-16/browser-final/access.json
+```

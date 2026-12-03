@@ -103,9 +103,10 @@ def history(c,cid):
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,address,store,keys):
-        from . import dashboard_workspace
+        from . import dashboard_workspace, production_courses, video_structures
         with store.connect() as c:
             dashboard_workspace.initialize(c)
+            c.executescript(production_courses.SCHEMA + video_structures.SCHEMA)
         self.store=store
         self.keys=keys
         self.sessions={}
@@ -167,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         path=parts.path.rstrip("/") or "/"
         method=self.command
         if not path.startswith("/api/"):
-            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css"):
+            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -216,12 +217,20 @@ class Handler(BaseHTTPRequestHandler):
         required="admin"
         if path=="/api/tasks" and data.get("kind")!="import" or path in ("/api/pipeline","/api/creation-pipeline") or path.endswith("/draft") or path.endswith("/track"):
             required="editor"
+        if path in ("/api/structures/reports","/api/topic-agent/priority") and method=="POST":
+            required="editor"
         dashboard = path.startswith("/api/dashboard/")
         if dashboard:
             required = "admin" if path.endswith("/merge") or data.get("action")=="review_script" else "editor"
         if ROLES.index(role)<ROLES.index(required):
             return self.send(403,{"error":"当前角色没有此权限"})
-        if dashboard:
+        if path=="/api/topic-agent/priority" and method=="POST":
+            from . import priority_topics
+            if data:
+                raise ValueError("优先池使用已保存的评分及当前证据")
+            with self.server.store.tx() as c:
+                result=priority_topics.generate(c,role)
+        elif dashboard:
             from . import dashboard_workspace
             result=dashboard_workspace.write(self.server.store,method,path,data,role)
         else:
@@ -231,6 +240,23 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path=="/api/production-courses":
+            from . import production_courses
+            return production_courses.listing(c)
+        if path.startswith("/api/structures/"):
+            from . import video_structures
+            c.execute("BEGIN")
+            if any(len(v)!=1 for v in query.values()):
+                raise ValueError("筛选参数不能重复")
+            filters={k:v[0] for k,v in query.items()}
+            if path=="/api/structures/candidates":
+                return video_structures.candidates(c,filters)
+            if path=="/api/structures/reports":
+                return video_structures.reports(c,filters)
+            parts=path.strip("/").split("/")
+            if len(parts)==4 and parts[2]=="reports":
+                return video_structures.get_report(c,parts[3])
+            raise LookupError()
         if path=="/api/dashboard" or path.startswith("/api/dashboard/"):
             from . import dashboard_workspace
             return dashboard_workspace.read(c,path,query)
@@ -343,6 +369,20 @@ class Handler(BaseHTTPRequestHandler):
     def write(self,method,path,data):
         s=self.server.store
         bits=path.strip("/").split("/")
+        if bits[:2] == ["api","production-courses"]:
+            from . import production_courses
+            with s.tx() as c:
+                if len(bits)==2 and method=="POST":
+                    return production_courses.save(c,data)
+                if len(bits)==3 and method=="PUT":
+                    return production_courses.save(c,data,bits[2])
+            raise LookupError()
+        if path=="/api/structures/reports" and method=="POST":
+            from . import video_structures
+            if set(data)!={"content_id"} or not isinstance(data["content_id"],str) or not data["content_id"]:
+                raise ValueError("请选择一个已有视频")
+            with s.tx() as c:
+                return video_structures.analyze(c,data["content_id"])
         if bits[:2] == ["api","competitors"]:
             from . import competitors, competitor_jobs
             with s.tx() as c:
