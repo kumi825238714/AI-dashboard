@@ -124,6 +124,7 @@ class Store:
 def config(c):
     obj = json.loads(c.execute("select body from settings where id=1").fetchone()[0])
     obj.setdefault("douyin_growth", catalog.DEFAULT_SETTINGS["douyin_growth"].copy())
+    obj.setdefault("web_monitor", catalog.DEFAULT_SETTINGS["web_monitor"].copy())
     return obj
 
 def keywords(c):

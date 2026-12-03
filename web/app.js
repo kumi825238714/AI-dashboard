@@ -1,13 +1,13 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩"};
-const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B"};
+const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",webintel:"行业资讯"};
+const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B",webintel:"讯"};
 const states={success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
 const kinds={collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
-const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
+const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
 const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
 const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
 const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
@@ -58,16 +58,21 @@ function home(){
 function contents(){const platforms={"":"全部平台",...names};const filtered=S.items.filter(r=>(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
  return intro(S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
 }
+function news(){
+ const sourceKinds={official_news:"官方动态",official_release:"官方版本发布",first_party:"一手来源"};
+ const feeds=S.news.sources,buttons=canWrite()?Object.entries(feeds).map(([id,label])=>btn("采集 "+label,"collectfeed",id)).join(" "):"";
+ return intro("行业资讯",buttons)+panel("教培选题线索",table(["资讯与原始链接","消息来源","发布时间","首次发现","行业分类","教培选题"],S.news.items.map(a=>[link(a.title,a.original_url),esc([a.source_type,a.credibility].filter(Boolean).map(k=>sourceKinds[k]||k).join(" · ")),esc(a.published_at||"—"),when(a.discovered_at),esc([...new Set(a.categories.map(c=>c.category))].join("、")||"待分类"),esc(a.teaching_idea||"—")]),"尚未采集资讯"));
+}
 function keywords(){return intro("关键词中心",admin()?btn("管理分类","categories")+btn("新增关键词","keyword","","primary"):"")+panel("行业监控词库",table(["关键词","一级 / 二级分类","同义词","优先级","监控周期","状态"],S.terms.map(k=>[btn(k.term,"keyword",k.id,"link")+(k.brand?" · 品牌":""),esc(k.category+" / "+k.subcategory),esc(k.synonyms.join("、")||"—"),val(k.priority),val(k.minutes)+" 分钟",k.enabled?"启用":"暂停"]),"词库为空"))}
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
  $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ const views={home,content:contents,keywords,settings,news,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
  $("#workspace").innerHTML=views[S.page]();
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
 }
 async function refresh(){
- S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses]=await Promise.all(["content","tasks","keywords","status"].map(p=>api(p)));
+ S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses,S.news]=await Promise.all(["content","tasks","keywords","status","web-intelligence"].map(p=>api(p)));
  $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
 }
 async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
@@ -86,15 +91,19 @@ async function categoryDialog(){
  bindForm(async f=>{await api("categories","POST",{name:f.elements.name.value,parent_id:f.elements.parent.value||null})});
 }
 function newTask(){const choices={collect:kinds.collect,pipeline:"采集、分析及行动建议",trend:kinds.trend,market:kinds.market,topics:kinds.topics,daily:kinds.daily};
- modal("创建任务",form(`<label>任务类型<select name="kind">${select(choices,"collect")}</select></label><fieldset id="collectFields"><legend>采集目标</legend><div class="row"><label>平台<select name="platform">${select(names,S.platform||"bilibili")}</select></label><label>范围<select name="scope">${select({hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",topic:"小红书话题",comments:"小红书笔记评论"},"keyword")}</select></label></div><label id="termField">监控词<select name="keyword_id">${S.terms.filter(t=>t.enabled).map(t=>`<option value="${t.id}">${esc(t.term)}</option>`).join("")}</select></label><div id="targetField" hidden>${input("目标内容或账号 ID","target")}</div></fieldset>`,"创建"));
+ modal("创建任务",form(`<label>任务类型<select name="kind">${select(choices,"collect")}</select></label><fieldset id="collectFields"><legend>采集目标</legend><div class="row"><label>平台<select name="platform">${select(Object.fromEntries(Object.entries(names).filter(([k])=>k!=="webintel")),S.platform||"bilibili")}</select></label><label>范围<select name="scope">${select({hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",topic:"小红书话题",comments:"小红书笔记评论"},"keyword")}</select></label></div><label id="termField">监控词<select name="keyword_id">${S.terms.filter(t=>t.enabled).map(t=>`<option value="${t.id}">${esc(t.term)}</option>`).join("")}</select></label><div id="targetField" hidden>${input("目标内容或账号 ID","target")}</div></fieldset>`,"创建"));
  const f=$("#modal form");const sync=()=>{for(const opt of [...f.elements.scope.options].filter(o=>["topic","comments"].includes(o.value)))opt.disabled=f.elements.platform.value!=="xiaohongshu";if(f.elements.scope.selectedOptions[0]?.disabled)f.elements.scope.value="keyword";$("#collectFields").hidden=!["collect","pipeline"].includes(f.elements.kind.value);$("#termField").hidden=f.elements.scope.value!=="keyword";$("#targetField").hidden=!["account","snapshot","topic","comments"].includes(f.elements.scope.value)};f.onchange=sync;sync();
  bindForm(async f=>{const d=Object.fromEntries(new FormData(f)),kind=d.kind;delete d.kind;if(d.scope!=="keyword")delete d.keyword_id;if(!["account","snapshot","topic","comments"].includes(d.scope))delete d.target;if(kind==="pipeline")await api("pipeline","POST",d);else await api("tasks","POST",{kind,input:kind==="collect"?d:{}});S.page="tasks"});
+}
+function feedSettings(cfg){
+ return `<fieldset><legend>定时采集行业资讯</legend>${Object.entries(S.news.sources).map(([id,label])=>check(label,"feed_"+id,cfg.sources.includes(id))).join("")}${input("采集间隔（分钟）","feed_minutes",cfg.minutes,"number",'min="1" max="43200" required')}${input("单源每次最多条数","feed_limit",cfg.limit??30,"number",'min="1" max="200" required')}</fieldset>`;
 }
 function growthSettings(rule){
  return `<fieldset><legend>抖音快速增长</legend><div class="row">${input("最短观测窗口（分钟）","growthMinutes",rule.min_window_minutes,"number",'min="1" max="43200" required')}${input("每小时新增赞评藏转合计阈值","growthRate",rule.min_interactions_per_hour,"number",'min="1" max="10000000" required')}</div></fieldset>`;
 }
-function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+growthSettings(cfg.douyin_growth)+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
+function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+feedSettings(cfg.web_monitor)+growthSettings(cfg.douyin_growth)+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
  bindForm(async f=>{const d=structuredClone(cfg),e=f.elements;for(const [p,v] of Object.entries(d.platforms)){v.enabled=e[p+"_on"].checked;v.accounts=list(e[p+"_accounts"].value);for(const k of ["hot_minutes","keyword_minutes","account_minutes"])v[k]=Number(e[p+"_"+k].value)}
+ d.web_monitor={minutes:Number(e.feed_minutes.value),limit:Number(e.feed_limit.value),sources:Object.keys(S.news.sources).filter(id=>e["feed_"+id].checked)};
  d.douyin_growth={min_window_minutes:Number(e.growthMinutes.value),min_interactions_per_hour:Number(e.growthRate.value)};
  d.snapshot_hours=list(e.hours.value).map(Number);Object.keys(d).filter(k=>typeof d[k]==="number").forEach(k=>d[k]=Number(e[k].value));await api("settings","PUT",d)});
 }
@@ -111,7 +120,7 @@ function notePerformance(snapshot){
  return table(["收藏数","播放量","收藏／播放","低粉高收藏"],[[val(snapshot.metrics.favorites),val(snapshot.metrics.views),rate==null?"数据不足":(100*rate).toFixed(2)+"%",low==null?"数据不足":low?"达到阈值":"未达到阈值"]],"");
 }
 async function item(id){const r=await api("content/"+id),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
- modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?btn("加入快照追踪","track",id)+btn("调度创作","generate",id):""}</div>`+
+ modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?(r.platform==="webintel"?"":btn("加入快照追踪","track",id))+btn("调度创作","generate",id):""}</div>`+
  table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+(["image","video"].includes(b.content_type)&&r.platform==="xiaohongshu"?notePerformance(s):"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.linked_comments?.length?details("已采集的笔记评论",r.linked_comments):"")+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
  if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
@@ -130,6 +139,7 @@ async function action(a,id){
  if(a==="categories")return categoryDialog();
  if(a==="catrename"){const rows=await api("categories"),r=rows.find(x=>x.id===id);modal("修改分类名称",form(input("分类名称","name",r.name,"text","required")));bindForm(async f=>api("categories/"+id,"PUT",{name:f.elements.name.value}));return}
  if(a==="catdelete"){if(confirm("仅可删除没有关键词和子分类的空分类，确认删除？")){await api("categories/"+id,"DELETE");await refresh();await categoryDialog()}return}
+ if(a==="collectfeed"){await api("tasks","POST",{kind:"collect",input:{platform:"webintel",scope:"feed",source:id}});S.page="tasks";await refresh();return}
  if(a==="config")return configDialog();
  if(a==="item")return item(id);
  if(a==="task")return task(id);

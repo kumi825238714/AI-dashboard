@@ -36,7 +36,7 @@ def load_keys(location):
 
 def overview(c):
     feeds=[]
-    for p in catalog.PLATFORMS:
+    for p in (*catalog.PLATFORMS, "webintel"):
         row=c.execute("select * from collection_status where platform=? order by at desc limit 1",(p,)).fetchone()
         good=c.execute("select at from collection_status where platform=? and status in ('success','partial') and count>0 order by at desc limit 1",(p,)).fetchone()
         entry=dict(row) if row else {"platform":p,"status":"idle","message":"尚未运行"}
@@ -209,6 +209,10 @@ class Handler(BaseHTTPRequestHandler):
             return dict(overview(c),role=role)
         if path=="/api/content":
             return content(c,query.get("platform",[None])[0])
+        if path=="/api/web-intelligence":
+            from .articles import desk
+            from .webintel import SOURCES
+            return {"items":desk(c),"sources":{k:v["label"] for k,v in SOURCES.items()}}
         if path=="/api/categories":
             return taxonomy.list_categories(c)
         if path=="/api/keywords":

@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
                        "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
     "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
     "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
+    "web_monitor": {"sources": [], "minutes": 360, "limit": 30},
     "douyin_growth": {"min_window_minutes": 60, "min_interactions_per_hour": 100},
     "low_follower_limit": 10000, "priority_weight": 1, "growth_weight": 1, "demand_weight": 1,
     "datax_daily_usd":0.062,"datax_max_call_usd":0.02,"daily_model_usd": 1.0, "input_usd_per_million": 2.0, "output_usd_per_million": 10.0,
@@ -59,6 +60,13 @@ def keyword(obj):
 
 def settings(obj):
     result = {}
+    from .webintel import SOURCES
+    web = obj.get("web_monitor", DEFAULT_SETTINGS["web_monitor"])
+    sources = strings(web["sources"])
+    if any(key not in SOURCES for key in sources):
+        raise ValueError("未知行业资讯源")
+    result["web_monitor"] = {"sources": sources, "minutes": integer(web["minutes"], 1, 43200),
+                             "limit": integer(web.get("limit",30),1,200)}
     growth = obj.get("douyin_growth", DEFAULT_SETTINGS["douyin_growth"])
     result["douyin_growth"] = {
         "min_window_minutes": integer(growth["min_window_minutes"], 1, 43200),

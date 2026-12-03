@@ -34,11 +34,17 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind not in KINDS or not isinstance(data,dict):
         raise ValueError("无效的任务类型或输入")
     if kind in ("collect","import"):
-        if data.get("platform") not in catalog.PLATFORMS:
+        if data.get("platform") not in (*catalog.PLATFORMS, "webintel"):
             raise ValueError("请选择支持的平台")
         if kind=="collect":
+            if "records" in data or "source_response" in data or "observed_at" in data:
+                raise ValueError("导入证据须使用 import 任务")
             scope = data.get("scope")
-            if scope not in ("hot","keyword","account","snapshot") and not (scope in ("topic","comments") and data["platform"]=="xiaohongshu"):
+            if data["platform"] == "webintel":
+                from .webintel import SOURCES
+                if scope != "feed" or data.get("source") not in SOURCES:
+                    raise ValueError("请选择已登记的行业资讯源")
+            elif scope not in ("hot","keyword","account","snapshot") and not (scope in ("topic","comments") and data["platform"]=="xiaohongshu"):
                 raise ValueError("无效的采集范围")
             if scope=="keyword" and not (data.get("keyword_id") or data.get("query")):
                 raise ValueError("关键词不能为空")
@@ -140,6 +146,8 @@ def tick(store,at=None):
                              {"platform":p,"scope":"keyword","keyword_id":term["id"],"variant":idx})
             for target in opts["accounts"]:
                 schedule(p+":ac:"+target,opts["account_minutes"],"collect",{"platform":p,"scope":"account","target":target})
+        for source in cfg["web_monitor"]["sources"]:
+            schedule("webintel:"+source,cfg["web_monitor"]["minutes"],"collect",{"platform":"webintel","scope":"feed","source":source})
         if datetime.fromtimestamp(at,SHANGHAI).hour>=cfg["daily_hour"]:
             create(c,"daily",{},dedup="daily:"+day(at),due=at)
 
@@ -233,6 +241,8 @@ def network(store, platform):
     return fetch
 
 def track(c,row,cfg):
+    if row["platform"] == "webintel":
+        raise ValueError("行业资讯通过来源订阅定时更新")
     if row["tracked"]:
         return
     c.execute("update raw_content set tracked=1 where id=?",(row["id"],))
@@ -265,9 +275,13 @@ def record_collection(c,task,data,result,cfg):
             if not isinstance(ext,(int,str)) or not str(ext).strip():
                 raise ValueError("缺少内容 ID")
             item_host=parse.urlsplit(content_url).hostname.lower()
-            hosts={"douyin":("douyin.com","iesdouyin.com"),"xiaohongshu":("xiaohongshu.com","xhslink.com","rednote.com"),"bilibili":("bilibili.com","b23.tv")}[p]
-            if not any(item_host==h or item_host.endswith("."+h) for h in hosts):
+            hosts={"douyin":("douyin.com","iesdouyin.com"),"xiaohongshu":("xiaohongshu.com","xhslink.com","rednote.com"),"bilibili":("bilibili.com","b23.tv")}.get(p)
+            if hosts is not None and not any(item_host==h or item_host.endswith("."+h) for h in hosts):
                 raise ValueError("内容链接与平台不匹配")
+            if p == "webintel" and "records" not in data:
+                from .webintel import valid_article_url
+                if not valid_article_url(data["source"], content_url):
+                    raise ValueError("行业文章链接与订阅源不匹配")
             for key in ("duration_seconds","duration"):
                 if obj.get(key) is not None and not insights.numeric(obj[key]):
                     raise ValueError("无效时长")
@@ -316,23 +330,26 @@ def record_collection(c,task,data,result,cfg):
             corrected=insights.snapshot_metrics(json.loads(later["metrics"]),{"at":item_at,"metrics":pack(metrics)},later["at"],None)
             corrected["content_age_seconds"]=json.loads(later["derived"]).get("content_age_seconds")
             c.execute("update metric_snapshot set derived=? where id=?",(pack(corrected),later["id"]))
-        if relevant and (saved or high or analysis.get("demand_signals")) and obj.get("content_type") not in ("hot_topic","comment"):
+        if p != "webintel" and relevant and (saved or high or analysis.get("demand_signals")) and obj.get("content_type") not in ("hot_topic","comment"):
             track(c,row,cfg)
         count+=1
     message=result.get("message","")
     if skipped:
         status="partial" if len(result.get("items",[]))>skipped else "failed"
         message+=f"；字段校验拒绝 {skipped} 条"
-    c.execute("insert into collection_status values(?,?,?,?,?,?,?,?)",(task,p,data.get("scope","import"),status,message,count,at,eid))
+    scope = "feed/" + data["source"] if p == "webintel" and data.get("source") else data.get("scope","import")
+    c.execute("insert into collection_status values(?,?,?,?,?,?,?,?)",(task,p,scope,status,message,count,at,eid))
     return status,{"snapshots_added":count,"received":len(result.get("items",[])),"message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
 
 def collect(store,task,kind,data,cfg,terms,fetch):
     mod=importlib.import_module("intelligence."+data["platform"])
     if kind=="import":
+        from .articles import authorized
+        normalize = authorized if data["platform"] == "webintel" else mod.normalize_record
         items=[]
         for rec in data["records"]:
             try:
-                items.append(mod.normalize_record(rec) if isinstance(rec,dict) else None)
+                items.append(normalize(rec) if isinstance(rec,dict) else None)
             except (TypeError,ValueError,KeyError):
                 items.append(None)
         return {"status":"success","message":data["provenance"],"source_url":data["source_url"],"response":data.get("source_response",data["records"]),"items":items}
@@ -352,10 +369,12 @@ def collect(store,task,kind,data,cfg,terms,fetch):
         if type(idx) is not int or not 0<=idx<len(phrases):
             raise Blocked("搜索组合已删除")
         data["query"]=phrases[idx]
-    settings={**cfg,**cfg["platforms"][data["platform"]],"keywords":terms}
+    settings={**cfg,**cfg["platforms"].get(data["platform"],{}),"keywords":terms}
     if is_paid(kind,data):
         from . import provider
         return provider.collect(store,task,data,mod)
+    if data["platform"] == "webintel":
+        settings["feed_item_limit"] = cfg["web_monitor"].get("limit", 30)
     return mod.collect(data,settings,fetch or network(store,data["platform"]))
 
 def validate_draft(data, draft):

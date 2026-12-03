@@ -164,3 +164,11 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 修改 app.py、intelligence 下的 subtitles、bilibili、materials、tests/test_bilibili.py 和 tests/test_subtitles.py。新增同一授权素材命令对 VTT、SRT 与 B 站 JSON 字幕的支持。分 P 视频校验来源与时长；字幕解析保留原始时间与文字，以匹配词生成原创练习题。字幕、作者简介章节与仅凭元数据的选题在不同字段保存，沿用素材证据表。全量 unittest 通过 80 项，B 站及字幕专项 9 项通过。
 
 免费官方排行榜任务 `6ded3398b5c9409dbeb01aaefa843db4` 采到 97 条；独立库累计 97 个视频、101 个快照。4 个详情均成功。视频 BV1S8ZCYsEB9 的详情任务 `dba928f95a0243039a5cbead4d716891` 对应证据 `29cbb8e557724c719b10de289224c157`。真实响应复算任务 `549729400b1c487193466460dfcd5ce9` 解析出作者简介中的 6 个章节，第一章从 21 秒开始，字幕片段 0 个。主库另有 15 个已完成的 1 小时任务，6／24 小时各有 15 个待到期任务。UP 主 33795373 的免费接口任务 `be935e3921284be9ab072bd56080202e` 返回 -799；目前没有真实授权字幕文件。测试中的三种字幕格式均为自制隔离样本。
+
+### 07 全网 AI 行业情报
+
+新增 industry feeds 的固定来源解析器 intelligence/webintel.py、授权文章清洗与资讯清单 intelligence/articles.py，接入 jobs、catalog、store、service 及前端。沿用四类采集表和任务记录。通过 `POST /api/tasks` 提交 `platform=webintel,scope=feed,source=来源键`。`GET /api/web-intelligence` 展示来源类型、可信度、发布时间、发现时间、原始链接、分类和选题。逐条授权导入可附 original_url，清单合并同一原文的转载，保留引用记录。来源定时计划默认关闭。
+
+独立库真实网络任务分别为 OpenAI 动态 `b30e532befd446beadea3a9aaed1114c` 30 条、Google AI `e91c7a52e54c4c319dc5644fc0a8b1f0` 20 条、OpenAI Codex 官方 GitHub 发行版 `856bae98e2b9422499fe24d8444c7066` 10 条、千问 Qwen Code 官方 GitHub 发行版 `72052713518140d3877bf4017c1c9a20` 10 条。70 条均含发布时间，4 个原始返回可追溯，39 条命中当前教培词库；待分类者保留原文。微信公众号、知乎和媒体支持合法授权文章导入，未开展登录采集或全站抓取。
+
+全量测试 89 项通过，运营端、公开端 JavaScript 语法检查通过。临时 HTTP 服务的只读角色实际收到 HTTP 200、70 条资讯、39 条教培选题。静态发布包在独立真实库上导出 70 条一手资讯，本轮未上线。可复查的隔离证据保存在 `data/acceptance-20261204/`，其中 07-web.sqlite 为四个来源的原始采集库快照。

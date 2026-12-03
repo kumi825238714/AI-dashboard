@@ -101,3 +101,14 @@ python3 app.py analyze-material douyin 视频ID 授权原片.mp4 --provenance '�
 小红书沿用同一命令，把平台改为 `xiaohongshu` 并传入笔记 ID。图文或视频笔记可关联 PNG／JPEG 封面，视频笔记也可关联 MP4／MOV。封面复核显示四个区域亮度和整体对比度，视频显示前三秒内的采样。收藏率和低粉高收藏标记需要各自的真实分母或粉丝数据。
 
 B 站已收录视频可用 `analyze-material bilibili 视频ID 字幕.vtt --provenance '授权来源'` 关联 VTT、SRT 或 B 站 JSON 字幕。多分 P 视频须追加 `--part 编号`。每条时间码保留原文、分 P 和跳转链接。原创选题从字幕命中的当前关键词生成；只有标题或简介时沿用主题级建议。此流程在本机确定性解析，模型 Token 与转写费用均为零。
+
+## 行业资讯
+
+“行业资讯”可单独采集公开订阅源并查看原始链接、发布与发现时间、分类及选题。订阅计划在“调度设置”选择来源和频率，默认关闭。一次性采集也可经 `POST /api/tasks` 或命令行提交。
+
+```sh
+python3 app.py enqueue collect '{"platform":"webintel","scope":"feed","source":"github_codex"}'
+python3 app.py work --limit 1
+```
+
+`GET /api/web-intelligence` 提供来源目录和情报清单。经授权的行业媒体、知乎和微信公众号文章可通过同一 `import` 入口选择 `webintel` 平台导入；每条提供 title、url，可选 author、description、含时区的 published_at，以及经核实的 original_url。记录同一原文的转载会归于同一条选题线索，并保留各自出处。
