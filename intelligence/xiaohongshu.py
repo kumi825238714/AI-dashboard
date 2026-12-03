@@ -65,6 +65,8 @@ def mask_path(value, parts):
     for key in aliases:
         if key in value:
             result[key] = mask_path(value[key], rest) if rest else None
+    if not rest and head in ("public", "generated", "deleted"):
+        result["public"] = False
     return result
 
 
@@ -110,18 +112,25 @@ def evidence_comments(value):
     if not isinstance(value, list):
         return None
     rows = []
-    seen = set()
     for comment in value:
         c = observed_fields(comment) if isinstance(comment, dict) else {}
         message = text(first(c, "text", "content")) if c else text(comment)
         if not message or c.get("public") is False or c.get("generated") or c.get("deleted"):
             continue
         cid = text(first(c, "comment_id", "id"))
-        key = ("id", cid) if cid else ("text", message)
-        if key not in seen:
-            seen.add(key)
-            rows.append({"id": cid, "text": message})
-    return rows
+        rows.append({"id": cid, "text": message})
+    return unique_comments(rows)
+
+
+def unique_comments(samples):
+    identified_text = {sample["text"] for sample in samples if sample["id"]}
+    unique = {}
+    for sample in samples:
+        if not sample["id"] and sample["text"] in identified_text:
+            continue
+        key = ("id", sample["id"]) if sample["id"] else ("text", sample["text"])
+        unique.setdefault(key, sample)
+    return list(unique.values())
 
 
 def demands(title, body, comments, source):
@@ -267,7 +276,9 @@ def datax_request(job):
     return ENDPOINTS[scope], params
 
 
-def datax_trend(record, source):
+def datax_trend(record, source, withheld=()):
+    raw = record
+    record = observed_fields(raw, withheld)
     title = text(record.get("name"))
     if not title:
         raise ValueError("趋势缺少名称")
@@ -279,7 +290,7 @@ def datax_trend(record, source):
             "title":title, "content_type":"hot_topic", "author":None, "tags":None, "published_at":None,
             "url":"https://www.xiaohongshu.com/search_result?" + urlencode({"keyword":title}), "url_kind":"topic_search",
             "source_url":source, "metrics":{"heat":heat}, "rank":exact_count(record.get("rank")),
-            "analysis":{"scope":"创作灵感榜话题，热度沿用平台口径"}, "raw":record}
+            "analysis":{"scope":"创作灵感榜话题，热度沿用平台口径"}, "raw":raw}
 
 
 def target_note_id(target):
@@ -292,7 +303,9 @@ def target_note_id(target):
     return None
 
 
-def datax_comment(record, job, source):
+def datax_comment(record, job, source, withheld=()):
+    raw = record
+    record = observed_fields(raw, withheld)
     cid = text(record.get("id"))
     expected = target_note_id(job.get("target"))
     nid = text(record.get("post_id")) or expected
@@ -306,7 +319,7 @@ def datax_comment(record, job, source):
     return {"external_id":"comment:" + cid, "parent_external_id":nid, "content_type":"comment", "title":None,
             "body":sample[0]["text"], "url":url, "url_kind":"parent_note", "source_url":source,
             "author":text(obj(record.get("author")).get("name")), "published_at":published(record.get("published_at")),
-            "metrics":{}, "raw":record, "analysis":{"demand_signals": demands(None, None, sample, url),
+            "metrics":{}, "raw":raw, "analysis":{"demand_signals": demands(None, None, sample, url),
             "visibility":{"public_comment_samples":1, "comments_available":True}}}
 
 
@@ -327,9 +340,10 @@ def comments_by_note(con, parent_ids, *, since=None, as_of=None):
                   (r.external_id like 'comment:%' and lower(json_extract(r.body,'$.parent_external_id'))
                    in (select value from json_each(?))))
              order by s.at desc,r.external_id""", (as_of, as_of, since, since, ids, ids))
-    found = {nid: {} for nid in parent_ids}
+    found = {nid: [] for nid in parent_ids}
     for row in rows:
-        nid = (row["parent_id"] or row["external_id"]).lower()
+        standalone = row["external_id"].startswith("comment:")
+        nid = (row["parent_id"] if standalone else row["external_id"]).lower()
         raw = json.loads(row["raw"])
         if not isinstance(raw, dict):
             continue
@@ -337,7 +351,7 @@ def comments_by_note(con, parent_ids, *, since=None, as_of=None):
             meta = json.loads(row["meta"] or "{}")
             withheld = withheld_fields(meta)
             record = observed_fields(raw, withheld)
-            if row["external_id"].startswith("comment:"):
+            if standalone:
                 parent = text(record.get("post_id"))
                 samples = evidence_comments([record]) if not parent or parent.lower() == nid else []
             else:
@@ -348,15 +362,9 @@ def comments_by_note(con, parent_ids, *, since=None, as_of=None):
             continue
         source = "https://www.xiaohongshu.com/explore/" + nid
         for sample in samples or []:
-            key = ("id", sample["id"]) if sample["id"] else ("text", sample["text"])
-            if key not in found[nid]:
-                found[nid][key] = dict(sample, source=source, observed_at=row["at"], evidence=row["evidence"],
-                                       demand_signals=demands(None, None, [sample], source))
-    result = {}
-    for nid, by_key in found.items():
-        identified_text = {sample["text"] for sample in by_key.values() if sample["id"]}
-        result[nid] = [sample for sample in by_key.values() if sample["id"] or sample["text"] not in identified_text]
-    return result
+            found[nid].append(dict(sample, source=source, observed_at=row["at"], evidence=row["evidence"],
+                                   demand_signals=demands(None, None, [sample], source)))
+    return {nid: unique_comments(samples) for nid, samples in found.items()}
 
 
 def linked_comments(con, parent_external_id, *, since=None, as_of=None):
@@ -390,16 +398,15 @@ def datax_result(job, envelope):
             if not isinstance(record, dict):
                 raise ValueError("返回项必须是对象")
             if job["scope"] == "hot":
-                item = datax_trend(observed_fields(record, withheld), source)
+                item = datax_trend(record, source, withheld)
             elif job["scope"] == "comments":
-                item = datax_comment(observed_fields(record, withheld), job, source)
+                item = datax_comment(record, job, source, withheld)
             else:
                 item = normalize_record(record, withheld)
                 if expected and expected != item["external_id"]:
                     raise ValueError("详情与目标笔记不一致")
                 item["source_url"] = source
             item["evidence_kind"] = "dataxapi"
-            item["raw"] = record
             items.append(item)
         except (ValueError, TypeError):
             rejected += 1
