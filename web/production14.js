@@ -3,7 +3,7 @@ window.Production14 = (() => {
   const labels={topics:"原创选题",scripts:"短视频脚本库",storyboards:"分镜",prompts:"Seedance 提示词",plans:"制作计划",
     seedance:"Seedance 工作台",production:"视频生产管理",retrospective:"内容复盘"};
   const statuses={pending:"待确认",accepted:"已采纳",rejected:"已驳回",draft:"草稿",review:"待审核",approved:"已通过",planned:"已排期"};
-  const verbs={generate_topics:"生成选题",edit_topic:"修改选题",set_topic:"处理选题",generate_script:"生成脚本",
+  const verbs={generate_topics:"生成选题",edit_topic:"修改选题",favorite_topic:"更新选题收藏",set_topic:"处理选题",generate_script:"生成脚本",
     edit_script:"修改脚本",submit_script:"提交审核",review_script:"审核脚本",generate_storyboard:"生成分镜",
     edit_storyboard:"修改分镜",generate_prompt:"生成提示词",edit_prompt:"修改提示词",plan:"加入生产计划"};
   let state, activeStage="topics", selected={}, loadId=0, sectionId=0, lastRequest=null, working=false;
@@ -32,8 +32,9 @@ window.Production14 = (() => {
     const editable=canWrite() && state.allow_script && row.current;
     let body='';
     if(stage==="topics"){
-      body='<p>'+esc(row.angle)+' · '+esc(row.audience)+'</p><p>'+esc(row.exercise)+'</p>';
-      if(editable) body+=textField("选题标题","prod-title",row.title)+btnP("保存选题修改","edit_topic")+
+      body=row.topic_agent_version&&window.Agents1516?Agents1516.composition(state,row):'<p>'+esc([row.angle,row.audience].filter(Boolean).join(" · "))+'</p><p>'+esc(row.exercise)+'</p>';
+      if(editable) body+=textField("选题标题","prod-title",row.title)+(row.topic_agent_version&&window.Agents1516?Agents1516.fieldEditor(state,row):"")+btnP("保存选题修改","edit_topic")+
+        (state.topic_agent_version?btnP(row.favorite?"取消选题收藏":"收藏选题","favorite_topic"):"")+
         textField("处理意见（选填）","prod-note")+btnP("采纳选题","accept")+btnP("驳回选题","reject")+
         (row.state==="accepted"?'<div class="prod-actions"><label>脚本时长<select id="prod-duration">'+state.durations.map(s=>'<option value="'+s+'" '+(s===15?'selected':'')+'>'+s+' 秒</option>').join('')+'</select></label>'+btnP("生成指定时长脚本","generate_script",true)+'</div>':'');
     }
@@ -82,9 +83,11 @@ window.Production14 = (() => {
     const failure=state.failures?.length?'<details><summary>失败记录（最近 '+state.failures.length+' 次）</summary>'+state.failures.map(f=>'<p>'+esc(when(f.at))+' · '+esc(verbs[f.action])+' · '+esc(f.message)+' '+(canWrite()?openButton('返回该环节重试',state.event_id,retryStage(f.action),f.target_id):'')+'</p>').join('')+'</details>':'';
     modal("热点制作工作台",'<div id="prod-panel"><h3>'+esc(state.title)+'</h3><p class="prod-caption">'+esc(state.method)+' · 工作记录 v'+state.revision+'</p>'+gate+
       '<details><summary>选题来源（'+state.sources.length+'）</summary>'+state.sources.map(s=>'<p>'+link(s.title||s.platform,s.url)+' · '+esc(when(s.observed_at))+'</p>').join('')+'</details>'+
+      (activeStage==="topics"&&state.topic_agent_version&&window.Agents1516?Agents1516.stateInputs(state):"")+
       '<nav class="prod-tabs" aria-label="制作环节">'+tabs+'</nav>'+choices+
       (row?detail(activeStage,row):'<p class="prod-empty">'+esc({topics:"尚未创建原创选题",scripts:"采纳选题并选择时长后可生成脚本",storyboards:"审核通过的脚本可进入分镜",prompts:"在分镜中生成 Seedance 提示词",plans:"选择已保存的提示词并填写负责人和截止日期"}[activeStage])+'</p>')+
-      (activeStage==="topics"&&canWrite()&&state.allow_script&&!state.topics.some(r=>r.current)?btnP("生成差异化选题","generate_topics",true):'')+
+      (activeStage==="topics"&&canWrite()&&state.allow_script?(state.topic_agent_version&&window.Agents1516?Agents1516.generator(state):
+        !state.topics.some(r=>r.current)?btnP("生成差异化选题","generate_topics",true):""):"")+
       '<div class="prod-foot">'+btnP("导出制作记录","export")+btnP("重新读取","reload")+'</div>'+
       '<p id="prod-error" role="alert"></p>'+failure+'</div>');
     const compare=byId("prod-panel").querySelector(".prod-compare");
@@ -117,7 +120,9 @@ window.Production14 = (() => {
   function payload(a,target){
     const id=selected[activeStage], args={action:a,revision:state.revision};
     switch(a){
-      case "edit_topic":return {...args,topic_id:id,title:get("prod-title")};
+      case "generate_topics":return {...args,...(window.Agents1516?.genArgs()||{})};
+      case "edit_topic":return {...args,topic_id:id,title:get("prod-title"),...(window.Agents1516?.editedFields(state.topics.find(t=>t.id===id))||{})};
+      case "favorite_topic":return {...args,topic_id:id,enabled:!state.topics.find(t=>t.id===id)?.favorite};
       case "accept":case "reject":return {...args,action:"set_topic",topic_id:id,decision:a==="accept"?"accepted":"rejected",note:get("prod-note")};
       case "generate_script":return {...args,topic_id:id,duration_seconds:Number(get("prod-duration"))};
       case "submit_script":case "generate_storyboard":return {...args,script_id:id};
@@ -144,11 +149,17 @@ window.Production14 = (() => {
     if(lastRequest?.fingerprint!==fingerprint)lastRequest={fingerprint,key:crypto.randomUUID()};
     const seq=loadId;working=true;
     const panel=byId("prod-panel");panel.setAttribute("aria-busy","true");
-    panel.querySelectorAll("button,select,input,textarea").forEach(b=>b.disabled=true);
+    const controls=[...panel.querySelectorAll("button,select,input,textarea")].map(el=>[el,el.disabled]);
+    controls.forEach(([el])=>{el.disabled=true;});
     try{
       const next=await api(endpoint(state.event_id),"POST",{...args,request_id:lastRequest.key});
       if(seq!==loadId||!byId("modal").open)return;
-      lastRequest=null; const oldId=selected[activeStage];state=next;
+      lastRequest=null; const oldId=selected[activeStage];
+      if(a==="generate_topics"){
+        const previous=new Set(state.topics.map(r=>r.id)),created=next.topics.find(r=>r.current&&!previous.has(r.id));
+        if(created)selected.topics=created.id;
+      }
+      state=next;
       const transfer={generate_script:["scripts","topic_id"],generate_storyboard:["storyboards","script_id"],
           generate_prompt:["prompts","storyboard_id"],regen_shot:["prompts","storyboard_id"],plan:["plans","prompt_id"]}[a];
       if(transfer){
@@ -164,7 +175,7 @@ window.Production14 = (() => {
         byId("prod-error").innerHTML=esc(err.message)+"。可修改输入再提交，或重新读取最新记录。 "+btnP("重试本次操作",a,false,'data-index="'+esc(target.dataset.index||"")+'"');
       }
     }finally{
-      if(seq===loadId){working=false;panel.removeAttribute("aria-busy");panel.querySelectorAll("button,select,input,textarea").forEach(b=>b.disabled=false)}
+      if(seq===loadId){working=false;panel.removeAttribute("aria-busy");controls.forEach(([el,disabled])=>{el.disabled=disabled;})}
     }
   }
   function openButton(label,event,stage,id){

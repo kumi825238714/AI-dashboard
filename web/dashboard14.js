@@ -3,12 +3,13 @@
 const groups=[
   ["情报工作台",[["overview","数据总览"],["all","全网热点"],["education","AI 教培热榜"],["models","AI 模型动态"],["tools","AI 工具热点"]]],
   ["趋势与研究",[["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],["competitors","同行监控"],["demand","用户需求"],["courses","课程机会"]]],
-  ["内容生产",[["topics","原创选题"],["scripts","短视频脚本库"],["seedance","Seedance 工作台"],["production","视频生产管理"],["retrospective","内容复盘"]]],
+  ["内容生产",[["topicAgent","热点转原创选题 Agent"],["videoStructures","爆款视频结构拆解 Agent"],["topics","原创选题"],["scripts","短视频脚本库"],["seedance","Seedance 工作台"],["production","视频生产管理"],["retrospective","内容复盘"]]],
   ["系统运行",[["tasks","Agent 运行中心"]]]
 ];
 const titles=Object.fromEntries(groups.flatMap(([,routes])=>routes));
+const agentPages=new Set(["topicAgent","videoStructures"]);
 const productionPages=new Set(["topics","scripts","seedance","production","retrospective"]);
-const intelligencePages=new Set(Object.keys(titles).filter(id=>!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
+const intelligencePages=new Set(Object.keys(titles).filter(id=>!agentPages.has(id)&&!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
 const legacy=new Set(["collectionOverview","content","keywords","settings","news","governance","hotspots","valueScores"]);
 const platformNames={douyin:"抖音",bilibili:"哔哩哔哩",xiaohongshu:"小红书",weibo:"微博",webintel:"行业资讯"};
 const categories={A:"A · 直接教培",B:"B · 模型与工具",C:"C · 技术与行业",D:"D · 教学关联",E:"E · 仅监控"};
@@ -38,7 +39,7 @@ function safeLink(url,title){
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
 function route(id){if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
-function handles(id){return intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
+function handles(id){return agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
   const current=document.documentElement.dataset.theme||"light";
@@ -249,6 +250,7 @@ function applyBody(data,queue,errorQueue){
  if(chart){const plot=()=>plotTrend(chart,data.trend);plot();chartObserver=new ResizeObserver(()=>{if(chart.isConnected)plot();});chartObserver.observe(chart); }
 }
 async function show(view){
+ if(agentPages.has(view)){state.epoch++;state.view=view;return window.Agents1516.show(view);}
  if(view==="collectionOverview"){
    state.epoch++;state.view=view;
    try{await loadLegacyData();if(S.page===view)root().innerHTML=home();}
@@ -326,7 +328,7 @@ async function doAction(act,arg){
    const result=await api(base+"merge","POST",d);state.active=result.event_id||"";state.page=1;
  });
 }
-function clear(){state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;document.body.classList.remove("rail-open");}
+function clear(){window.Agents1516?.clear();state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;document.body.classList.remove("rail-open");}
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-ops]");if(!b||b.disabled)return;
  b.disabled=true;Promise.resolve(doAction(b.dataset.ops,b.dataset.id)).catch(err=>toast(err.message)).finally(()=>{b.disabled=false;});
@@ -345,7 +347,7 @@ document.addEventListener("change",e=>{
    state.filters={...defaultFilters,...Object.fromEntries(Object.entries(preset.filters||{}).filter(([k])=>Object.hasOwn(defaultFilters,k)))};state.page=1;show(state.view);
  }
 });
-const editing=()=>!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+const editing=()=>!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
 window.Dashboard14={handles,route,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

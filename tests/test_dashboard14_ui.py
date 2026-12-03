@@ -26,7 +26,7 @@ class Dashboard14UITest(unittest.TestCase):
                 '<script defer src="/production14.js">', '<script src="/fixture.js"></script><script defer src="/production14.js">')
             (folder / "index.html").write_text(page)
             (folder / "fixture.js").write_text(FIXTURE)
-            for name in ("app.js", "style.css", "dashboard14.js", "dashboard14.css"):
+            for name in ("app.js", "style.css", "dashboard14.js", "dashboard14.css", "agents1516.js", "agents1516.css"):
                 shutil.copyfile(ROOT / "web" / name, folder / name)
             (folder / "production14.css").write_text("")
             (folder / "production14.js").write_text(
@@ -84,7 +84,7 @@ window.addEventListener('load',async()=>{
   const check=(v,s)=>{if(!v)throw Error(s);};
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
-    check(document.querySelectorAll('.ops-nav-group a').length===18 && one('a[href="#valueScores"]') && one('a[href="#collectionOverview"]'),'主导航与专项入口');
+    check(document.querySelectorAll('.ops-nav-group a').length===20 && one('a[href="#valueScores"]') && one('a[href="#collectionOverview"]'),'主导航与专项入口');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
     check(!!(one('.ops-analytics').compareDocumentPosition(one('.ops-rank'))&Node.DOCUMENT_POSITION_FOLLOWING),'首页先展示趋势和平台分布');
     if(innerWidth>=1200)check(one('.ops-analytics').getBoundingClientRect().bottom<innerHeight&&one('.ops-rank').getBoundingClientRect().top<innerHeight&&

@@ -1,0 +1,20 @@
+.agent-tabs{margin-bottom:12px}
+.agent-filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.agent-filters label{font-size:12px;min-width:120px}
+.agent-filters input,.agent-filters select{font-size:14px;min-height:35px}
+.agent-result{padding:9px 13px;border:1px solid var(--border);border-radius:7px;background:var(--ops-accent-bg);color:var(--ops-accent)}
+.agent-card h4,.agent-inputs h4,.agent-report h4{font-size:15px;margin:15px 0 5px}
+.agent-simple-list{padding:0 0 0 22px;margin:4px 0 10px}
+.agent-simple-list li{padding:3px 0}.agent-simple-list small{display:block;color:var(--muted)}
+.agent-simple-list article:focus{outline:2px solid var(--ops-accent);outline-offset:2px}
+.agent-card-fields,.agent-direction-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:6px}
+.agent-card-fields fieldset,.agent-card-fields textarea{min-width:0}
+.agent-direction-choices label{font-size:13px}
+#agent-generator{gap:7px}#agent-generator>label{max-width:170px}
+.agent-report{overflow-wrap:anywhere}.agent-report>p{margin:6px 0;font-size:13px}
+.agent-report .tablewrap{max-height:410px}.agent-report th{position:sticky;top:0}
+.agent-report th,.agent-report td{font-size:13px;padding:7px 9px}
+.agent-report .ops-tag{margin:0 4px 3px 0}.agent-card .ops-facts{margin-top:7px}
+.agent-inputs .ops-empty,.agent-card .ops-empty,.agent-report .ops-empty{padding:4px 0}
+@media(max-width:700px){.agent-card-fields,.agent-direction-choices{grid-template-columns:1fr}
+  .agent-filters{gap:6px}.agent-filters label{flex:1;min-width:110px}.agent-report .tablewrap{max-width:100%}}
