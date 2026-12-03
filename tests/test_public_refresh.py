@@ -41,11 +41,14 @@ class PublicRefreshTests(unittest.TestCase):
         self.assertTrue(allowed)
         self.assertEqual(set(requested[:-1]), allowed)
         self.assertEqual(result["classification"]["state"], "success")
+        self.assertEqual(result["scoring"]["state"], "success")
         self.assertTrue(self.archive.is_file())
         with self.store.connect() as db:
             self.assertEqual(db.execute("select state from tasks where id=?", (self.unrelated,)).fetchone()[0], "queued")
             parent = db.execute("select parent from deps where task=?", (result["classification"]["task"],)).fetchall()
             self.assertEqual([row[0] for row in parent], [result["collections"][-1]["task"]])
+            dependency = db.execute("select parent from deps where task=?", (result["scoring"]["task"],)).fetchone()
+            self.assertEqual(dependency[0], result["classification"]["task"])
             self.assertEqual(db.execute("select count(*) from datax_calls").fetchone()[0], 0)
             self.assertEqual(db.execute("select count(*) from cost_ledger").fetchone()[0], 0)
 
@@ -74,3 +77,7 @@ class PublicRefreshTests(unittest.TestCase):
             data = json.load(release.extractfile("dashboard.json"))
         self.assertEqual([row["title"] for row in data["news"]], ["人工智能入门教程"])
         self.assertEqual([row["category"] for row in data["hotspots"]], ["A"])
+        value = data["hotspots"][0]["value_score"]
+        self.assertIsNotNone(value["total_score"])
+        self.assertIn("growth", value["missing"])
+        self.assertEqual(value["sources"], [data["hotspots"][0]["url"]])

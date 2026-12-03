@@ -295,10 +295,32 @@ function articleList(key, types, typeOf, columns, cells, topics) {
   draw();
 }
 
+const valueLabels = {relevance:"AI 教培相关度",growth:"热度增长速度",conversion:"短视频转化价值",
+  demand:"用户学习需求",acquisition:"商业获客潜力",freshness:"热点新鲜度"};
+function valueCell(item) {
+  const value = item.value_score;
+  if (!value) return "尚无评分";
+  return button(Number.isFinite(value.total_score) ? fmt(value.total_score) + " 分" : "无法评分", () => {
+    document.querySelector("#detail-title").textContent = item.title;
+    const body = document.querySelector("#modalBody");
+    const when = el("p", "计算于 " + date(value.computed_at));
+    const missing = (value.missing || []).map(key => valueLabels[key] || key);
+    const level = {high:"高",medium:"中",low:"低"}[value.confidence_level] || "未知";
+    const note = el("p", "数据置信度：" + level + (missing.length ? "。缺少：" + missing.join("、") : "") + "。评分用于选题优先级。");
+    const rows = Object.entries(value.factors).map(([key, factor]) =>
+      [valueLabels[key] || key, fmt(factor.value), fmt(factor.weight) + "%",
+        factor.effective_weight == null ? "—" : fmt(factor.effective_weight) + "%", factor.reason || "—"]);
+    const links = el("div", null, "actions");
+    for (const url of value.sources) links.append(articleLink({title:"查看原始来源",url}));
+    body.replaceChildren(when, note, table(["分项","分数","配置权重","实际权重","评分依据"],rows,"暂无分项"), links);
+    dialog.showModal();
+  }, "link");
+}
+
 function hotspots() {
   articleList("hotspots", hotspotTypes, item => item.category,
-    ["原文", "来源", "类别", "相关度", "发布时间", "观测时间", "分类时间"], item =>
-      [articleLink(item), item.source, hotspotTypes[item.category], fmt(item.score), publication(item),
+    ["原文", "来源", "类别", "综合分", "相关度", "发布时间", "观测时间", "分类时间"], item =>
+      [articleLink(item), item.source, hotspotTypes[item.category], valueCell(item), fmt(item.score), publication(item),
         date(item.last_seen), date(item.classified_at)]);
 }
 

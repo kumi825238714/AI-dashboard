@@ -33,7 +33,7 @@ def run(store, archive, query, *, fetch=None, baseline=None):
     inputs.append({"platform": "bilibili", "scope": "keyword", "query": query,
                    "order": "pubdate", "public_ai_only": True})
     result = {"collections": [_execute(store, "collect", job, fetch=fetch) for job in inputs],
-              "classification": None, "archive": None}
+              "classification": None, "scoring": None, "archive": None}
     # The public technology ranking is a separate listing from keyword search.
     # Its own response and status are preserved under a separate task ID.
     if result["collections"][-1]["count"] == 0:
@@ -45,6 +45,10 @@ def run(store, archive, query, *, fetch=None, baseline=None):
         classification = _execute(store, "classify", {"scope": "public_ai"}, observed)
         result["classification"] = classification
         if classification["state"] == "success":
-            write_release(store.path, archive, classification_id=classification["task"], baseline=baseline)
-            result["archive"] = str(archive)
+            scoring = _execute(store, "score", {"scope": "public_ai"}, [classification["task"]])
+            result["scoring"] = scoring
+            if scoring["state"] == "success":
+                write_release(store.path, archive, classification_id=classification["task"],
+                              scoring_id=scoring["task"], baseline=baseline)
+                result["archive"] = str(archive)
     return result

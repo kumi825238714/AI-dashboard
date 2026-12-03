@@ -207,6 +207,19 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path == "/api/value-scores" or path.startswith("/api/value-scores/"):
+            from . import value_scoring
+            if path == "/api/value-scores":
+                return value_scoring.listing(c, query.get("run", [None])[0])
+            if path == "/api/value-scores/policy":
+                return value_scoring.get_policy(c)
+            if path == "/api/value-scores/history":
+                return value_scoring.history(c)
+            if path == "/api/value-scores/backtest":
+                if not query.get("run") or not query.get("policy"):
+                    raise ValueError("请选择历史批次和权重版本")
+                return value_scoring.backtest(c, query["run"][0], query["policy"][0])
+            raise LookupError()
         if path == "/api/hotspots":
             from . import hotspots
             return hotspots.cards(c)
@@ -291,6 +304,10 @@ class Handler(BaseHTTPRequestHandler):
     def write(self,method,path,data):
         s=self.server.store
         bits=path.strip("/").split("/")
+        if path == "/api/value-scores/policy" and method == "PUT":
+            from . import value_scoring
+            with s.tx() as c:
+                return value_scoring.save_policy(c, data)
         if len(bits) in (2,3) and bits[1]=="categories":
             with s.tx() as c:
                 if method=="POST" and len(bits)==2:

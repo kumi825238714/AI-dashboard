@@ -121,7 +121,7 @@ def _public_news(db, taxonomy):
     return result
 
 
-def _public_cards(db, records, classification_id=None):
+def _public_cards(db, records, classification_id=None, scoring_id=None):
     latest = db.execute("""select ended, output from tasks where kind='classify' and state='success'
                            and (? is null or id=?) order by ended desc, rowid desc limit 1""",
                         (classification_id, classification_id)).fetchone()
@@ -129,6 +129,15 @@ def _public_cards(db, records, classification_id=None):
         if classification_id is not None:
             raise ValueError("指定的分类任务尚无成功结果")
         return []
+    batch = db.execute("""select id from tasks where kind='score' and state='success'
+        and (? is null or id=?) order by ended desc,rowid desc limit 1""", (scoring_id, scoring_id)).fetchone()
+    if scoring_id is not None and not batch:
+        raise ValueError("指定的评分任务尚无成功结果")
+    scores = {}
+    if batch:
+        from . import value_scoring
+        run = value_scoring.listing(db, batch["id"])
+        scores = {(x["event_id"], x["card_version"]): x for x in run["items"]}
     cards = []
     for card in json.loads(latest["output"] or "{}").get("cards", []):
         if card.get("category") == "D" and not card.get("allow_script"):
@@ -146,10 +155,23 @@ def _public_cards(db, records, classification_id=None):
         if not any(ref["content_id"] == lead and ref.get("category") == card["category"] for ref in refs):
             continue
         item = records[lead][0]
+        value = scores.get((card.get("id"), card.get("version")))
         cards.append({"title": item["title"], "url": item["url"], "category": card["category"],
                       "source": item["source"], "published_at": item["published_at"],
                       "published_date": item["published_date"], "last_seen": item["last_seen"],
                       "score": _number(card.get("score")), "classified_at": _number(latest["ended"])})
+        if value:
+            # Publish the allowed event's scores and canonical article links only.
+            # The operational dashboard retains the full frozen source evidence.
+            cards[-1]["value_score"] = {
+                "total_score": value["total_score"], "status": value["status"], "pool": value["pool"],
+                "confidence_level": value["confidence_level"], "computed_at": value["computed_at"],
+                "missing": value["missing"],
+                "factors": {key: {**{field: fact[field] for field in ("value","weight","effective_weight")},
+                                  "reason": _public_text(fact["reason"])}
+                            for key, fact in value["factors"].items()},
+                "sources": list(dict.fromkeys(records[r["content_id"]][0]["url"] for r in refs)),
+            }
     return cards
 
 
@@ -162,7 +184,7 @@ def _recent(item):
     return day, at if at is not None else -1, observed
 
 
-def build_snapshot(db_path, *, classification_id=None, baseline=None):
+def build_snapshot(db_path, *, classification_id=None, scoring_id=None, baseline=None):
     """Return one coherent snapshot, using a read-only SQLite connection."""
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -229,10 +251,13 @@ def build_snapshot(db_path, *, classification_id=None, baseline=None):
         records = _public_news(db, {k["term"]: k for k in keywords})
         snapshot = {"generated_at": int(time.time()), "sources": list(sources.values()),
                     "items": list(items.values()), "keywords": keywords,
-                    "news": [r[0] for r in records.values()], "hotspots": _public_cards(db, records, classification_id)}
+                    "news": [r[0] for r in records.values()], "hotspots": _public_cards(db, records, classification_id, scoring_id)}
         if baseline is not None:
             from .public_continuity import carry_forward, read_baseline
             carry_forward(snapshot, read_baseline(baseline), db, stale_hours)
         for name in ("news", "hotspots"):
             snapshot[name].sort(key=_recent, reverse=True)
+        snapshot["hotspots"].sort(key=lambda item: (
+            (item.get("value_score") or {}).get("total_score") is None,
+            -((item.get("value_score") or {}).get("total_score") or 0)))
         return snapshot

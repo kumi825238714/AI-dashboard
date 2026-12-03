@@ -195,8 +195,9 @@ def _card(c, event, terms, cfg, at):
                 risks=risks, action=action, allow_script=allowed, auto_eligible=auto, review=review_data)
 
 
-def cards(c, *, public_ai=False):
-    terms, cfg, at = keywords(c), config(c), stamp()
+def cards(c, *, public_ai=False, at=None):
+    terms, cfg = keywords(c), config(c)
+    at = stamp() if at is None else at
     candidates = events.listing(c)["events"]
     if public_ai:
         from .ai_scope import eligible_body

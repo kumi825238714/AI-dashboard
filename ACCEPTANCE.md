@@ -272,3 +272,9 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 两个栏目在末页均停用“下一页”，切换分类均从该类第一页显示。线上总计 89 条资讯和 63 条热点，其中包含历史记录。
 
 部署后重跑 `INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q`，156 项通过，用时 4.860 秒。旧临时 FFmpeg 已清理，恢复测试依赖时使用官方 PyPI 的 imageio-ffmpeg 0.6.0 arm64 并校验 wheel 哈希。此依赖仅供本机媒体测试。公开脚本通过 `node --check public_web/public.js`，改动通过 `git diff --check`。
+
+## 11｜AI 教培热点价值评分
+
+在已有真实观测库的独立副本运行 `python3 -B checks/value_acceptance.py --source data/public-live/intelligence.sqlite --out data/modules-11-12/11.sqlite`。默认策略批次 `c5645b93675940b1b736ff6aacfb6e64` 有 179 个事件，179 个有可选缺项，进入优先池 0 个。在副本中改为教培相关度占 100%，再次计算批次 `fbb2dd49013e4348b140bab3df2ce413`。用新策略回放首批冻结证据，179 个总分变化，原始批次逐条一致。一个真实教程事件从 44.52 分变为 100 分，仍受门禁限制，进入观察池。两类计费流水增量均为 0。
+
+真实 HTTP 验收读取两批结果与历史回测，验证综合分降序及只读角色改权重返回 403。必填缺失、零有效权重、有效零分、低置信度、版本冲突及历史冻结另由隔离测试覆盖。独立回归 `INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q` 共 167 项通过，运营和游客脚本语法检查通过。原始结果见 `data/modules-11-12/11-run.json`。

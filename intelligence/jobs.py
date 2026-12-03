@@ -10,7 +10,7 @@ from .store import SHANGHAI, config, day, digest, keywords, log, pack, reserve, 
 
 REPORTS = ("trend","market","topics","daily")
 GEN = ("script","seedance_prompt")
-KINDS = ("collect","import","classify",*REPORTS,*GEN)
+KINDS = ("collect","import","classify","score",*REPORTS,*GEN)
 FAILED = ("failed","blocked","rejected","cancelled")
 APPROVAL_MESSAGE = "管理员通过"
 DEPENDENCY_BLOCKED_MESSAGE = "依赖任务未成功"
@@ -41,6 +41,8 @@ def generation_gate(c, content_id):
 def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind not in KINDS or not isinstance(data,dict):
         raise ValueError("无效的任务类型或输入")
+    if kind == "score" and (set(data) - {"scope"} or data.get("scope", "all") not in ("all", "public_ai")):
+        raise ValueError("评分任务仅支持 all 或 public_ai 范围")
     if kind in ("collect","import"):
         if data.get("platform") not in (*catalog.PLATFORMS, "webintel"):
             raise ValueError("请选择支持的平台")
@@ -495,6 +497,12 @@ def run_claimed(store, job, fetch=None, generate=None):
                 return task
             if result is not None:
                 state,output=record_collection(c,task,data,result,cfg)
+            if kind == "score":
+                from . import hotspots, value_scoring
+                at = stamp()
+                cards = hotspots.cards(c, public_ai=data.get("scope") == "public_ai", at=at)
+                run = value_scoring.calculate(c, task, cards, at)
+                output = {"run_id": task, "policy_id": run["policy"]["id"], "count": len(run["items"])}
             change(c,task,state,output.get("message","输出已保存"),output)
     except Exception as err:
         state="blocked" if isinstance(err,(Blocked,model.Unavailable)) or "预算" in str(err) else "failed"

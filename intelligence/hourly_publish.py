@@ -143,7 +143,7 @@ def execute(state=STATE, public=PUBLIC, baseline=BASELINE):
                 result = public_refresh.run(store, package, "人工智能", baseline=baseline)
                 with store.connect() as db:
                     after = tuple(db.execute(ledger_query).fetchone())
-                report.update(collections=result["collections"], classification=result["classification"],
+                report.update(collections=result["collections"], classification=result["classification"], scoring=result.get("scoring"),
                               datax_calls=after[0] - before[0], model_calls=after[1] - before[1])
                 if before != after:
                     raise RuntimeError("免费刷新出现额外计费流水")

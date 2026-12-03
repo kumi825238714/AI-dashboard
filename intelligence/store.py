@@ -61,7 +61,7 @@ class Store:
     def __init__(self, path):
         self.path = str(Path(path).resolve())
         Path(self.path).parent.mkdir(parents=True,exist_ok=True)
-        from . import events, entities, hotspots, evaluation
+        from . import events, entities, hotspots, evaluation, value_scoring
         with self.connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA + taxonomy.SCHEMA)
@@ -78,7 +78,7 @@ class Store:
                     con.execute("insert into keywords values(?,?,?)",(uid(),obj["term"],pack(obj)))
             taxonomy.bootstrap(con)
         with self.connect() as con:
-            con.executescript(events.SCHEMA + entities.SCHEMA + hotspots.SCHEMA + evaluation.SCHEMA)
+            con.executescript(events.SCHEMA + entities.SCHEMA + hotspots.SCHEMA + evaluation.SCHEMA + value_scoring.SCHEMA)
         with self.tx() as con:
             if con.execute("select 1 from raw_content limit 1").fetchone() and not con.execute("select 1 from hotspot_event limit 1").fetchone():
                 events.rebuild(con, config(con))

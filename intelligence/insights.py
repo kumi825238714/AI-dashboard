@@ -70,6 +70,14 @@ def report(con, kind):
     cfg = config(con)
     groups, demand, selections, growth = defaultdict(list), defaultdict(list), [], []
     start = stamp()-7*86400
+    value_run = None
+    values = {}
+    if kind in ("topics", "daily"):
+        from . import value_scoring
+        value_run = value_scoring.listing(con)
+        if (value_run["run_id"] and value_run["policy"]["id"] == value_scoring.get_policy(con)["id"]
+                and stamp() - value_run["computed_at"] <= cfg["governance"]["stale_hours"] * 3600):
+            values = {(v["event_id"], v["card_version"]): v for v in value_run["items"]}
     rows = con.execute("""select r.*, s.analysis, s.metrics, s.derived, s.evidence from raw_content r
      join metric_snapshot s on s.id=(select id from metric_snapshot where content=r.id order by at desc,id desc limit 1)
      where r.last_seen>=? or (?='market' and r.platform='xiaohongshu' and r.external_id in (
@@ -125,9 +133,16 @@ def report(con, kind):
             if not card or card["category"] == "E" or card["category"] in ("C", "D") and not card["allow_script"]:
                 continue
             ref = dict(ref, category=card["category"], hotspot_id=card["id"], auto_eligible=card["auto_eligible"])
+            if value_run["run_id"]:
+                decision = values.get((card["id"], card["version"]))
+                ref["total_score"] = decision["total_score"] if decision else None
+                ref["value_pool"] = decision["pool"] if decision else "unscored"
+                ref["auto_eligible"] = bool(card["auto_eligible"] and decision and decision["auto_eligible"])
         selections.append(dict(ref,score=score,terms=[k["term"] for k in matched],priority=max(k["priority"] for k in matched),
                                idea="围绕「"+matched[0]["term"]+"」设计一个面向初学者的原创演示"))
     selections.sort(key=lambda item:-item["score"])
+    if value_run and value_run["run_id"]:
+        selections.sort(key=lambda item: (item["total_score"] is None, -(item["total_score"] or 0)))
     ranked = sorted(groups.items(),key=lambda entry:-len(entry[1]))
     coverage = [{"term":k,"sample_count":len(v),"platforms":sorted({r["platform"] for r in v}),"sources":v[:10]} for k,v in ranked]
     base = {"window_days":7,"matched_content":len(selections),"keyword_version":len(terms),"from_time":start}
