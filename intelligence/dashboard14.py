@@ -1,0 +1,326 @@
+"""Read-only operator dashboard over current education cards and evidenced platform observations."""
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+import json
+import math
+
+from . import hotspots, quality, value_scoring, value_signals
+from .store import config, keywords, stamp
+
+
+SHANGHAI = timezone(timedelta(hours=8))
+WINDOWS = ("today", "1d", "7d", "30d", "all")
+QUALITIES = ("fresh", "partial", "stale", "failed")
+SORTS = {"score":"total_score", "growth":"growth_percentile", "relevance":"relevance",
+         "demand":"demand", "newest":"last_seen", "confidence":"confidence"}
+LIFECYCLES = ("首次观测","持续观测","待更新","暂无可核验观测")
+PLATFORMS = ("douyin","xiaohongshu","bilibili","webintel","weibo")
+VIEWS = {"overview","all","education","models","tools","rising","potential","low_followers","cross","demand","courses"}
+GROWTH_VERSION = "native-velocity-midrank-v1"
+PAGE_SIZE = 25
+
+
+def _start(window, now):
+    if window == "all":
+        return 0
+    if window == "today":
+        return datetime.fromtimestamp(now, SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    if window not in WINDOWS:
+        raise ValueError("时间范围无效")
+    return now - int(window[:-1]) * 86400
+
+
+def _history(c, now):
+    rows = c.execute("""
+        SELECT r.id content_id,r.platform,json_extract(r.body,'$.content_type') kind,s.id snapshot_id,
+               s.at,s.metrics,s.analysis,e.id evidence_id,e.source_url
+        FROM metric_snapshot s JOIN raw_content r ON r.id=s.content
+        JOIN source_evidence e ON e.id=s.evidence AND e.platform=r.platform
+        JOIN collection_status cs ON cs.task=e.task AND cs.evidence=e.id AND cs.platform=r.platform
+        WHERE cs.status IN ('success','partial') AND e.source_url IS NOT NULL AND s.at<=? AND e.collected_at<=?
+        ORDER BY s.content,s.at,s.id
+    """, (now,now))
+    history = defaultdict(list)
+    for row in rows:
+        history[row["content_id"]].append(dict(row, metrics=json.loads(row["metrics"]),
+                                              analysis=json.loads(row["analysis"] or "{}")))
+    return history
+
+
+def _number(value):
+    return type(value) in (int,float) and value >= 0 and math.isfinite(value)
+
+
+def _velocity(points, since, tolerance):
+    end = points[-1]
+    if end["at"] < since or not end["kind"]:
+        return None
+    keys = value_signals.NATIVE.get(end["platform"], ())
+    for name, seconds in reversed(quality.WINDOWS.items()):
+        target = end["at"] - seconds
+        eligible = [p for p in points[:-1] if p["at"] >= since and abs(p["at"]-target) <= seconds*tolerance]
+        if not eligible:
+            continue
+        start = min(eligible, key=lambda p:(abs(p["at"]-target), p["at"]))
+        elapsed = end["at"]-start["at"]
+        if elapsed <= 0:
+            continue
+        for metric in keys:
+            before, after = start["metrics"].get(metric), end["metrics"].get(metric)
+            if not _number(before) or not _number(after):
+                continue
+            delta = after-before
+            if delta < 0 and metric not in ("hot_level","heat"):
+                continue
+            return {"version":GROWTH_VERSION, "platform":end["platform"], "content_type":end["kind"],
+                    "content_id":end["content_id"], "metric":metric, "window":name, "seconds":elapsed,
+                    "start_at":start["at"], "end_at":end["at"], "start_snapshot_id":start["snapshot_id"],
+                    "end_snapshot_id":end["snapshot_id"], "start_evidence_id":start["evidence_id"],
+                    "end_evidence_id":end["evidence_id"], "start_value":before, "end_value":after,
+                    "change":delta, "per_hour":delta*3600/elapsed}
+    return None
+
+
+def _growth(history, since, tolerance):
+    """Rank one actual rate per work within like platform/type/metric/observation window."""
+    cohorts = defaultdict(list)
+    result = {}
+    for cid, points in history.items():
+        rate = _velocity(points, since, tolerance)
+        if rate:
+            key = tuple(rate[k] for k in ("platform","content_type","metric","window"))
+            cohorts[key].append(rate)
+            result[cid] = rate
+    for cohort in cohorts.values():
+        values = sorted(r["per_hour"] for r in cohort)
+        for rate in cohort:
+            lo, hi = bisect_left(values,rate["per_hour"]), bisect_right(values,rate["per_hour"])
+            rate["sample_size"] = len(values)
+            rate["percentile"] = round(100*(lo+hi-1)/(2*(len(values)-1)),2) if len(values)>1 else None
+    return result
+
+
+def _scores(c, cards, policy_id, now):
+    versions = {card["id"]:card["version"] for card in cards}
+    rows = c.execute("""
+        WITH matching AS (
+            SELECT i.event_id,i.result,r.id,
+                   row_number() OVER (PARTITION BY i.event_id ORDER BY r.computed_at DESC,r.rowid DESC) n
+            FROM value_score_item i JOIN value_score_run r ON r.id=i.run_id
+            JOIN json_each(?) wanted ON wanted.key=i.event_id AND wanted.value=json_extract(i.result,'$.card_version')
+            WHERE r.policy_id=? AND r.computed_at<=?
+        )
+        SELECT event_id,result,id FROM matching WHERE n=1
+    """, (json.dumps(versions),policy_id,now))
+    return {entry["event_id"]:dict(json.loads(entry["result"]), run_id=entry["id"], mode="recorded") for entry in rows}
+
+
+def _score(c, card, saved, policy, now):
+    if saved:
+        return saved
+    # Cold start: reuse the production formula with current evidence, without persisting a run.
+    frozen = dict(value_signals.freeze(c, card, now), event_id=card["id"], title=card["title"], card_version=card["version"])
+    result = value_scoring._explain(frozen, policy)
+    return dict(result, computed_at=now, policy_id=policy["id"], algorithm_version=value_scoring.ALGORITHM,
+                mode="preview", run_id=None)
+
+
+def _metadata(c):
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dashboard_event_meta'").fetchone():
+        return {}
+    return {r["event_id"]:dict(r) for r in c.execute("SELECT * FROM dashboard_event_meta")}
+
+
+def _item(card, score, history, rates, terms, meta):
+    sources = card["sources"]
+    members = [r["content_id"] for r in sources]
+    tags, groups = set(), set()
+    low_follower = False
+    last_success = []
+    for cid in members:
+        points = history.get(cid)
+        if not points:
+            continue
+        last = points[-1]
+        last_success.append(last["at"])
+        analysis = last["analysis"]
+        low_follower |= analysis.get("low_follower_high_engagement") is True
+        for match in analysis.get("keyword_matches", []):
+            if match.get("term"):
+                tags.add(match["term"])
+            if match.get("id") in terms:
+                groups.add(terms[match["id"]]["category"])
+        groups.update(g["category"] for g in analysis.get("education_categories", []) if g.get("category"))
+    candidates = [rates[cid] for cid in members if cid in rates and rates[cid]["percentile"] is not None]
+    rising = [r for r in candidates if r["change"] > 0]
+    best = max(rising or candidates, key=lambda r:(r["percentile"],r["end_at"],r["content_id"]), default=None)
+    worst = max((r.get("quality") for r in sources if r.get("quality") in QUALITIES),
+                key=QUALITIES.index, default=None)
+    factors = score["factors"]
+    questions = card.get("real_questions", [])
+    item = {k:card[k] for k in ("id","version","title","platforms","first_seen","category","lifecycle","risks","action")}
+    stored = meta.get(card["id"], {})
+    item.update(last_seen=max((r["observed_at"] for r in sources if r.get("observed_at") is not None),default=None),
+                last_success_at=min(last_success) if len(last_success)==len(sources) and last_success else None,
+                quality=worst, total_score=score["total_score"], score_mode=score["mode"], pool=score["pool"],
+                relevance=factors["relevance"]["value"], demand=factors["demand"]["value"],
+                acquisition=factors["acquisition"]["value"], question_count=len(questions), confidence=score["confidence"],
+                growth_percentile=best["percentile"] if best else None, growth=best, owner=None, production_state=None,
+                keywords=sorted(tags), industry_categories=sorted(groups), low_follower_high_engagement=low_follower,
+                favorite=bool(stored.get("favorite")), note=stored.get("note") or "")
+    for key in ("verified_at","verified_content_id","verified_snapshot_id","verified_evidence_id"):
+        item[key] = stored.get(key)
+    item["verified_current"] = item["verified_at"] is not None and any(
+        (r["content_id"],r["snapshot_id"],r["evidence_id"]) == (item["verified_content_id"],item["verified_snapshot_id"],
+                                                                item["verified_evidence_id"]) for r in sources)
+    return item
+
+
+def _dataset(c, window, event_id=None):
+    now = stamp()
+    since = _start(window,now)
+    history = _history(c,now)
+    cfg, vocabulary = config(c), keywords(c)
+    rates = _growth(history,since,cfg["governance"]["window_tolerance_ratio"])
+    terms = {r["id"]:r for r in vocabulary}
+    meta = _metadata(c)
+    if event_id is None:
+        cards = hotspots.cards(c,at=now)
+    else:
+        cards = [hotspots._card(c, hotspots._one_event(c,event_id), vocabulary,cfg,now)]
+    policy = value_scoring.get_policy(c)
+    scores = _scores(c,cards,policy["id"],now)
+    rows = []
+    for card in cards:
+        saved = scores.get(card["id"])
+        score = _score(c,card,saved,policy,now)
+        row = _item(card,score,history,rates,terms,meta)
+        rows.append((row,card,score))
+    return now, since, history, rates, rows
+
+
+def _potential(row):
+    return (row["pool"] == "observe" and row["category"] in ("A","B","C")
+            and not row["risks"] and row["quality"] in ("fresh","partial")
+            and bool(row["growth"] and row["growth"]["change"] > 0))
+
+
+def _view(row, view):
+    if view in ("all","overview"):
+        return True
+    if view == "education":
+        return row["category"] == "A"
+    if view == "models":
+        return "AI 模型与产品" in row["industry_categories"] or (
+            row["category"] == "B" and "模型" in (row["title"] or ""))
+    if view == "tools":
+        return "AI 应用技能" in row["industry_categories"] or (
+            row["category"] == "B" and "工具" in (row["title"] or ""))
+    if view == "rising":
+        return bool(row["growth"] and row["growth"]["change"] > 0)
+    if view == "potential":
+        return _potential(row)
+    if view == "low_followers":
+        return row["low_follower_high_engagement"]
+    if view == "cross":
+        return len(row["platforms"]) > 1
+    if view == "demand":
+        return row["demand"] is not None and row["question_count"] > 0
+    if view == "courses":
+        return bool(row["category"] != "E" and row["acquisition"] is not None and row["acquisition"] > 0)
+    raise ValueError("未知热点视图")
+
+
+def _positive_page(value):
+    try:
+        number = int(value)
+    except (TypeError,ValueError,OverflowError) as err:
+        raise ValueError("页码须为正整数") from err
+    if number < 1 or type(value) is bool or str(number) != str(value):
+        raise ValueError("页码须为正整数")
+    return number
+
+
+def list_view(c, filters, *, export=False):
+    filters = dict(filters)
+    view, window = filters.get("view") or "overview", filters.get("window") or "all"
+    sort = filters.get("sort") or ("growth" if view=="rising" else "score")
+    if view not in VIEWS or sort not in SORTS or window not in WINDOWS:
+        raise ValueError("未知视图、排序或时间范围")
+    for field, choices in (("category", tuple("ABCDE")), ("quality",QUALITIES), ("lifecycle",LIFECYCLES), ("platform",PLATFORMS)):
+        if filters.get(field) not in (None,"","all",*choices):
+            raise ValueError("未知筛选条件：" + field)
+    page = _positive_page(filters.get("page", 1))
+    minimum = filters.get("min_score")
+    if minimum not in (None,""):
+        try:
+            minimum = float(minimum)
+        except (ValueError,TypeError) as err:
+            raise ValueError("最低分须为 0 至 100") from err
+        if not 0 <= minimum <= 100:
+            raise ValueError("最低分须为 0 至 100")
+    else:
+        minimum = None
+    now, since, _, _, dataset = _dataset(c,window)
+    all_rows = [row for row, _, _ in dataset]
+    options = {"platforms":sorted({p for row in all_rows for p in row["platforms"]}),
+               "categories":list("ABCDE"), "lifecycles":sorted({r["lifecycle"] for r in all_rows}),
+               "qualities":list(QUALITIES), "windows":list(WINDOWS), "sorts":list(SORTS)}
+    q = str(filters.get("q") or "").strip().casefold()
+    rows = []
+    for row in all_rows:
+        if not _view(row,view) or (window != "all" and (row["last_seen"] is None or row["last_seen"] < since)):
+            continue
+        if filters.get("platform") not in (None,"","all",*row["platforms"]):
+            continue
+        if any(filters.get(k) not in (None,"","all",row[k]) for k in ("category","lifecycle","quality")):
+            continue
+        if minimum is not None and (row["total_score"] is None or row["total_score"] < minimum):
+            continue
+        if q and q not in " ".join([row["title"] or "", *row["keywords"],*row["industry_categories"]]).casefold():
+            continue
+        rows.append(row)
+    key = SORTS[sort]
+    rows.sort(key=lambda r:(r[key] is None,-(r[key] or 0),-(r["last_seen"] or 0),r["id"]))
+    today = _start("today",now)
+    kpis = {"total":len(rows), "today":sum(r["first_seen"] >= today for r in rows),
+            "today_education":sum(r["category"]=="A" and r["first_seen"] >= today for r in rows),
+            "high_value":sum(r["pool"]=="priority" for r in rows),
+            "demand":sum(_view(r,"demand") for r in rows), "potential":sum(_potential(r) for r in rows)}
+    distribution = {}
+    for key in ("platform","category","quality","lifecycle"):
+        counts = Counter(v for r in rows for v in (r["platforms"] if key=="platform" else [r[key]]) if v is not None)
+        distribution[key] = [{"label":v,"count":n} for v,n in sorted(counts.items(), key=lambda t:(-t[1],t[0]))]
+    days = Counter(datetime.fromtimestamp(r["first_seen"],SHANGHAI).date().isoformat() for r in rows if r["first_seen"] >= since)
+    pages = max(1, (len(rows)+PAGE_SIZE-1)//PAGE_SIZE)
+    page = min(page,pages)
+    return {"items":rows if export else rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE], "total":len(rows),"page":page,
+            "pages":pages, "page_size":PAGE_SIZE, "kpis":kpis, "distribution":distribution,
+            "trend":[{"date":d,"count":v} for d,v in sorted(days.items())], "options":options,
+            "growth_version":GROWTH_VERSION}
+
+
+def detail(c,event_id,window="7d"):
+    now, since, history, rates, dataset = _dataset(c,window,event_id)
+    row, card, score = dataset[0]
+    sources, trend = [], []
+    for ref in card["sources"]:
+        cid = ref["content_id"]
+        observed = history.get(cid,[])
+        ranks = quality.percentiles(c,cid,as_of=now)
+        rate = rates.get(cid)
+        sources.append(dict(ref,last_success_at=observed[-1]["at"] if observed else None,
+                            native_percentiles=ranks, growth=rate))
+        for metric, info in ranks["metrics"].items():
+            points = [{"at":p["at"], "value":p["metrics"].get(metric) if _number(p["metrics"].get(metric)) else None, "snapshot_id":p["snapshot_id"],
+                       "evidence_id":p["evidence_id"]} for p in observed if p["at"] >= since]
+            if not any(_number(p["value"]) for p in points):
+                continue
+            item_rate = rate if rate and rate["metric"]==metric else None
+            trend.append({"platform":ref["platform"],"content_id":cid,"url":ref["url"],"metric":metric,
+                          "points":points, "native_percentile":info["percentile"], "native_sample_size":info["sample_size"],
+                          "growth_percentile":item_rate["percentile"] if item_rate else None,
+                          "sample_size":item_rate["sample_size"] if item_rate else None, "growth":item_rate})
+    return {"card":dict(card, **row, sources=sources), "score":score, "sources":sources, "trend":trend,
+            "real_questions":card["real_questions"], "window":window}
