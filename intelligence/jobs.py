@@ -12,6 +12,8 @@ REPORTS = ("trend","market","topics","daily")
 GEN = ("script","seedance_prompt")
 KINDS = ("collect","import",*REPORTS,*GEN)
 FAILED = ("failed","blocked","rejected","cancelled")
+APPROVAL_MESSAGE = "管理员通过"
+DEPENDENCY_BLOCKED_MESSAGE = "依赖任务未成功"
 class Blocked(Exception):
     pass
 
@@ -89,7 +91,7 @@ def review(c,task,approve):
     if not row or row["state"] not in ("approval","review"):
         raise ValueError("当前任务无法审核")
     state=("queued" if row["state"]=="approval" else "success") if approve else "rejected"
-    change(c,task,state,"管理员通过" if approve else "管理员驳回")
+    change(c,task,state,APPROVAL_MESSAGE if approve else "管理员驳回")
     if state=="queued":
         c.execute("update tasks set ended=null where id=?",(task,))
 
@@ -159,18 +161,32 @@ def claim(store):
             if row["kind"] in ("collect","import"):
                 record_collection(c,row["id"],data,{"status":"failed","items":[],"message":"执行进程中断","source_url":None,"response":None},config(c))
             change(c,row["id"],"failed","执行租期已到，需核查上次尝试")
-        waiting=c.execute("""select id from tasks t where state='blocked' and
-            (select message from logs where task=t.id order by seq desc limit 1)='依赖任务未成功'""").fetchall()
+        waiting=c.execute("""select t.id,t.kind from tasks t where t.state='blocked'
+            and (select message from logs where task=t.id order by seq desc limit 1)=?
+            and not exists (
+                select 1 from deps join tasks p on p.id=deps.parent
+                where deps.task=t.id and p.state not in ('success','partial')
+            )""",(DEPENDENCY_BLOCKED_MESSAGE,)).fetchall()
         for child in waiting:
-            pending=c.execute("""select 1 from deps join tasks on tasks.id=deps.parent where deps.task=?
-                and tasks.state not in ('success','partial') limit 1""",(child[0],)).fetchone()
-            if not pending:
-                retry(c,child[0])
+            task=child["id"]
+            if child["kind"] not in GEN:
+                retry(c,task)
+                continue
+            # Older dependency blocks are identified by the last log entry. A
+            # generation can resume only from its original, unused approval.
+            resumed=c.execute("""update tasks set state='queued',ended=null
+                where id=? and started is null
+                and exists (select 1 from logs where task=tasks.id and state='queued' and message=?)
+                and not exists (select 1 from logs where task=tasks.id and state='running')
+                and not exists (select 1 from attempts where task=tasks.id)
+                and not exists (select 1 from cost_ledger where task=tasks.id)""",(task,APPROVAL_MESSAGE))
+            if resumed.rowcount:
+                log(c,task,"queued","依赖任务已完成，沿用原审批恢复排队")
         candidates=c.execute("select * from tasks where state='queued' and due<=? order by due,created",(stamp(),)).fetchall()
         for r in candidates:
             states=[v[0] for v in c.execute("select state from deps join tasks on tasks.id=deps.parent where deps.task=?",(r["id"],))]
             if any(s in FAILED for s in states):
-                change(c,r["id"],"blocked","依赖任务未成功")
+                change(c,r["id"],"blocked",DEPENDENCY_BLOCKED_MESSAGE)
                 continue
             if any(s not in ("success","partial") for s in states):
                 continue

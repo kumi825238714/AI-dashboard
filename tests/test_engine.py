@@ -62,6 +62,128 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(len(self.row(parent)["prior_attempts"]),1)
         with self.store.connect() as c:self.assertEqual(c.execute("select count(*) from tasks").fetchone()[0],2)
 
+    @patch.dict(os.environ, {"INTEL_MODEL_MODE": "online"})
+    def test_approved_generation_resumes_once_after_all_dependencies_recover(self):
+        self.snapshot()
+        with self.store.connect() as c:
+            cid = c.execute("select id from raw_content").fetchone()[0]
+        data = {"content_id": cid, "business_id": "dependency", "input_version": "1"}
+        parents = [self.enqueue("collect", {"platform": "bilibili", "scope": "hot"}) for _ in range(2)]
+        children = {kind: self.enqueue(kind, data, parents) for kind in ("script", "seedance_prompt")}
+        pending = self.enqueue("script", dict(data, input_version="2"), parents)
+        rejected = self.enqueue("seedance_prompt", dict(data, input_version="2"), parents)
+        with self.store.tx() as c:
+            for child in children.values():
+                jobs.review(c, child, True)
+            jobs.review(c, rejected, False)
+
+        calls = []
+        call_lock = threading.Lock()
+
+        def generate(prompt):
+            with call_lock:
+                calls.append(prompt)
+            draft = {"text": "测试草稿", "content_id": cid, "source_url": self.item["url"], "duration_seconds": 30}
+            return {"provider": "openai", "usage": {"input_tokens": 20, "output_tokens": 10}, "text": json.dumps(draft)}
+
+        with patch("intelligence.jobs.importlib.import_module") as module:
+            result = {"status": "failed", "items": [], "source_url": self.item["url"], "response": {}, "message": "fixture"}
+            module.return_value.collect.return_value = result
+            for parent in parents:
+                self.assertEqual(jobs.run_one(self.store), parent)
+            self.assertIsNone(jobs.run_one(self.store, generate=generate))
+            dedup = {}
+            for kind, child in children.items():
+                row = self.row(child)
+                self.assertEqual(row["state"], "blocked")
+                self.assertEqual(row["logs"][-1]["message"], "依赖任务未成功")
+                self.assertIsNone(row["started"])
+                dedup[kind] = row["dedup"]
+
+            with self.store.tx() as c:
+                jobs.retry(c, parents[0])
+            module.return_value.collect.return_value = dict(result, status="success")
+            self.assertEqual(jobs.run_one(self.store), parents[0])
+            unrelated = self.enqueue("trend", {})
+            self.assertEqual(jobs.run_one(self.store, generate=generate), unrelated)
+            self.assertEqual(self.row(unrelated)["state"], "success")
+            for child in children.values():
+                self.assertEqual(self.row(child)["state"], "blocked")
+            self.assertEqual(calls, [])
+            with self.store.tx() as c:
+                self.assertEqual(c.execute("select count(*) from cost_ledger").fetchone()[0], 0)
+                jobs.retry(c, parents[1])
+            module.return_value.collect.return_value = dict(result, status="partial")
+            self.assertEqual(jobs.run_one(self.store), parents[1])
+            self.assertEqual(self.row(parents[1])["state"], "partial")
+
+        unrelated = self.enqueue("trend", {})
+        ready = threading.Barrier(4)
+
+        def run_concurrently():
+            ready.wait(timeout=5)
+            return jobs.run_one(self.store, generate=generate)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            workers = [pool.submit(run_concurrently) for _ in range(4)]
+            self.assertCountEqual([worker.result() for worker in workers], [*children.values(), unrelated, None])
+        self.assertEqual(self.row(unrelated)["state"], "success")
+        self.assertIsNone(jobs.run_one(self.store, generate=generate))
+        self.assertEqual(len(calls), len(children))
+        self.assertEqual(self.row(pending)["state"], "approval")
+        self.assertEqual(self.row(rejected)["state"], "rejected")
+        for kind, child in children.items():
+            self.assertEqual(self.enqueue(kind, data, list(reversed(parents))), child)
+            row = self.row(child)
+            self.assertEqual(row["state"], "review")
+            self.assertEqual(row["dedup"], dedup[kind])
+            self.assertCountEqual(row["dependencies"], parents)
+            self.assertEqual(row["prior_attempts"], [])
+            self.assertEqual(sum(log["message"] == "管理员通过" for log in row["logs"]), 1)
+            self.assertEqual(sum(log["state"] == "running" for log in row["logs"]), 1)
+        with self.store.connect() as c:
+            ledger = c.execute("select task, state, actual_usd from cost_ledger").fetchall()
+            self.assertCountEqual([row["task"] for row in ledger], children.values())
+            for row in ledger:
+                self.assertEqual(row["state"], "measured")
+                self.assertGreater(row["actual_usd"], 0)
+            self.assertEqual(c.execute("select count from usage where kind='model_attempt'").fetchone()[0], len(children))
+
+    def test_started_generation_with_dependency_error_does_not_resume(self):
+        parent = self.snapshot()
+        with self.store.tx() as c:
+            cid = c.execute("select id from raw_content").fetchone()[0]
+            data = {"content_id": cid, "business_id": "dependency", "input_version": "1"}
+            before_reserve = jobs.create(c, "script", data, [parent])
+            after_reserve = jobs.create(c, "seedance_prompt", data, [parent])
+            for child in (before_reserve, after_reserve):
+                jobs.review(c, child, True)
+
+        def generate(_):
+            raise jobs.Blocked("依赖任务未成功")
+
+        with patch("intelligence.jobs.draft_context", side_effect=jobs.Blocked("依赖任务未成功")):
+            self.assertEqual(jobs.run_one(self.store, generate=generate), before_reserve)
+        self.assertEqual(jobs.run_one(self.store, generate=generate), after_reserve)
+        blocked = {child: self.row(child) for child in (before_reserve, after_reserve)}
+        for row in blocked.values():
+            self.assertEqual(row["state"], "blocked")
+            self.assertIsNotNone(row["started"])
+            self.assertEqual(row["logs"][-1]["message"], "依赖任务未成功")
+        with self.store.tx() as c:
+            ledger = [dict(row) for row in c.execute("select * from cost_ledger")]
+            self.assertEqual([row["task"] for row in ledger], [after_reserve])
+            for child in blocked:
+                with self.assertRaisesRegex(ValueError, "非生成任务"):
+                    jobs.retry(c, child)
+
+        unrelated = self.enqueue("trend", {})
+        self.assertEqual(jobs.run_one(self.store, generate=generate), unrelated)
+        self.assertIsNone(jobs.run_one(self.store, generate=generate))
+        self.assertEqual({child: self.row(child) for child in blocked}, blocked)
+        with self.store.connect() as c:
+            self.assertEqual([dict(row) for row in c.execute("select * from cost_ledger")], ledger)
+
     def test_seed_and_empty_stays_empty(self):
         with self.store.connect() as c:
             terms=keywords(c)
@@ -137,6 +259,9 @@ class EngineTests(unittest.TestCase):
         with self.store.tx() as c:jobs.review(c,invalid,True)
         jobs.run_one(self.store,generate=lambda _:dict(gen(""),text="{}"))
         self.assertEqual(self.row(invalid)["state"],"failed")
+        with self.store.tx() as c:
+            with self.assertRaisesRegex(ValueError, "非生成任务"):
+                jobs.retry(c, invalid)
         with self.store.connect() as c:cfg=config(c)
         cfg["daily_model_usd"]=0;self.store.configure(cfg)
         denied=self.enqueue("script",dict(data,input_version="v3"))
