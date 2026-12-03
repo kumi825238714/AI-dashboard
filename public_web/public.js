@@ -197,32 +197,120 @@ function publication(item) {
   return Number.isFinite(item.published_at) ? date(item.published_at) : item.published_date || "—";
 }
 
-function hotspots(){
-  const labels={A:"直接教培",B:"模型与工具",C:"技术与行业",D:"可核验的教学关联"};
-  const rows=dataset.hotspots.map(c=>{
-    const a=el("a",c.title);
-    if(typeof c.url==="string" && /^https:\/\//i.test(c.url)){a.href=c.url;a.target="_blank";a.rel="noreferrer"}
-    return [a, c.source, c.category+" · "+labels[c.category], fmt(c.score), publication(c), date(c.last_seen), date(c.classified_at)];
-  });
-  view.append(panel("教培热点 · " + fmt(rows.length),table(["原文","来源","类别","相关度","发布时间","观测时间","分类时间"],rows,"暂无已导出的热点卡")));
+const listState = {
+  news: {type: "", topic: "", page: 1},
+  hotspots: {type: "", page: 1},
+};
+const pageSize = 25;
+const newsTypes = {model: "模型官方动态", government_news: "政府资讯", social_content: "平台内容"};
+const hotspotTypes = {A: "A · 直接教培", B: "B · 模型与工具", C: "C · 技术与行业", D: "D · 可核验的教学关联"};
+
+function newsType(item) {
+  return ["official_news", "official_release"].includes(item.source_type) ? "model" : item.source_type;
 }
-function news() {
-  const titles = {official_news: "官方新闻", official_release: "官方版本发布", government_news: "政府资讯", social_content: "平台内容"};
-  const rows = dataset.news.map(item => {
-    let title = item.title;
-    if (typeof item.url === "string" && item.url.startsWith("https://")) {
-      const link = el("a", item.title);
-      link.href = item.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      title = link;
+
+function articleLink(item) {
+  if (typeof item.url !== "string" || !item.url.startsWith("https://")) return item.title;
+  const link = el("a", item.title);
+  link.href = item.url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function articleList(key, types, typeOf, columns, cells, topics) {
+  const state = listState[key];
+  const items = dataset[key];
+  const title = el("h2");
+  title.tabIndex = -1;
+  const heading = el("div", null, "sectionhead");
+  heading.append(title);
+  const section = el("section", null, "panel");
+  const controls = el("div", null, "listing-controls");
+  const typeFilters = el("div", null, "filters");
+  typeFilters.setAttribute("role", "group");
+  typeFilters.setAttribute("aria-label", "内容类型");
+  for (const [value, label] of Object.entries({"": "全部类型", ...types})) {
+    const control = button(label, () => {
+      state.type = value;
+      state.page = 1;
+      draw();
+    });
+    control.dataset.type = value;
+    typeFilters.append(control);
+  }
+  controls.append(typeFilters);
+  if (topics) {
+    const label = el("label", "行业分类", "listing-topic");
+    const select = el("select");
+    for (const name of ["", ...topics]) {
+      const option = el("option", name || "全部行业分类");
+      option.value = name;
+      select.append(option);
     }
-    const categories = item.categories.map(c => [c.category, c.subcategory].filter(Boolean).join(" / "));
-    return [title, item.source, titles[item.source_type] || "官方资讯", publication(item), date(item.last_seen),
-      categories.join("、") || "—", item.matched_terms.join("、") || "—"];
-  });
-  view.append(panel("行业资讯 · " + fmt(rows.length),
-    table(["原文", "来源", "类型", "发布时间", "观测时间", "行业分类", "命中关键词"], rows, "暂无已公开的 AI 行业资讯")));
+    if (!topics.includes(state.topic)) state.topic = "";
+    select.value = state.topic;
+    select.addEventListener("change", () => {
+      state.topic = select.value;
+      state.page = 1;
+      draw();
+    });
+    label.append(select);
+    controls.append(label);
+  }
+  const results = el("div");
+  const pager = el("nav", null, "listing-pager");
+  pager.setAttribute("aria-label", pages[key] + "分页");
+  const summary = el("span", null, "minor");
+  summary.setAttribute("role", "status");
+  function turn(delta) {
+    state.page += delta;
+    draw();
+    title.focus();
+  }
+  const previous = button("上一页", () => turn(-1));
+  const next = button("下一页", () => turn(1));
+  pager.append(previous, summary, next);
+  section.append(heading, controls, results, pager);
+  view.append(section);
+
+  function draw() {
+    const matches = items.filter(item =>
+      (!state.type || typeOf(item) === state.type) &&
+      (!state.topic || item.categories.some(c => c.category === state.topic)));
+    const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
+    state.page = Math.min(Math.max(state.page, 1), totalPages);
+    const start = (state.page - 1) * pageSize;
+    const visible = matches.slice(start, start + pageSize);
+    title.textContent = pages[key] + " · " + fmt(matches.length);
+    for (const control of typeFilters.children) {
+      control.setAttribute("aria-pressed", String(control.dataset.type === state.type));
+    }
+    results.replaceChildren(table(columns, visible.map(cells), "当前分类暂无记录"));
+    previous.disabled = state.page === 1;
+    next.disabled = state.page === totalPages;
+    pager.hidden = matches.length === 0;
+    summary.textContent = "第 " + fmt(state.page) + " / " + fmt(totalPages) + " 页";
+  }
+  draw();
+}
+
+function hotspots() {
+  articleList("hotspots", hotspotTypes, item => item.category,
+    ["原文", "来源", "类别", "相关度", "发布时间", "观测时间", "分类时间"], item =>
+      [articleLink(item), item.source, hotspotTypes[item.category], fmt(item.score), publication(item),
+        date(item.last_seen), date(item.classified_at)]);
+}
+
+function news() {
+  const topics = [...new Set(dataset.news.flatMap(item => item.categories.map(c => c.category)).filter(Boolean))]
+    .sort((left, right) => left.localeCompare(right, "zh-CN"));
+  articleList("news", newsTypes, newsType,
+    ["原文", "来源", "类型", "发布时间", "观测时间", "行业分类", "命中关键词"], item => {
+      const categories = item.categories.map(c => [c.category, c.subcategory].filter(Boolean).join(" / "));
+      return [articleLink(item), item.source, newsTypes[newsType(item)] || "其他", publication(item),
+        date(item.last_seen), categories.join("、") || "—", item.matched_terms.join("、") || "—"];
+    }, topics);
 }
 
 function keywords() {
