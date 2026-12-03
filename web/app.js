@@ -106,9 +106,13 @@ function growthHistory(snaps){
    return [when(s.at),val(g.window_seconds==null?null:g.window_seconds/60),val(g.interaction_change),val(g.interactions_per_hour),growthLabel(g)];
   }),"");
 }
+function notePerformance(snapshot){
+ const low=snapshot.derived.low_follower_high_favorites,rate=snapshot.derived.rates?.favorites_per_view;
+ return table(["收藏数","播放量","收藏／播放","低粉高收藏"],[[val(snapshot.metrics.favorites),val(snapshot.metrics.views),rate==null?"数据不足":(100*rate).toFixed(2)+"%",low==null?"数据不足":low?"达到阈值":"未达到阈值"]],"");
+}
 async function item(id){const r=await api("content/"+id),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
  modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?btn("加入快照追踪","track",id)+btn("调度创作","generate",id):""}</div>`+
- table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
+ table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+(["image","video"].includes(b.content_type)&&r.platform==="xiaohongshu"?notePerformance(s):"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.linked_comments?.length?details("已采集的笔记评论",r.linked_comments):"")+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
  if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
  if(admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);

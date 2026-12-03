@@ -18,7 +18,7 @@ def main():
     public=sub.add_parser("export-public",help="从数据库生成仅含公开展示文件的压缩包")
     public.add_argument("--archive",required=True,help="输出 .tar.gz 路径")
     material=sub.add_parser("analyze-material",help="分析经授权的本地素材并关联已有内容")
-    material.add_argument("platform",choices=["douyin"])
+    material.add_argument("platform",choices=["douyin","xiaohongshu"])
     material.add_argument("external_id")
     material.add_argument("file",type=Path)
     material.add_argument("--provenance",required=True,help="经核对的素材授权来源")

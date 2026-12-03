@@ -48,9 +48,24 @@ def opening(path):
 
 
 def file_analysis(platform, body, path):
-    if platform != "douyin" or body.get("content_type") != "video" or path.suffix.lower() not in VIDEO_SUFFIXES:
-        raise ValueError("只有已收录的抖音视频可关联 MP4 或 MOV 原片")
-    return "first_three_seconds", VERSION, opening(path)
+    note_type = body.get("content_type")
+    extension = path.suffix.lower()
+    if platform == "xiaohongshu" and note_type in ("image", "video") and extension in (".jpg", ".jpeg", ".png"):
+        codec = "png" if extension == ".png" else "mjpeg"
+        frame, = decode_frames(path, ["-f", "image2", "-pattern_type", "none", "-c:v", codec], "scale=32:18", 1)
+        quadrants = []
+        for top in (0, 9):
+            for left in (0, 16):
+                region = [frame[y * 32 + x] for y in range(top, top + 9) for x in range(left, left + 16)]
+                quadrants.append(round(statistics.mean(region), 2))
+        return "cover_design", "cover-gray-v1", {
+            "scope": "授权封面按左上、右上、左下、右下分区的灰阶观测",
+            "quadrant_mean_luma_0_255": quadrants,
+            "rms_contrast_0_255": round(statistics.pstdev(frame), 2)}
+    if platform in ("douyin", "xiaohongshu") and note_type == "video" and extension in VIDEO_SUFFIXES:
+        kind = "first_three_seconds" if platform == "douyin" else "shot_analysis"
+        return kind, VERSION, opening(path)
+    raise ValueError("素材格式须与已收录内容类型一致；视频用 MP4 或 MOV，小红书封面用 PNG 或 JPEG")
 
 
 def attach(store, platform, external_id, original, provenance):

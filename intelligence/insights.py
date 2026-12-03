@@ -3,6 +3,7 @@ import json
 from collections import defaultdict
 from datetime import datetime, timezone
 
+from . import xiaohongshu
 from .catalog import match
 from .store import config, keywords, stamp
 
@@ -63,23 +64,39 @@ def report(con, kind):
     start = stamp()-7*86400
     rows = con.execute("""select r.*, s.analysis, s.metrics, s.derived, s.evidence from raw_content r
      join metric_snapshot s on s.id=(select id from metric_snapshot where content=r.id order by at desc,id desc limit 1)
-     where r.last_seen>=? order by r.last_seen desc""",(start,))
+     where r.last_seen>=? or (?='market' and r.platform='xiaohongshu' and r.external_id in (
+        select lower(json_extract(body,'$.parent_external_id')) from raw_content
+        where platform='xiaohongshu' and external_id like 'comment:%' and last_seen>=?))
+     order by r.last_seen desc""",(start,kind,start)).fetchall()
+    comments = xiaohongshu.comments_by_note(con, (r["external_id"] for r in rows if r["platform"]=="xiaohongshu"), since=start)
     for row in rows:
         obj = json.loads(row["body"])
+        if row["platform"]=="xiaohongshu" and obj.get("content_type")=="comment":
+            continue
         analysis = json.loads(row["analysis"])
         matched = match(searchable(obj),terms)
         if not matched:
             continue
         ref = {"content_id":row["id"],"platform":row["platform"],"title":obj.get("title") or obj.get("publisher_label"),"url":obj.get("url"),"evidence":row["evidence"]}
-        for k in matched:
-            groups[k["term"]].append(ref)
-        signals = analysis.get("demand_signals") or []
+        in_window = row["last_seen"] >= start
+        signals = (analysis.get("demand_signals") or []) if in_window else []
+        if row["platform"]=="xiaohongshu" and row["external_id"] in comments:
+            signals = [s for s in signals if isinstance(s, dict) and s.get("field") != "comment"]
+            for comment in comments[row["external_id"]]:
+                categories = defaultdict(list)
+                for signal in comment["demand_signals"]:
+                    categories[signal["category"]].append(dict(signal, evidence=comment["evidence"], observed_at=comment["observed_at"]))
+                signals.extend({"category": k, "sample_count": 1, "sources": v} for k, v in categories.items())
         for signal in signals if isinstance(signals,list) else []:
             if isinstance(signal,dict):
                 key = signal.get("category") or signal.get("question") or signal.get("phrase") or "学习提问"
                 samples=signal.get("sources") or [signal]
                 count=signal.get("sample_count",1)
                 demand[str(key)].append(dict(ref,sample_count=count if type(count) is int and count>0 else 1,samples=samples))
+        if not in_window:
+            continue
+        for k in matched:
+            groups[k["term"]].append(ref)
         delta = json.loads(row["derived"])
         if row["platform"] == "douyin":
             result = douyin_growth(obj, delta, cfg["douyin_growth"])

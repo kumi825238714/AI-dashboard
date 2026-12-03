@@ -1,5 +1,6 @@
 """Map authorized Xiaohongshu note exports and DataXAPI responses to evidence records."""
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit
@@ -16,6 +17,17 @@ QUESTION_GROUPS = {
     "学习障碍": ("学不会", "报错"),
     "课程咨询": ("有没有课", "有课程吗"),
 }
+TEXT_FIELDS = ("text", "body", "desc", "description", "content")
+COMMENT_FIELDS = ("comment_samples", "comments", "comment_list")
+FIELD_ALIASES = (
+    TEXT_FIELDS, COMMENT_FIELDS, ("title", "display_title", "displayTitle"),
+    ("hashtags", "tags", "tag_list", "tagList"), ("author", "user"),
+    ("name", "nickname", "nick_name"), ("published_at", "publish_time", "time"),
+    ("type", "content_type", "note_type"), ("cover_url", "cover"),
+    ("id", "note_id", "noteId", "external_id", "comment_id"),
+    ("url", "note_url"), ("interact_info", "interactInfo", "metrics"),
+    *((key, *aliases) for key, aliases in METRICS.items() if key != "comments"),
+)
 
 
 def obj(value):
@@ -28,6 +40,40 @@ def text(value):
 
 def first(mapping, *keys):
     return next((mapping[k] for k in keys if mapping.get(k) is not None), None)
+
+
+def withheld_fields(metadata):
+    unavailable = metadata.get("unavailable", {})
+    approximate = metadata.get("approximate", [])
+    if not isinstance(unavailable, dict) or not isinstance(approximate, list):
+        raise ValueError("不可用或近似字段标记无效")
+    fields = [*unavailable, *(obj(entry).get("field") for entry in approximate)]
+    if any(not isinstance(field, str) or not field for field in fields):
+        raise ValueError("证据字段路径无效")
+    return set(fields)
+
+
+def mask_path(value, parts):
+    if isinstance(value, list):
+        return [mask_path(item, parts) for item in value]
+    if not isinstance(value, dict):
+        # A scalar cannot establish a qualified subfield (e.g. comments.text).
+        return None
+    head, *rest = parts
+    aliases = next((group for group in FIELD_ALIASES if head in group), (head,))
+    result = value.copy()
+    for key in aliases:
+        if key in value:
+            result[key] = mask_path(value[key], rest) if rest else None
+    return result
+
+
+def observed_fields(record, withheld=()):
+    fields = set(withheld) | withheld_fields(record)
+    observed = record
+    for path in sorted(fields):
+        observed = mask_path(observed, path.split("."))
+    return observed
 
 
 def web_url(value):
@@ -66,7 +112,7 @@ def evidence_comments(value):
     rows = []
     seen = set()
     for comment in value:
-        c = obj(comment)
+        c = observed_fields(comment) if isinstance(comment, dict) else {}
         message = text(first(c, "text", "content")) if c else text(comment)
         if not message or c.get("public") is False or c.get("generated") or c.get("deleted"):
             continue
@@ -98,10 +144,16 @@ def demands(title, body, comments, source):
     return result
 
 
-def normalize_record(record):
+def normalize_record(record, withheld=()):
     if not isinstance(record, dict):
         raise ValueError("笔记必须是对象")
-    note = obj(first(record, "note_card", "noteCard")) or record
+    raw = record
+    withheld = set(withheld) | withheld_fields(record)
+    record = observed_fields(record, withheld)
+    card = obj(first(record, "note_card", "noteCard"))
+    if card:
+        withheld.update(withheld_fields(card))
+    note = observed_fields(card, withheld) if card else record
     nid = first(note, "note_id", "noteId", "external_id", "id") or first(record, "external_id", "id")
     link = first(note, "url", "note_url") or first(record, "url", "note_url")
     original_link = link
@@ -133,9 +185,9 @@ def normalize_record(record):
         if key == "followers":
             candidates.append(first(user, "followers", "fans_count", "fansCount"))
         metrics[key] = next((n for n in (exact_count(v) for v in candidates) if n is not None), None)
-    approximate = {obj(v).get("field") for v in note.get("approximate") or []}
     for k in metrics:
-        if "metrics." + k in approximate or (k == "followers" and "author.followers" in approximate):
+        if ("metrics" in withheld or "metrics." + k in withheld or
+                (k == "followers" and withheld & {"author.followers", "author"})):
             metrics[k] = None
     cover = first(note, "cover", "cover_url") or obj(note.get("ext")).get("cover_url")
     if isinstance(cover, dict):
@@ -166,7 +218,7 @@ def normalize_record(record):
             "author": text(first(user, "nickname", "nick_name", "name")) or text(note.get("author")),
             "content_type": content_type, "cover": web_url(cover), "tags": [v for v in tags if v] if tags is not None else None,
             "published_at": published(first(note, "published_at", "time", "publish_time")),
-            "metrics": metrics, "analysis": analyses, "raw": record}
+            "metrics": metrics, "analysis": analyses, "raw": raw}
 
 
 def result(status, message, source, response=None, items=None):
@@ -223,8 +275,6 @@ def datax_trend(record, source):
     derived = not topic_id
     stable_id = topic_id or hashlib.sha256(title.encode()).hexdigest()
     heat = exact_count(record.get("heat"))
-    if any(obj(v).get("field") == "heat" for v in record.get("approximate") or []):
-        heat = None
     return {"external_id":"trend:" + stable_id, "platform_topic_id":topic_id, "id_from_name":derived,
             "title":title, "content_type":"hot_topic", "author":None, "tags":None, "published_at":None,
             "url":"https://www.xiaohongshu.com/search_result?" + urlencode({"keyword":title}), "url_kind":"topic_search",
@@ -248,6 +298,7 @@ def datax_comment(record, job, source):
     nid = text(record.get("post_id")) or expected
     if not cid or not nid or not NOTE_ID.fullmatch(nid) or (expected and expected != nid.lower()):
         raise ValueError("评论缺少可核实的归属笔记")
+    nid = nid.lower()
     url = "https://www.xiaohongshu.com/explore/" + nid
     sample = evidence_comments([record])
     if not sample:
@@ -259,6 +310,59 @@ def datax_comment(record, job, source):
             "visibility":{"public_comment_samples":1, "comments_available":True}}}
 
 
+def comments_by_note(con, parent_ids, *, since=None, as_of=None):
+    """Return the latest visible comment samples with evidence for each requested note."""
+    parent_ids = {nid.lower() for nid in parent_ids if isinstance(nid, str) and NOTE_ID.fullmatch(nid)}
+    if not parent_ids:
+        return {}
+    ids = json.dumps(sorted(parent_ids))
+    rows = con.execute("""select r.external_id, json_extract(r.body,'$.parent_external_id') parent_id,
+                 s.at, s.raw, s.evidence, json_extract(e.response,'$.meta') meta
+             from raw_content r join metric_snapshot s on s.id=(
+                 select id from metric_snapshot where content=r.id and (? is null or at<=?)
+                 order by at desc,id desc limit 1)
+             join source_evidence e on e.id=s.evidence
+             where r.platform='xiaohongshu' and (? is null or s.at>=?) and
+                 (r.external_id in (select value from json_each(?)) or
+                  (r.external_id like 'comment:%' and lower(json_extract(r.body,'$.parent_external_id'))
+                   in (select value from json_each(?))))
+             order by s.at desc,r.external_id""", (as_of, as_of, since, since, ids, ids))
+    found = {nid: {} for nid in parent_ids}
+    for row in rows:
+        nid = (row["parent_id"] or row["external_id"]).lower()
+        raw = json.loads(row["raw"])
+        if not isinstance(raw, dict):
+            continue
+        try:
+            meta = json.loads(row["meta"] or "{}")
+            withheld = withheld_fields(meta)
+            record = observed_fields(raw, withheld)
+            if row["external_id"].startswith("comment:"):
+                parent = text(record.get("post_id"))
+                samples = evidence_comments([record]) if not parent or parent.lower() == nid else []
+            else:
+                card = obj(first(record, "note_card", "noteCard"))
+                note = observed_fields(card, withheld | withheld_fields(raw)) if card else record
+                samples = evidence_comments(first(note, *COMMENT_FIELDS))
+        except (ValueError, TypeError):
+            continue
+        source = "https://www.xiaohongshu.com/explore/" + nid
+        for sample in samples or []:
+            key = ("id", sample["id"]) if sample["id"] else ("text", sample["text"])
+            if key not in found[nid]:
+                found[nid][key] = dict(sample, source=source, observed_at=row["at"], evidence=row["evidence"],
+                                       demand_signals=demands(None, None, [sample], source))
+    result = {}
+    for nid, by_key in found.items():
+        identified_text = {sample["text"] for sample in by_key.values() if sample["id"]}
+        result[nid] = [sample for sample in by_key.values() if sample["id"] or sample["text"] not in identified_text]
+    return result
+
+
+def linked_comments(con, parent_external_id, *, since=None, as_of=None):
+    return comments_by_note(con, [parent_external_id], since=since, as_of=as_of).get(str(parent_external_id).lower(), [])
+
+
 def datax_result(job, envelope):
     endpoint, _ = datax_request(job)
     expected = target_note_id(job.get("target")) if job["scope"] == "snapshot" else None
@@ -266,6 +370,10 @@ def datax_result(job, envelope):
     if not isinstance(envelope, dict) or envelope.get("code") != "ok":
         return result("failed", "DataXAPI 未返回成功响应", source, envelope)
     meta = obj(envelope.get("meta"))
+    try:
+        withheld = withheld_fields(meta)
+    except ValueError as exc:
+        return result("failed", str(exc), source, envelope)
     if meta.get("capability") and meta["capability"] != endpoint:
         return result("failed", "DataXAPI 返回的能力与任务不一致", source, envelope)
     data = obj(envelope.get("data"))
@@ -282,15 +390,16 @@ def datax_result(job, envelope):
             if not isinstance(record, dict):
                 raise ValueError("返回项必须是对象")
             if job["scope"] == "hot":
-                item = datax_trend(record, source)
+                item = datax_trend(observed_fields(record, withheld), source)
             elif job["scope"] == "comments":
-                item = datax_comment(record, job, source)
+                item = datax_comment(observed_fields(record, withheld), job, source)
             else:
-                item = normalize_record(record)
+                item = normalize_record(record, withheld)
                 if expected and expected != item["external_id"]:
                     raise ValueError("详情与目标笔记不一致")
                 item["source_url"] = source
             item["evidence_kind"] = "dataxapi"
+            item["raw"] = record
             items.append(item)
         except (ValueError, TypeError):
             rejected += 1

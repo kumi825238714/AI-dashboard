@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import catalog, insights, jobs, taxonomy, materials
+from . import catalog, insights, jobs, taxonomy, materials, xiaohongshu
 from .store import config, day, keywords, log, pack, stamp, task_row
 
 WEB=Path(__file__).resolve().parent.parent/"web"
@@ -56,15 +56,24 @@ def content(c,platform=None):
     sql="""select r.*,s.metrics,s.analysis,s.derived from raw_content r join metric_snapshot s
          on s.id=(select id from metric_snapshot where content=r.id order by at desc,id desc limit 1)"""
     result=[]
-    rule = config(c)["douyin_growth"]
+    cfg = config(c)
+    rule = cfg["douyin_growth"]
     for r in c.execute(sql+(" where r.platform=?" if platform else "")+" order by last_seen desc limit 500",(platform,) if platform else ()):
         d=dict(r)
         for k in ("metrics","body","analysis","derived"):
             d[k]=json.loads(d[k])
         if d["platform"] == "douyin":
             d["derived"]["rapid_growth"] = insights.douyin_growth(d["body"], d["derived"], rule)
+        if d["platform"] == "xiaohongshu" and d["body"].get("content_type") in ("image", "video"):
+            d["derived"]["low_follower_high_favorites"] = note_saves(d["metrics"], cfg)
         result.append(d)
     return result
+
+def note_saves(metrics, cfg):
+    followers, favorites = metrics.get("followers"), metrics.get("favorites")
+    if followers is None or favorites is None:
+        return None
+    return followers <= cfg["low_follower_limit"] and favorites >= cfg["track_min_favorites"]
 
 def history(c,cid):
     r=c.execute("select * from raw_content where id=?",(cid,)).fetchone()
@@ -72,7 +81,8 @@ def history(c,cid):
         raise LookupError()
     snaps=[]
     body = json.loads(r["body"])
-    rule = config(c)["douyin_growth"] if r["platform"] == "douyin" else None
+    cfg = config(c)
+    rule = cfg["douyin_growth"] if r["platform"] == "douyin" else None
     for row in c.execute("""select s.*, e.source_url,e.task from metric_snapshot s join source_evidence e on s.evidence=e.id
                           where s.content=? order by s.at desc,s.id desc""",(cid,)):
         d=dict(row)
@@ -80,8 +90,13 @@ def history(c,cid):
             d[k]=json.loads(d[k])
         if rule is not None:
             d["derived"]["rapid_growth"] = insights.douyin_growth(body, d["derived"], rule)
+        if r["platform"] == "xiaohongshu" and body.get("content_type") in ("image", "video"):
+            d["derived"]["low_follower_high_favorites"] = note_saves(d["metrics"], cfg)
         snaps.append(d)
-    return {"id":cid,"platform":r["platform"],"body":body,"snapshots":snaps,"materials":materials.history(c,cid)}
+    result = {"id":cid,"platform":r["platform"],"body":body,"snapshots":snaps,"materials":materials.history(c,cid)}
+    if r["platform"] == "xiaohongshu" and body.get("content_type") in ("image", "video"):
+        result["linked_comments"] = xiaohongshu.linked_comments(c, r["external_id"])
+    return result
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True
