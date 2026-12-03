@@ -16,6 +16,21 @@ python3 -B app.py view-link
 
 此命令生成一次性只读登录链接，有效期两分钟。页面登录后的会话有效期为八小时。页面右上角可切换角色。另一个服务已占用端口时，可为上述两个命令指定相同的 `--port`。
 
+## 公网只读看板
+
+访客可使用服务器 IP 直接查看，无需登录。[打开公开看板](https://43.106.102.166/ai-dashboard/)
+
+公开页按发布时的数据展示三个平台的内容、来源链接、历史互动快照和行业词库。页面标明快照导出时间。本地采集后的新增内容在下一次发布时对访客可见。访客访问只读取静态文件，采集和任务审批在本机后台进行。
+
+更新时，先从当前数据库导出独立的发布包。
+
+```sh
+python3 -B app.py export-public --archive /tmp/edu-dashboard-public.tar.gz
+shasum -a 256 /tmp/edu-dashboard-public.tar.gz
+```
+
+经审批后，将归档发送到 ECS，核对 SHA-256，将其中的 `index.html`、`style.css`、`public.js`、`dashboard.json` 放入 `/srv/edu-dashboard-public/releases/<SHA-256>/ai-dashboard/`，再将 `/srv/edu-dashboard-public/current` 原子切换到对应版本目录。切回上一版本的目录可回滚。公网数据接口为 `GET /ai-dashboard/dashboard.json`。
+
 ## 创建和追踪任务
 
 在「任务调度」中创建单项任务，或选择「采集、分析及行动建议」。后者会建立带依赖的采集、趋势分析、市场研究、选题和每日行动任务。在「平台情报」打开一条内容可查看原始来源、原始响应、历史指标、变化窗口及判断依据。可从详情调度脚本和视频提示词，或在模型不可用时编辑人工草稿。待审核草稿可复制和导出。

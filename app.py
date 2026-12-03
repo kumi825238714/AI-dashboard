@@ -15,6 +15,8 @@ def main():
     p=argparse.ArgumentParser(description="AI 教培热点情报总控")
     p.add_argument("--db",default=str(ROOT/"data"/"intelligence.sqlite"))
     sub=p.add_subparsers(dest="command",required=True)
+    public=sub.add_parser("export-public",help="从数据库生成仅含公开展示文件的压缩包")
+    public.add_argument("--archive",required=True,help="输出 .tar.gz 路径")
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
@@ -31,6 +33,10 @@ def main():
     inspect.add_argument("id")
     args=p.parse_args()
     os.umask(0o077)
+    if args.command=="export-public":
+        from intelligence.public_release import write_release
+        write_release(args.db,args.archive)
+        return
     store=Store(args.db)
     if args.command=="serve":
         base=Path(store.path).parent

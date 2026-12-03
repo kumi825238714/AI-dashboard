@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>知讯 · AI 教培情报</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./public.js"></script>
+</head>
+<body>
+<header>
+  <a class="logo" href="#home"><i aria-hidden="true">知</i><strong>知讯</strong></a>
+  <span class="product">AI 教培情报看板</span>
+</header>
+<div id="layout">
+  <aside>
+    <nav aria-label="看板导航">
+      <button class="navbtn" data-page="home" aria-current="true">情报总览</button>
+      <button class="navbtn" data-page="content">平台情报</button>
+      <button class="navbtn" data-page="keywords">关键词中心</button>
+    </nav>
+    <div class="sidefoot"><span>所有时间均为北京时间</span></div>
+  </aside>
+  <main id="workspace" tabindex="-1">
+    <div class="intro">
+      <div>
+        <div class="eyebrow" id="updated"></div>
+        <h1 id="page-title">情报总览</h1>
+      </div>
+      <button id="refresh" type="button">刷新</button>
+    </div>
+    <p id="notice" role="status">正在读取公开数据…</p>
+    <noscript>请开启 JavaScript 以查看内容及历史快照。</noscript>
+    <div id="view"></div>
+  </main>
+</div>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="dialoghead">
+    <h2 id="detail-title"></h2>
+    <button type="button" id="close" aria-label="关闭">×</button>
+  </div>
+  <div id="modalBody"></div>
+</dialog>
+</body>
+</html>
