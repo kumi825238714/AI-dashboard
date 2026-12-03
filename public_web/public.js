@@ -8,7 +8,8 @@ const platforms = {
 const states = {
   success: "成功", partial: "部分可用", blocked: "受限", failed: "失败", idle: "尚未运行", stale: "历史数据",
 };
-const pages = {home: "情报总览", content: "平台情报", news: "行业资讯", hotspots:"教培热点", keywords: "关键词中心"};
+const pages = {home: "情报总览", content: "平台情报", news: "行业资讯", hotspots: "教培热点",
+  scores: "热点价值评分", competitors: "同行监控", keywords: "关键词中心"};
 const labels = {views: "播放", likes: "点赞", comments: "评论", favorites: "收藏", shares: "分享", coins: "投币", danmaku: "弹幕", followers: "粉丝"};
 const rateLabels = {
   likes_per_view: "点赞率", comments_per_view: "评论率", favorites_per_view: "收藏率", shares_per_view: "分享率",
@@ -200,6 +201,8 @@ function publication(item) {
 const listState = {
   news: {type: "", topic: "", page: 1},
   hotspots: {type: "", page: 1},
+  scores: {type: "", page: 1},
+  competitors: {page: 1, account: null, works: {page: 1}},
 };
 const pageSize = 25;
 const newsTypes = {model: "模型官方动态", government_news: "政府资讯", social_content: "平台内容"};
@@ -218,9 +221,37 @@ function articleLink(item) {
   return link;
 }
 
-function articleList(key, types, typeOf, columns, cells, topics) {
+function pagedTable(title, state, columns, cells, empty, focus) {
+  const results = el("div");
+  const pager = el("nav", null, "listing-pager");
+  pager.setAttribute("aria-label", title + "分页");
+  const summary = el("span", null, "minor");
+  summary.setAttribute("role", "status");
+  let items = [];
+  function turn(delta) {
+    state.page += delta;
+    draw(items);
+    focus.focus();
+  }
+  const previous = button("上一页", () => turn(-1));
+  const next = button("下一页", () => turn(1));
+  pager.append(previous, summary, next);
+  function draw(matches) {
+    items = matches;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    state.page = Math.min(Math.max(state.page, 1), totalPages);
+    const start = (state.page - 1) * pageSize;
+    results.replaceChildren(table(columns, items.slice(start, start + pageSize).map(cells), empty));
+    previous.disabled = state.page === 1;
+    next.disabled = state.page === totalPages;
+    pager.hidden = items.length === 0;
+    summary.textContent = "第 " + fmt(state.page) + " / " + fmt(totalPages) + " 页";
+  }
+  return {results, pager, draw};
+}
+
+function articleList(key, items, types, typeOf, columns, cells, topics) {
   const state = listState[key];
-  const items = dataset[key];
   const title = el("h2");
   title.tabIndex = -1;
   const heading = el("div", null, "sectionhead");
@@ -258,45 +289,27 @@ function articleList(key, types, typeOf, columns, cells, topics) {
     label.append(select);
     controls.append(label);
   }
-  const results = el("div");
-  const pager = el("nav", null, "listing-pager");
-  pager.setAttribute("aria-label", pages[key] + "分页");
-  const summary = el("span", null, "minor");
-  summary.setAttribute("role", "status");
-  function turn(delta) {
-    state.page += delta;
-    draw();
-    title.focus();
-  }
-  const previous = button("上一页", () => turn(-1));
-  const next = button("下一页", () => turn(1));
-  pager.append(previous, summary, next);
-  section.append(heading, controls, results, pager);
+  const list = pagedTable(pages[key], state, columns, cells, "当前分类暂无记录", title);
+  section.append(heading, controls, list.results, list.pager);
   view.append(section);
 
   function draw() {
     const matches = items.filter(item =>
       (!state.type || typeOf(item) === state.type) &&
       (!state.topic || item.categories.some(c => c.category === state.topic)));
-    const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
-    state.page = Math.min(Math.max(state.page, 1), totalPages);
-    const start = (state.page - 1) * pageSize;
-    const visible = matches.slice(start, start + pageSize);
     title.textContent = pages[key] + " · " + fmt(matches.length);
     for (const control of typeFilters.children) {
       control.setAttribute("aria-pressed", String(control.dataset.type === state.type));
     }
-    results.replaceChildren(table(columns, visible.map(cells), "当前分类暂无记录"));
-    previous.disabled = state.page === 1;
-    next.disabled = state.page === totalPages;
-    pager.hidden = matches.length === 0;
-    summary.textContent = "第 " + fmt(state.page) + " / " + fmt(totalPages) + " 页";
+    list.draw(matches);
   }
   draw();
 }
 
 const valueLabels = {relevance:"AI 教培相关度",growth:"热度增长速度",conversion:"短视频转化价值",
   demand:"用户学习需求",acquisition:"商业获客潜力",freshness:"热点新鲜度"};
+const confidenceLabels = {high: "高", medium: "中", low: "低"};
+const poolLabels = {priority: "优先选题", observe: "观察", low: "降低优先级", unscored: "未评分"};
 function valueCell(item) {
   const value = item.value_score;
   if (!value) return "尚无评分";
@@ -305,20 +318,30 @@ function valueCell(item) {
     const body = document.querySelector("#modalBody");
     const when = el("p", "计算于 " + date(value.computed_at));
     const missing = (value.missing || []).map(key => valueLabels[key] || key);
-    const level = {high:"高",medium:"中",low:"低"}[value.confidence_level] || "未知";
+    const level = confidenceLabels[value.confidence_level] || "未知";
     const note = el("p", "数据置信度：" + level + (missing.length ? "。缺少：" + missing.join("、") : "") + "。评分用于选题优先级。");
-    const rows = Object.entries(value.factors).map(([key, factor]) =>
+    const rows = Object.entries(value.factors || {}).map(([key, factor]) =>
       [valueLabels[key] || key, fmt(factor.value), fmt(factor.weight) + "%",
         factor.effective_weight == null ? "—" : fmt(factor.effective_weight) + "%", factor.reason || "—"]);
     const links = el("div", null, "actions");
-    for (const url of value.sources) links.append(articleLink({title:"查看原始来源",url}));
+    for (const url of value.sources || []) links.append(articleLink({title:"查看原始来源",url}));
     body.replaceChildren(when, note, table(["分项","分数","配置权重","实际权重","评分依据"],rows,"暂无分项"), links);
     dialog.showModal();
   }, "link");
 }
 
+function scores() {
+  // A recorded calculation without a total still has reasons that visitors can inspect.
+  const rank = item => Number.isFinite(item.value_score?.total_score) ? item.value_score.total_score : item.value_score ? -1 : -2;
+  const items = [...dataset.hotspots].sort((a, b) => rank(b) - rank(a));
+  articleList("scores", items, hotspotTypes, item => item.category,
+    ["热点原文", "综合分与明细", "教培分类", "置信度", "选题池", "计算时间"], item =>
+      [articleLink(item), valueCell(item), hotspotTypes[item.category],
+        confidenceLabels[item.value_score?.confidence_level], poolLabels[item.value_score?.pool], date(item.value_score?.computed_at)]);
+}
+
 function hotspots() {
-  articleList("hotspots", hotspotTypes, item => item.category,
+  articleList("hotspots", dataset.hotspots, hotspotTypes, item => item.category,
     ["原文", "来源", "类别", "综合分", "相关度", "发布时间", "观测时间", "分类时间"], item =>
       [articleLink(item), item.source, hotspotTypes[item.category], valueCell(item), fmt(item.score), publication(item),
         date(item.last_seen), date(item.classified_at)]);
@@ -327,12 +350,62 @@ function hotspots() {
 function news() {
   const topics = [...new Set(dataset.news.flatMap(item => item.categories.map(c => c.category)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right, "zh-CN"));
-  articleList("news", newsTypes, newsType,
+  articleList("news", dataset.news, newsTypes, newsType,
     ["原文", "来源", "类型", "发布时间", "观测时间", "行业分类", "命中关键词"], item => {
       const categories = item.categories.map(c => [c.category, c.subcategory].filter(Boolean).join(" / "));
       return [articleLink(item), item.source, newsTypes[newsType(item)] || "其他", publication(item),
         date(item.last_seen), categories.join("、") || "—", item.matched_terms.join("、") || "—"];
     }, topics);
+}
+
+function pagedPanel(title, items, state, columns, cells, empty, action) {
+  const body = el("div");
+  const section = panel(title + " · " + fmt(items.length), body, action);
+  const heading = section.querySelector("h2");
+  heading.tabIndex = -1;
+  const list = pagedTable(title, state, columns, cells, empty, heading);
+  body.append(list.results, list.pager);
+  list.draw(items);
+  return section;
+}
+
+function peerWork(item) {
+  document.querySelector("#detail-title").textContent = item.title || item.external_id;
+  const source = el("div", null, "actions");
+  if (item.url) source.append(articleLink({title: "作品原文", url: item.url}));
+  source.append(el("span", "发布时间 " + publication(item), "minor"));
+  const history = [...(item.history || [])].sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+  const metrics = {...labels, reposts: "转发"};
+  const keys = Object.keys(metrics).filter(key => history.some(row => Object.hasOwn(row.metrics || {}, key)));
+  const table = pagedPanel("历次观测", history, {page: 1}, ["观测时间", ...keys.map(key => metrics[key])],
+    row => [date(row.at), ...keys.map(key => fmt(row.metrics?.[key]))], "暂无已核验的观测记录");
+  document.querySelector("#modalBody").replaceChildren(source, table);
+  if (!dialog.open) dialog.showModal();
+}
+
+function competitors() {
+  const state = listState.competitors;
+  const accounts = dataset.competitors;
+  const account = accounts.find(row => row.platform === state.account?.platform && row.external_id === state.account?.id);
+  if (!account) {
+    state.account = null;
+    view.append(pagedPanel("同行账号", accounts, state, ["平台", "账号与作品", "作品数", "平台主页"],
+      row => [row.platform === "weibo" ? "微博" : brand(row.platform),
+        button(row.name || row.external_id, () => {
+          state.account = {platform: row.platform, id: row.external_id};
+          state.works.page = 1;
+          render();
+        }, "link"), fmt(row.items.length), row.profile_url && articleLink({title: "账号主页", url: row.profile_url})],
+      "暂无可公开展示的同行账号"));
+    return;
+  }
+  const back = button("返回账号列表", () => { state.account = null; render(); });
+  view.append(pagedPanel((account.name || account.external_id) + "的作品", account.items, state.works,
+    ["作品与历史", "发布时间", "观测次数", "最近观测"], item =>
+      [button(item.title || item.external_id, () => peerWork(item), "link"), publication(item),
+        fmt(item.history.length), date(item.history.reduce((latest, row) =>
+          Number.isFinite(row.at) && (latest === null || row.at > latest) ? row.at : latest, null))],
+    "该账号暂无可公开展示的作品", back));
 }
 
 function keywords() {
@@ -368,7 +441,7 @@ function render() {
   if (!dataset) return;
   document.querySelector("#updated").textContent = "数据发布于 " + date(dataset.generated_at);
   view.replaceChildren();
-  ({home, content, news, hotspots, keywords})[page]();
+  ({home, content, news, hotspots, scores, competitors, keywords})[page]();
 }
 
 async function refresh() {
@@ -388,6 +461,7 @@ async function refresh() {
       for (const item of data.items) item.snapshots = (item.snapshots || []).sort((a, b) => b.at - a.at);
       data.hotspots = Array.isArray(data.hotspots) ? data.hotspots : [];
       data.news = Array.isArray(data.news) ? data.news : [];
+      data.competitors = Array.isArray(data.competitors) ? data.competitors : [];
       dataset = data;
       render();
     }
