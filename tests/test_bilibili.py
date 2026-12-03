@@ -1,0 +1,98 @@
+import unittest
+from urllib.error import HTTPError
+
+from intelligence.bilibili import collect, normalize_record
+from intelligence.catalog import keyword
+
+
+class BilibiliCollectorTests(unittest.TestCase):
+    def setUp(self):
+        self.vid = "BV1fmKc6DEWk"
+        self.source = f"https://www.bilibili.com/video/{self.vid}/"
+        self.raw = {"bvid": self.vid, "title": "Codex 入门", "duration": 50, "stat": {"view": 0, "coin": 3},
+                    "owner": {"name": "example", "mid": 1}, "pubdate": 1700000000}
+
+    def test_native_duration_and_nullable_metrics(self):
+        row = normalize_record(dict(self.raw, pic="//i0.hdslb.com/example.jpg"))
+        self.assertEqual(row["metrics"]["views"], 0)
+        self.assertEqual(row["metrics"]["coins"], 3)
+        self.assertIsNone(row["metrics"]["followers"])
+        self.assertIsNone(row["metrics"]["likes"])
+        self.assertEqual(row["cover"], "https://i0.hdslb.com/example.jpg")
+        self.assertEqual(row["published_at"], "2023-11-14T22:13:20+00:00")
+        self.assertEqual(row["analysis"]["segments"], [])
+        self.assertEqual(row["analysis"]["evidence_level"], "metadata")
+
+    def test_search_keeps_true_observations_and_current_terms(self):
+        query = {"scope": "keyword", "query": "Codex 教程"}
+        raw = {"type": "video", "bvid": self.vid, "title": '<em class="keyword">Codex</em> 入门', "duration": "223:7",
+               "favorites": 9, "review": 2, "video_review": 1, "play": "1万"}
+        payload = {"code": 0, "data": {"result": [raw, {"type": "ketang"}]}}
+        urls = []
+        def fetch(url):
+            urls.append(url)
+            return payload
+        term = keyword({"term": "研发工具", "category": "测试", "subcategory": "工具", "synonyms": ["Codex"]})
+        config = {"keywords": [term], "track_min_favorites": 8}
+        response = collect(query, config, fetch)
+        row = response["items"][0]
+        self.assertEqual(response["status"], "success")
+        self.assertEqual(response["response"], payload)
+        self.assertIn("keyword=Codex+", urls[0])
+        self.assertEqual(row["raw"]["title"], raw["title"])
+        self.assertEqual(row["title"], "Codex 入门")
+        self.assertEqual(row["duration_seconds"], 13387)
+        self.assertIsNone(row["metrics"]["views"])
+        self.assertEqual(row["metrics"]["comments"], 2)
+        self.assertEqual(row["analysis"]["matched_terms"], ["研发工具"])
+        self.assertEqual(row["analysis"]["demand_signals"][0]["favorites"], 9)
+        term["excludes"] = ["入门"]
+        self.assertEqual(collect(query, config, fetch)["items"][0]["analysis"]["matched_terms"], [])
+
+    def test_timestamped_text_requires_real_valid_segments(self):
+        source = dict(self.raw, subtitles=[{"from": 1.2, "to": 10.1, "content": "字幕示例"},
+                                          {"from": 49, "to": 55, "content": "超出时长"},
+                                          {"from": 20, "to": 25, "content": ""}])
+        row = normalize_record(source)
+        self.assertEqual(row["analysis"]["segments"], [{"start": 1.2, "end": 10.1, "evidence_text": "字幕示例"}])
+        self.assertEqual(normalize_record(dict(self.raw, subtitle={"list": [{"subtitle_url": "url"}]}))
+                         ["analysis"]["evidence_level"], "metadata")
+
+    def test_public_question_sample_evidence(self):
+        row = normalize_record(dict(self.raw, comments=[{"id": 123, "text": "怎么安装？"}, {"id": 123, "text": "怎么安装？"}],
+                                    danmaku_messages=["怎么入门？"], ugc_season={"title": "工具课"}))
+        signal = row["analysis"]["demand_signals"][0]
+        self.assertEqual(signal["sample_count"], 2)
+        self.assertEqual([entry["kind"] for entry in signal["sources"]], ["评论", "弹幕"])
+        self.assertEqual(signal["sources"][0]["source"], self.source)
+        self.assertEqual(row["analysis"]["series_evidence"]["title"], "工具课")
+
+    def test_denials_preserve_response_and_never_retry(self):
+        for code in (-352, -799):
+            calls = []
+            def fetch(url):
+                calls.append(url)
+                return {"code": code, "message": "来源限制"}
+            result = collect({"scope": "account", "target": "https://space.bilibili.com/1"}, {}, fetch)
+            self.assertEqual(result["status"], "blocked")
+            self.assertEqual(result["response"]["code"], code)
+            self.assertEqual(result["items"], [])
+            self.assertEqual(len(calls), 1)
+        def denied(url):
+            raise HTTPError(url, 429, "Too Many Requests", {}, None)
+        self.assertEqual(collect({"scope": "hot"}, {}, denied)["status"], "blocked")
+
+    def test_validate_source_id_and_partial_results(self):
+        for target in ("https://example.org/video/" + self.vid, "BV1"):
+            with self.assertRaises(ValueError):
+                normalize_record({"external_id": self.vid, "url": target, "title": "示例"})
+        def fetch(url):
+            return {"code": 0, "data": {"list": [self.raw, {}]}}
+        result = collect({"scope": "hot"}, {}, fetch)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(len(result["items"]), 1)
+        row = normalize_record({"external_id": self.vid, "url": self.source, "title": "示例", "metrics": {"coins": 2}})
+        self.assertEqual(row["metrics"]["coins"], 2)
+        wrong_video = {"scope": "snapshot", "target": "BV1PwxK64E8s"}
+        result = collect(wrong_video, {}, lambda url: {"code": 0, "data": self.raw})
+        self.assertEqual((result["status"], result["items"]), ("failed", []))
