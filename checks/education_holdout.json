@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "origin": "codex",
+  "annotator": "Codex",
+  "samples": [
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1KPkizvETN",
+      "category": "A",
+      "relevance": 85,
+      "reason": "明确以手把手演示介绍具体 AI 产品；材料以标题为主。"
+    },
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1Kk1CzYEEJ",
+      "category": "A",
+      "relevance": 92,
+      "reason": "有面向初学者的下载、安装和使用教程。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7708649221955636531",
+      "category": "A",
+      "relevance": 94,
+      "reason": "为小白讲解八个 AI 核心概念。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7714500764169304015",
+      "category": "A",
+      "relevance": 86,
+      "reason": "明示四步 AI 入门方法，受众清晰。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:10878202550bbbf922d1872ab8ac87272ec1fb51ba1f61195752ed3c5f3ba59c",
+      "category": "A",
+      "relevance": 78,
+      "reason": "官方面向企业法律团队的教学研讨，涉及 AI 工作流应用。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:11608d311d0047796796c8a9dbfb8536ab8ca24d06e0399d24ff383d018c7550",
+      "category": "B",
+      "relevance": 73,
+      "reason": "谷歌官方 AI 分类下的功能更新，展示出行场景的产品用法。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "6a34d190000000002102320a",
+      "category": "A",
+      "relevance": 93,
+      "reason": "面向普通人的 AI 学习起点和认知路线。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "6a4b7bda000000001700aab7",
+      "category": "A",
+      "relevance": 96,
+      "reason": "明确面向零基础的智能体实战学习路线与开源资料。"
+    },
+    {
+      "kind": "scenario",
+      "title": "高校研究团队发表大模型推理芯片对比报告，给出吞吐量测试条件和误差范围。",
+      "category": "C",
+      "relevance": 70,
+      "reason": "技术研究可用于解释性能测量，但材料不是直接授课。"
+    },
+    {
+      "kind": "scenario",
+      "title": "周末城际列车时刻调整，车站发布了新版停靠时间表。",
+      "category": "E",
+      "relevance": 0,
+      "reason": "铁路运行信息没有 AI 相关事实或教学材料。"
+    }
+  ]
+}
