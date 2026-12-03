@@ -9,7 +9,7 @@ const groups=[
 const titles=Object.fromEntries(groups.flatMap(([,routes])=>routes));
 const productionPages=new Set(["topics","scripts","seedance","production","retrospective"]);
 const intelligencePages=new Set(Object.keys(titles).filter(id=>!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
-const legacy=new Set(["content","keywords","settings","news","governance","hotspots","valueScores"]);
+const legacy=new Set(["collectionOverview","content","keywords","settings","news","governance","hotspots","valueScores"]);
 const platformNames={douyin:"抖音",bilibili:"哔哩哔哩",xiaohongshu:"小红书",weibo:"微博",webintel:"行业资讯"};
 const categories={A:"A · 直接教培",B:"B · 模型与工具",C:"C · 技术与行业",D:"D · 教学关联",E:"E · 仅监控"};
 const periods={all:"所有时间",today:"今日", "1d":"近 24 小时","7d":"近 7 天","30d":"近 30 天"};
@@ -38,7 +38,7 @@ function safeLink(url,title){
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
 function route(id){if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
-function handles(id){return intelligencePages.has(id)||productionPages.has(id);}
+function handles(id){return intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
   const current=document.documentElement.dataset.theme||"light";
@@ -64,7 +64,7 @@ function navigation(page,oldNav){
   if(nav.dataset.active!==page){
     chartObserver?.disconnect();
     const main=groups.map(([name,items])=>`<div class="ops-nav-group"><span class="ops-nav-label">${name}</span>${items.map(([id,label])=>`<a href="#${id}" class="navbtn" aria-current="${page===id?"page":"false"}"><i aria-hidden="true"></i>${label}</a>`).join("")}</div>`).join("");
-    const extra=oldNav.filter(([id])=>legacy.has(id)).map(([id,,label])=>`<a class="navbtn" href="#${id}" aria-current="${page===id?"page":"false"}">${html(label)}</a>`).join("");
+    const extra=[["collectionOverview","","采集状态与每日行动"],...oldNav.filter(([id])=>legacy.has(id))].map(([id,,label])=>`<a class="navbtn" href="#${id}" aria-current="${page===id?"page":"false"}">${html(label)}</a>`).join("");
     nav.innerHTML=main+`<details class="ops-more" ${wasOpen||legacy.has(page)?"open":""}><summary>专项工具</summary>${extra}</details>`;
     nav.dataset.active=page;
     document.body.classList.remove("rail-open");$("#ops-menu").setAttribute("aria-expanded","false");
@@ -157,12 +157,38 @@ function sourceDetail(source){
     <small>${txt(platformNames[source.platform]||source.platform)} · 观测 ${clockTime(source.observed_at)}</small><small>上次成功 ${clockTime(source.last_success_at)}</small>
     <div class="ops-actions">${source.evidence_id?btn("查看采集证据","evidence",source.evidence_id,"link"):""}${isVerified?tag("已核验","ops-fresh"):canVerify?button("核验这次观测","verify",String(idx),"link"):""}</div></article>`;
 }
+function scoreEvidence(refs){
+ if(!Array.isArray(refs)||!refs.length)return '<span class="minor">暂无可核实的分项证据</span>';
+ return `<details class="ops-score-evidence"><summary>查看证据（${refs.length}）</summary>${refs.map(ref=>{
+   const original=safeLink(ref.original_url||ref.url,"原始内容");
+   const source=ref.source_url&&ref.source_url!==(ref.original_url||ref.url)?safeLink(ref.source_url,"采集来源"):null;
+   const inspect=ref.evidence_id?btn("查看采集证据","evidence",ref.evidence_id,"link"):null;
+   const links=[original,source,inspect].filter(v=>v&&v!=="—").join(" · ");
+   const metadata=[platformNames[ref.platform]||ref.platform,ref.field?("字段 "+ref.field):null,
+     ref.snapshot_id!=null?("快照 "+ref.snapshot_id):null,Number.isFinite(ref.observed_at)?clockTime(ref.observed_at):null];
+   if(ref.metric)metadata.push(metricName(ref.metric)+(Number.isFinite(ref.raw_value)?" "+num(ref.raw_value):""));
+   if(Number.isFinite(ref.sample_size))metadata.push(num(ref.sample_size)+" 个样本");
+   return `<div class="ops-score-proof"><small>${metadata.filter(Boolean).map(html).join(" · ")||"来源记录"}</small>${ref.quote||ref.question?`<blockquote>${html(ref.quote||ref.question)}</blockquote>`:""}${links?`<div>${links}</div>`:""}</div>`;
+ }).join("")}</details>`;
+}
 function detailScores(score){
-  if(!score)return info("该事件尚无匹配当前版本的评分。");
-  const factors=Object.entries(score.factors||{}).map(([key,f])=>[html(valueFactorNames[key]||key),num(f.value),Number.isFinite(f.effective_weight)?num(f.effective_weight)+"%":"—",txt(f.reason)]);
-  const indicators=Object.entries(score.indicators||{}).map(([key,v])=>[html(valueIndicatorNames[key]||key),num(v.value),txt(v.reason)]);
-  return `<p>综合分 ${scoreTag(score.total_score)} · 置信度 ${num(score.confidence)}</p><p>计算于 ${clockTime(score.computed_at)}</p>`+
-    table(["评分项","分数","有效权重","依据"],factors,"暂无分项")+`<h4>独立指标</h4>`+table(["指标","分数","依据"],indicators,"暂无独立指标")+`<p>${listText(score.gate_reasons)}</p>`;
+ if(!score)return info("该事件尚无匹配当前版本的评分。");
+ const weight=n=>Number.isFinite(n)?num(n)+"%":"—";
+ const factors=Object.entries(score.factors||{}).map(([key,f])=>[html(valueFactorNames[key]||key),num(f.value),weight(f.weight),weight(f.effective_weight),txt(f.reason)+scoreEvidence(f.evidence)]);
+ const indicators=Object.entries(score.indicators||{}).map(([key,v])=>[html(valueIndicatorNames[key]||key),num(v.value),txt(v.reason)+scoreEvidence(v.evidence)]);
+ const provenance={preview:"实时预览，尚未保存为评分运行",recorded:"已保存的评分运行"}[score.mode]||"来源待核验";
+ const missing=(score.missing||[]).map(k=>valueFactorNames[k]||k);
+ return `<p>综合分 ${scoreTag(score.total_score)} · 置信度 ${num(score.confidence)}</p><dl class="ops-facts">
+   <dt>评分来源</dt><dd>${html(provenance)}</dd><dt>计算时间</dt><dd>${clockTime(score.computed_at)}</dd>
+   <dt>算法版本</dt><dd>${txt(score.algorithm_version)}</dd><dt>策略版本</dt><dd>${txt(score.policy_id)}</dd>
+   <dt>热点版本</dt><dd>${txt(score.card_version)}</dd>${score.run_id?`<dt>运行 ID</dt><dd>${txt(score.run_id)}</dd>`:""}
+   <dt>完整性</dt><dd>${txt(valueStatuses[score.status])}</dd><dt>缺失项</dt><dd>${score.missing?missing.map(html).join("、")||"无":"—"}</dd></dl>`+
+   table(["评分项","分数","配置权重","有效权重","依据与证据"],factors,"暂无分项")+`<h4>独立指标</h4>`+
+   table(["指标","分数","依据与证据"],indicators,"暂无独立指标")+`<h4>门禁依据</h4><p>${listText(score.gate_reasons)}</p>`;
+}
+function courseMatch(d){
+ const signal=d.score?.factors?.acquisition;
+ return `<h4>课程匹配</h4><p>暂无已登记、可核实的自有课程映射。</p>${signal?`<p>课程获客潜力 ${num(signal.value)} · ${txt(signal.reason)}</p>${scoreEvidence(signal.evidence)}`:""}`;
 }
 function observedTrend(d){
   const series=d.trend||[];
@@ -178,7 +204,7 @@ function summaryTab(d){
     <dt>上次成功</dt><dd>${clockTime(c.last_success_at)}</dd><dt>风险</dt><dd>${listText(c.risks)}</dd></dl>
     <h4>事件摘要</h4><p>${txt(c.summary,"尚无可核实的摘要。")}</p><h4>推荐动作</h4>${actionHelp(c)}
     <h4>用户真实问题</h4>${questions.length?questions.map(q=>`<p>${html(q.question)} · ${safeLink(q.url||q.source_url,"查看来源")}</p>`).join(""):info("尚无可核实的公开提问。")}
-    <h4>制作进度</h4><p>${txt(c.production_state)} · 负责人 ${txt(c.owner)}</p><h4>运营备注</h4><p class="ops-note">${txt(m.note,"暂无备注")}</p>`;
+    ${courseMatch(d)}<h4>制作进度</h4><p>${txt(c.production_state)} · 负责人 ${txt(c.owner)}</p><h4>运营备注</h4><p class="ops-note">${txt(m.note,"暂无备注")}</p>`;
 }
 function detailBody(){
   const d=state.detail,c=d?.card;
@@ -213,7 +239,8 @@ function applyBody(data,queue,errorQueue){
  const title=titles[state.view];
  const intro=`<div class="ops-intro"><div class="ops-breadcrumb">情报工作台 <span>/</span> ${html(title)}</div><div class="ops-intro-line"><h1>${html(title)}</h1>${button("刷新数据","reload")}</div></div>`;
  const queueHTML=state.view==="overview"?(errorQueue?section("生产队列",info("生产队列读取失败："+errorQueue)+button("重试","reload")):window.Production14?.queueHTML(queue)||section("生产队列",info("暂无生产记录。"))):"";
- const container=`<div class="ops-grid"><div>${ranking(data)}${trendChart(data)}</div><div class="ops-detail-panel">${section("热点详情",'<div id="ops-detail"></div>')}</div></div>`;
+ const report=state.view==="overview"?trendChart(data)+ranking(data):ranking(data)+trendChart(data);
+ const container=`<div class="ops-grid"><div>${report}</div><div class="ops-detail-panel">${section("热点详情",'<div id="ops-detail"></div>')}</div></div>`;
  root().innerHTML=intro+filterForm(data)+(state.view==="overview"?kpis(data):"")+container+queueHTML;
  if(queueHTML&&!errorQueue)window.Production14?.bind(root());
  drawDetail();
@@ -222,6 +249,12 @@ function applyBody(data,queue,errorQueue){
  if(chart){const plot=()=>plotTrend(chart,data.trend);plot();chartObserver=new ResizeObserver(()=>{if(chart.isConnected)plot();});chartObserver.observe(chart); }
 }
 async function show(view){
+ if(view==="collectionOverview"){
+   state.epoch++;state.view=view;
+   try{await loadLegacyData();if(S.page===view)root().innerHTML=home();}
+   catch(e){if(S.page===view)root().innerHTML=info("采集状态读取失败："+e.message,"error")+button("重试","reload");}
+   return;
+ }
  if(productionPages.has(view)){
    state.epoch++;state.view=view;
    try{return await window.Production14.section(view);}catch(e){if(S.page===view)root().innerHTML=info("制作工作台读取失败："+e.message,"error")+button("重试","reload");return;}
@@ -268,8 +301,7 @@ function savePreset(){
    d=>api("dashboard/presets","POST",{name:d.name,filters}));
 }
 async function exportRows(){
- const draft=formFilters();if(!root().querySelector("#ops-filters").reportValidity())return;
- const data=await api("dashboard/export?"+params({...draft,view:state.view}));
+ const data=await api("dashboard/export?"+params({...state.filters,view:state.view}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download="热点数据-"+state.view+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

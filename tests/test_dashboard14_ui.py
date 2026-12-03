@@ -14,6 +14,12 @@ from tests.test_guest_lists import CHROME, ROOT, QuietHandler
 @unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
 class Dashboard14UITest(unittest.TestCase):
     def test_operations_filters_evidence_and_navigation(self):
+        self.check_layout("400,840")
+
+    def test_desktop_trends_and_ranking_visible(self):
+        self.check_layout("1536,960")
+
+    def check_layout(self, dimensions):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             page = (ROOT / "web/index.html").read_text().replace(
@@ -33,7 +39,7 @@ class Dashboard14UITest(unittest.TestCase):
                 try:
                     proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
                                            "--no-first-run", f"--user-data-dir={folder}/profile",
-                                           "--window-size=400,840", "--virtual-time-budget=7500", "--dump-dom",
+                                           f"--window-size={dimensions}", "--virtual-time-budget=7500", "--dump-dom",
                                            f"http://127.0.0.1:{server.server_port}/#overview"],
                                           capture_output=True, text=True, timeout=30, check=True)
                 finally:
@@ -64,8 +70,10 @@ window.fetch=async(url,opts={})=>{
     page:Number(p.get('page')||1),pages:2,options,kpis:{today:0,today_education:0,potential:1,total:26},
     distribution:{platform:[{label:'bilibili',count:2}]},trend:[{date:'2026-12-01',count:2},{date:'2026-12-02',count:4}]};
   else if(k==='dashboard/presets')result={items:presets};
-  else if(k==='dashboard/events/ev')result={card:record,meta:{favorite,note},score:{factors:{relevance:{value:0,effective_weight:25}},
-    indicators:{},confidence:0.4},sources:[source,{...source,original_url:'javascript:alert(1)'}],
+  else if(k==='dashboard/events/ev')result={card:record,meta:{favorite,note},score:{mode:'preview',algorithm_version:'test-v1',policy_id:'policy-1',card_version:'card-1',missing:['growth'],
+    factors:{relevance:{value:0,weight:25,effective_weight:50,evidence:[{...source,url:source.original_url,field:'title',quote:'测试引用 <img>'}]},
+    acquisition:{value:null,weight:15,reason:'未找到报名资料',evidence:[]}},
+    indicators:{platform_heat:{value:15,reason:'平台内样本',evidence:[{...source,url:source.original_url,sample_size:3}]}},confidence:0.4},sources:[source,{...source,original_url:'javascript:alert(1)'}],
     real_questions:[],trend:[{platform:'bilibili',metric:'views',growth_percentile:0,
     native_percentile:80,points:[{at:20,value:0,evidence_id:'e'}]}]};
   return {ok:true,status:200,json:async()=>result};
@@ -76,11 +84,24 @@ window.addEventListener('load',async()=>{
   const check=(v,s)=>{if(!v)throw Error(s);};
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
-    check(document.querySelectorAll('.ops-nav-group a').length===18 && one('a[href="#valueScores"]'),'主导航与专项入口');
+    check(document.querySelectorAll('.ops-nav-group a').length===18 && one('a[href="#valueScores"]') && one('a[href="#collectionOverview"]'),'主导航与专项入口');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
+    check(!!(one('.ops-analytics').compareDocumentPosition(one('.ops-rank'))&Node.DOCUMENT_POSITION_FOLLOWING),'首页先展示趋势和平台分布');
+    if(innerWidth>=1200)check(one('.ops-analytics').getBoundingClientRect().bottom<innerHeight&&one('.ops-rank').getBoundingClientRect().top<innerHeight&&
+      one('#ops-detail h3').getBoundingClientRect().bottom<innerHeight,'桌面首屏趋势、分布、主榜、详情');
     check(!btn('merge')&&btn('note'),'编辑权限');
     one('#ops-menu').click();check(one('body').classList.contains('rail-open'),'手机导航');
     one('#ops-theme').click();check(localStorage.getItem('edu-dashboard-theme')==='dark','主题记忆');
+    check(one('#ops-detail').textContent.includes('自有课程映射')&&one('#ops-detail').textContent.includes('未找到报名资料'),'无依据不匹配课程');
+    one('[data-ops="tab"][data-id="score"]').click();
+    check(one('#ops-detail').textContent.includes('实时预览')&&one('#ops-detail').textContent.includes('test-v1')&&
+      one('#ops-detail').textContent.includes('policy-1')&&one('#ops-detail').textContent.includes('热度增长速度'),'评分来源版本和缺失项');
+    check(one('#ops-detail tbody tr').cells[2].textContent==='25%'&&one('#ops-detail tbody tr').cells[3].textContent==='50%','配置及实际权重');
+    const evidence=one('#ops-detail .ops-score-evidence');evidence.querySelector('summary').click();
+    check(evidence.open && evidence.textContent.includes('测试引用 <img>')&&evidence.textContent.includes('快照 2')&&
+      !evidence.querySelector('img')&&evidence.querySelector('a').href===source.original_url&&
+      evidence.querySelector('[data-action=evidence]').dataset.id==='test-e','可验证评分证据和转义');
+    one('[data-ops="tab"][data-id="detail"]').click();
     btn('favorite').click();await wait(()=>btn('favorite')?.textContent==='取消收藏');check(one('.ops-rank').textContent.includes('已收藏'),'主榜收藏同步');
     btn('note').click();one('#modal form').elements.note.value='已核对';
     one('#modal form').requestSubmit();await wait(()=>one('.ops-rank').textContent.includes('有备注')&&one('.ops-note')?.textContent==='已核对');
@@ -102,11 +123,13 @@ window.addEventListener('load',async()=>{
     document.dispatchEvent(new CustomEvent('production14-saved',{detail:{event_id:'ev'}}));
     await wait(()=>calls.filter(x=>x[0]==='dashboard/production').length>callsBefore);
     await wait(()=>one('#ops-detail h3')&&one('#ops-filters').elements.q.value==='工具');
-    btn('export').click();await wait(()=>calls.some(x=>x[0]==='dashboard/export'));
+    one('#ops-filters').elements.q.value='未应用的变更';btn('export').click();
+    await wait(()=>calls.some(x=>x[0]==='dashboard/export'&&new URLSearchParams(x[1]).get('q')==='工具'));
     const f2=one('#ops-filters');f2.elements.q.value='空列表';f2.requestSubmit();await wait(()=>one('.ops-grid')?.textContent.includes('没有热点'));
     btn('reset').click();await wait(()=>one('#ops-detail h3'));
     await action('nav','rising');check(one('#workspace h1').textContent==='飙升榜'&&location.hash==='#rising','专项路由');
     await action('nav','topics');check(one('#workspace').textContent==='topics','制作独立入口');
+    await action('nav','collectionOverview');check(one('#workspace').textContent.includes('平台采集状态')&&one('#workspace').textContent.includes('每日行动'),'既有采集总览');
     role='viewer';await action('nav','overview');await refresh();
     check(!btn('note')&&!btn('preset-save')&&btn('produce')&&!btn('merge'),'只读权限');
     check(document.documentElement.scrollWidth<=innerWidth,'手机横向溢出');
