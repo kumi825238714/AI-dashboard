@@ -41,6 +41,8 @@ def overview(c):
         good=c.execute("select at from collection_status where platform=? and status in ('success','partial') and count>0 order by at desc limit 1",(p,)).fetchone()
         entry=dict(row) if row else {"platform":p,"status":"idle","message":"尚未运行"}
         entry["last_success"]=good[0] if good else None
+        entry["last_success_at"]=entry["last_success"]
+        entry["quality_status"]=insights.source_quality(entry["status"],entry["last_success_at"],stamp(),config(c)["governance"]["stale_hours"])
         entry["stale"]=bool(good and row and row["status"] in ("blocked","failed","partial"))
         entry["content_count"]=c.execute("select count(*) from raw_content where platform=?",(p,)).fetchone()[0]
         feeds.append(entry)
@@ -205,6 +207,24 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path.startswith("/api/governance/"):
+            from . import entities, events, quality
+            if path == "/api/governance/events":
+                return events.listing(c)
+            if path.startswith("/api/governance/content/"):
+                cid = path.rsplit("/", 1)[-1]
+                as_of = jobs.observed(float(query["at"][0])) if "at" in query else None
+                return {"quality":quality.get(c,cid,as_of), "windows":quality.windows(c,cid,as_of),
+                        "percentile":quality.percentiles(c,cid,as_of=as_of)}
+            if path.startswith("/api/governance/records/"):
+                kind = path.rsplit("/",1)[-1]
+                records = entities.list_records(c,kind)
+                if kind == "content_item":
+                    for record in records:
+                        state = quality.get(c, record["id"])
+                        record["collection_status"] = record["data_quality_status"]
+                        record.update(data_quality_status=state["status"],last_success_at=state["last_success_at"])
+                return records
         if path=="/api/overview":
             return dict(overview(c),role=role)
         if path=="/api/content":
@@ -295,6 +315,18 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("delete from provider_hold where provider='dataxapi' and until is null")
             return result
         with s.tx() as c:
+            if path == "/api/governance/events/rebuild":
+                from . import events
+                events.rebuild(c,config(c))
+                return {"saved":True}
+            if path == "/api/governance/events/decision":
+                from . import events
+                events.decision(c,data.get("action"),data.get("left"),data.get("right"))
+                events.rebuild(c, config(c))
+                return {"saved":True}
+            if path.startswith("/api/governance/records/"):
+                from . import entities
+                return {"record":entities.record(c,path.rsplit("/",1)[-1],data)}
             if path=="/api/tasks":
                 return {"id":jobs.create(c,data["kind"],data.get("input",{}),data.get("dependencies",[]))}
             if path=="/api/creation-pipeline":

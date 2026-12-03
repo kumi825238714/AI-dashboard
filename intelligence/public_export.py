@@ -12,7 +12,8 @@ from urllib.parse import unquote, urlsplit
 
 from .bilibili import VIDEO_ID
 from .catalog import PLATFORMS
-from .insights import snapshot_metrics
+from .insights import snapshot_metrics, source_quality
+from .store import config
 from .webintel import SOURCES, valid_article_url
 from .xiaohongshu import NOTE_ID
 
@@ -160,6 +161,7 @@ def build_snapshot(db_path):
             rates = snapshot_metrics(metrics, None, at, None)["rates"]
             item["snapshots"].append({"at": at, "metrics": metrics, "rates": rates})
 
+        stale_hours = config(db)["governance"]["stale_hours"]
         for platform, source in sources.items():
             row = db.execute("""
                 SELECT status, at FROM collection_status WHERE platform=?
@@ -168,6 +170,10 @@ def build_snapshot(db_path):
             if row:
                 source["status"] = row["status"] if row["status"] in SOURCE_STATES else "unknown"
                 source["at"] = _number(row["at"])
+            last = db.execute("""select max(at) from collection_status where platform=? and
+                                 status in ('success','partial') and count>0""",(platform,)).fetchone()[0]
+            source["last_success_at"] = _number(last)
+            source["quality_status"] = source_quality(source["status"],last,time.time(),stale_hours)
 
         keywords = []
         for row in db.execute("""

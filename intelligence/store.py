@@ -61,6 +61,7 @@ class Store:
     def __init__(self, path):
         self.path = str(Path(path).resolve())
         Path(self.path).parent.mkdir(parents=True,exist_ok=True)
+        from . import events, entities
         with self.connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(SCHEMA + taxonomy.SCHEMA)
@@ -76,6 +77,11 @@ class Store:
                 for obj in catalog.seed_terms():
                     con.execute("insert into keywords values(?,?,?)",(uid(),obj["term"],pack(obj)))
             taxonomy.bootstrap(con)
+        with self.connect() as con:
+            con.executescript(events.SCHEMA + entities.SCHEMA)
+        with self.tx() as con:
+            if con.execute("select 1 from raw_content limit 1").fetchone() and not con.execute("select 1 from hotspot_event limit 1").fetchone():
+                events.rebuild(con, config(con))
 
     @contextmanager
     def connect(self):
@@ -102,7 +108,12 @@ class Store:
         with self.tx() as c:
             if "douyin_growth" not in obj:
                 obj = dict(obj, douyin_growth=config(c)["douyin_growth"])
-            c.execute("update settings set body=? where id=1",(pack(catalog.settings(obj)),))
+            updated = catalog.settings(obj)
+            previous = config(c)
+            c.execute("update settings set body=? where id=1",(pack(updated),))
+            if previous["governance"] != updated["governance"]:
+                from . import events
+                events.rebuild(c, updated)
 
     def set_keyword(self,obj,kid=None):
         obj = catalog.keyword(obj)
@@ -124,6 +135,7 @@ class Store:
 def config(c):
     obj = json.loads(c.execute("select body from settings where id=1").fetchone()[0])
     obj.setdefault("douyin_growth", catalog.DEFAULT_SETTINGS["douyin_growth"].copy())
+    obj["governance"] = {**catalog.DEFAULT_SETTINGS["governance"], **obj.get("governance", {})}
     obj.setdefault("web_monitor", catalog.DEFAULT_SETTINGS["web_monitor"].copy())
     return obj
 

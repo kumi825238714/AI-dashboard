@@ -339,6 +339,9 @@ def record_collection(c,task,data,result,cfg):
         message+=f"；字段校验拒绝 {skipped} 条"
     scope = "feed/" + data["source"] if p == "webintel" and data.get("source") else data.get("scope","import")
     c.execute("insert into collection_status values(?,?,?,?,?,?,?,?)",(task,p,scope,status,message,count,at,eid))
+    if count:
+        from . import events
+        events.rebuild(c, cfg)
     return status,{"snapshots_added":count,"received":len(result.get("items",[])),"message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
 
 def collect(store,task,kind,data,cfg,terms,fetch):

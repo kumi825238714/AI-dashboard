@@ -112,3 +112,18 @@ python3 app.py work --limit 1
 ```
 
 `GET /api/web-intelligence` 提供来源目录和情报清单。经授权的行业媒体、知乎和微信公众号文章可通过同一 `import` 入口选择 `webintel` 平台导入；每条提供 title、url，可选 author、description、含时区的 published_at，以及经核实的 original_url。记录同一原文的转载会归于同一条选题线索，并保留各自出处。
+
+## 数据治理与历史库
+
+“数据治理”显示同一事件的来源、首次观测平台、平台数及待审候选。管理员可合并或拆分两条内容，保留原始链接和人工决定。来源详情附带 1 小时、6 小时、24 小时、7 天、30 天的历史窗口、实际观测跨度与平台内百分位。没有合格基准的指标显示为空。
+
+| 接口 | 用途 |
+|---|---|
+| `GET /api/governance/content/{id}?at=Unix秒` | 截止指定时间的质量、最近成功观测、历史变化、原生指标百分位 |
+| `GET /api/governance/events` | 事件成员、置信度依据与待人工复核的近似项 |
+| `POST /api/governance/events/decision` | 管理员提交 action 为 merge 或 split 的两个内容 ID（left、right） |
+| `POST /api/governance/events/rebuild` | 按当前阈值及已保存的人工决定复算 |
+| `GET /api/governance/records/{实体名}` | 查看统一内容、快照和生产实体 |
+| `POST /api/governance/records/storyboard`、`.../publish_metric` | 管理员记录分镜或已经发生的发布指标；要求来源与脚本版本 |
+
+调度设置可修改新鲜度、窗口容差、事件阈值与特征权重。来源不足或过期的内容保留在看板，自动行动建议只使用质量门槛内的候选。发布指标登记只写入观测记录。

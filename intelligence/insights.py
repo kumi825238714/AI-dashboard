@@ -9,6 +9,14 @@ from .store import config, keywords, stamp
 
 INTERACTION_FIELDS = ("likes", "comments", "favorites", "shares")
 
+def source_quality(status, last_success, as_of, stale_hours):
+    if status in ("blocked", "failed"):
+        return "failed"
+    if status == "partial" or last_success is None:
+        return "partial"
+    return "stale" if as_of - last_success > stale_hours * 3600 else "fresh"
+
+
 def searchable(obj):
     keys = ("title","description","summary","body","text","tags","topics","publisher_label","publisher_context")
     return " ".join(" ".join(str(e) for e in x) if isinstance(x,list) else str(x or "") for x in (obj.get(k) for k in keys))
@@ -111,6 +119,10 @@ def report(con, kind):
             score+=cfg["growth_weight"]
         if signals:
             score+=cfg["demand_weight"]
+        if kind in ("topics", "daily"):
+            from . import quality
+            finding = quality.get(con, row["id"])
+            ref = dict(ref, quality=finding["status"], auto_eligible=finding["auto_eligible"])
         selections.append(dict(ref,score=score,terms=[k["term"] for k in matched],priority=max(k["priority"] for k in matched),
                                idea="围绕「"+matched[0]["term"]+"」设计一个面向初学者的原创演示"))
     selections.sort(key=lambda item:-item["score"])
@@ -127,8 +139,8 @@ def report(con, kind):
     statuses = list(con.execute("""select platform,status,message from collection_status where rowid in
         (select max(rowid) from collection_status group by platform,scope)"""))
     actions = []
-    if selections:
-        item=selections[0]
+    item=next((candidate for candidate in selections if candidate.get("auto_eligible")),None)
+    if item:
         actions.append({"action":item["idea"]+"，提交选题审核","source":item})
     for s in statuses:
         if s["status"] in ("blocked","failed","partial"):

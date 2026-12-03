@@ -153,6 +153,7 @@ function home() {
     const title = el("h3");
     title.append(brand(id));
     card.append(title, el("span", states[status], "badge " + status),
+      el("p", source?.quality_status ? "导出时质量 "+({fresh:"新鲜",stale:"已过期",failed:"失败",partial:"部分可用"}[source.quality_status]||"未知")+" · 上次成功 "+date(source.last_success_at) : ""),
       el("p", fmt(source?.content_count ?? 0) + " 条内容 · " + date(source?.at)),
       button("浏览" + name + "情报", () => { platform = id; search = ""; navigate("content"); }, "link"));
     feeds.append(card);

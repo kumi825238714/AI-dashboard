@@ -16,6 +16,9 @@ DEFAULT_SETTINGS = {
                        "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
     "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
     "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
+    "governance": {"event_window_hours":72, "event_candidate_threshold":0.52, "event_auto_threshold":0.88,
+                   "window_tolerance_ratio":0.10, "stale_hours":48, "min_confidence":0.75,
+                   "event_weights":{"title":30,"semantic":45,"entities":10,"keywords":10,"time":5}},
     "web_monitor": {"sources": [], "minutes": 360, "limit": 30},
     "douyin_growth": {"min_window_minutes": 60, "min_interactions_per_hour": 100},
     "low_follower_limit": 10000, "priority_weight": 1, "growth_weight": 1, "demand_weight": 1,
@@ -60,6 +63,21 @@ def keyword(obj):
 
 def settings(obj):
     result = {}
+    gov = {**DEFAULT_SETTINGS["governance"], **obj.get("governance", {})}
+    result["governance"] = {key:integer(gov[key],1,8760) for key in ("stale_hours","event_window_hours")}
+    for key in ("window_tolerance_ratio","min_confidence","event_candidate_threshold","event_auto_threshold"):
+        value = gov[key]
+        if type(value) not in (int,float) or not 0 <= value <= (0.5 if key=="window_tolerance_ratio" else 1):
+            raise ValueError("数据治理阈值超出范围")
+        result["governance"][key] = value
+    if not isinstance(gov["event_weights"], dict):
+        raise ValueError("事件权重需要键值配置")
+    weights = {k:integer(gov["event_weights"].get(k, v),0,100) for k,v in DEFAULT_SETTINGS["governance"]["event_weights"].items()}
+    if not any(weights.values()):
+        raise ValueError("事件特征至少需要一个正权重")
+    result["governance"]["event_weights"] = weights
+    if gov["event_candidate_threshold"] >= gov["event_auto_threshold"]:
+        raise ValueError("待审核阈值应小于自动合并阈值")
     from .webintel import SOURCES
     web = obj.get("web_monitor", DEFAULT_SETTINGS["web_monitor"])
     sources = strings(web["sources"])

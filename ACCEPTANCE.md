@@ -172,3 +172,13 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 独立库真实网络任务分别为 OpenAI 动态 `b30e532befd446beadea3a9aaed1114c` 30 条、Google AI `e91c7a52e54c4c319dc5644fc0a8b1f0` 20 条、OpenAI Codex 官方 GitHub 发行版 `856bae98e2b9422499fe24d8444c7066` 10 条、千问 Qwen Code 官方 GitHub 发行版 `72052713518140d3877bf4017c1c9a20` 10 条。70 条均含发布时间，4 个原始返回可追溯，39 条命中当前教培词库；待分类者保留原文。微信公众号、知乎和媒体支持合法授权文章导入，未开展登录采集或全站抓取。
 
 全量测试 89 项通过，运营端、公开端 JavaScript 语法检查通过。临时 HTTP 服务的只读角色实际收到 HTTP 200、70 条资讯、39 条教培选题。静态发布包在独立真实库上导出 70 条一手资讯，本轮未上线。可复查的隔离证据保存在 `data/acceptance-20261204/`，其中 07-web.sqlite 为四个来源的原始采集库快照。
+
+### 08 数据治理与历史数据库
+
+迁移沿用 raw_content 和 metric_snapshot，新增 content_item 统一视图、hotspot_event 及成员／候选／人工决定表。production_task、topic、script、prompt 复用已有任务与输出，增加草稿版本归档、storyboard 和 publish_metric。实现集中于 intelligence/events.py、quality.py、entities.py，接入 store、catalog、jobs、insights、service、本机看板和公开源状态。接口及配置见 README 的“数据治理与历史库”。
+
+在主库的独立副本 `data/acceptance-20261204/08-governance.sqlite` 上应用迁移，47 条主记录、65 张指标快照。真实 B 站原始返回按原时间重复导入任务 `49906bb9888444ab81d09895e1ca3682`，任务成功、新增快照 0、主记录数及快照数不变。SQLite 完整性检查通过，外键异常 0。47 条社交内容有缺失字段，均显示 partial；有 15 个可算的 1 小时窗口。例如快照 33 至 55 实际间隔 3601.46 秒，播放净增 76。当前样本没有 6／24 小时、7／30 天真实历史基准，返回空值及原因。
+
+在独立内存副本复查，社交库 47 条内容生成 47 个事件，真实资讯库 70 条生成 70 个事件、54 对待审候选。两个真实库均未出现达到自动阈值的跨平台同题，自动合并、人工拆分及重建持久性由专门的隔离样本检验。一小时窗口、来源、质量、百分位和审核权限均可经 API 复核。
+
+最终全量测试 111 项通过，两个前端脚本语法检查通过。抖音视频 7706200422771428635 的点赞 26565，在 7 条同平台同类型样本中为 P83.33，算法版本 native-observations-v1。旧库可映射 30 条已有选题候选，既有分镜和发布表现均为空；版本归档与新增分镜、发布观测通过隔离用例实际写读。
