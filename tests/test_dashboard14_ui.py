@@ -1,0 +1,108 @@
+"""Exercise the module 14 operator interface and its HTTP contract in an isolated Chrome profile."""
+from functools import partial
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+from tests.test_guest_lists import CHROME, ROOT, QuietHandler
+
+
+@unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
+class Dashboard14UITest(unittest.TestCase):
+    def test_operations_filters_evidence_and_navigation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            page = (ROOT / "web/index.html").read_text().replace(
+                '<script defer src="/production14.js">', '<script src="/fixture.js"></script><script defer src="/production14.js">')
+            (folder / "index.html").write_text(page)
+            (folder / "fixture.js").write_text(FIXTURE)
+            for name in ("app.js", "style.css", "dashboard14.js", "dashboard14.css"):
+                shutil.copyfile(ROOT / "web" / name, folder / name)
+            (folder / "production14.css").write_text("")
+            (folder / "production14.js").write_text(
+                "window.Production14={queueHTML:()=>'<h2>待确认选题</h2>',bind:()=>{},"
+                "open:id=>{document.body.dataset.production=id;},"
+                "section:kind=>{document.querySelector('#workspace').textContent=kind;}};")
+            handler = partial(QuietHandler, directory=folder)
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
+                                           "--no-first-run", f"--user-data-dir={folder}/profile",
+                                           "--window-size=400,840", "--virtual-time-budget=7500", "--dump-dom",
+                                           f"http://127.0.0.1:{server.server_port}/#overview"],
+                                          capture_output=True, text=True, timeout=30, check=True)
+                finally:
+                    server.shutdown()
+            self.assertIn('data-dashboard-test="passed"', proc.stdout, proc.stdout[-2600:])
+
+
+FIXTURE = """
+let role='editor', writes=[], calls=[], presets=[], favorite=false;
+const record={id:'ev',title:'测试 <img> 人工智能课堂',platforms:['bilibili'],first_seen:10,last_seen:20,
+  total_score:76,category:'A',confidence:0.8,relevance:80,demand:null,growth_percentile:0,quality:'partial',
+  lifecycle:'首次观测',last_success_at:20,risks:[],action:'人工核实',audience:['零基础学习者'],knowledge_points:[]};
+const source={content_id:'bilibili:one',snapshot_id:2,evidence_id:'test-e',platform:'bilibili',
+  original_url:'https://www.bilibili.com/video/av123',title:'隔离证据',observed_at:22,quality:'fresh'};
+const options={platforms:['bilibili'],categories:['A','B','C','D','E'],windows:['all','today','1d','7d','30d'],
+  lifecycles:['首次观测'],qualities:['fresh','partial'],sorts:['score','growth']};
+window.fetch=async(url,opts={})=>{
+  const u=new URL(url,location.origin),k=u.pathname.slice(5),p=u.searchParams,m=opts.method;
+  const body=opts.body?JSON.parse(opts.body):{};let result=[];
+  calls.push([k,p.toString()]);
+  if(m!=='GET'){writes.push([k,m,body]);
+    if(k==='dashboard/events/ev/favorite')favorite=body.enabled;
+    if(k==='dashboard/presets')presets=[{id:'pv',name:body.name,filters:body.filters}];
+    result={};
+  } else if(k==='overview')result={role,budget:{},settings:{},sources:[]};
+  else if(k==='dashboard')result={items:p.get('q')==='空列表'?[]:[record],total:p.get('q')==='空列表'?0:26,
+    page:Number(p.get('page')||1),pages:2,options,kpis:{today:0,today_education:0,potential:1,total:26},
+    distribution:{platform:[{label:'bilibili',count:2}]},trend:[{date:'2026-12-01',count:2},{date:'2026-12-02',count:4}]};
+  else if(k==='dashboard/presets')result={items:presets};
+  else if(k==='dashboard/events/ev')result={card:record,meta:{favorite},score:{factors:{relevance:{value:0,effective_weight:25}},
+    indicators:{},confidence:0.4},sources:[source,{...source,original_url:'javascript:alert(1)'}],
+    real_questions:[],trend:[{platform:'bilibili',metric:'views',growth_percentile:0,
+    native_percentile:80,points:[{at:20,value:0,evidence_id:'e'}]}]};
+  return {ok:true,status:200,json:async()=>result};
+};
+window.addEventListener('load',async()=>{
+  const one=s=>document.querySelector(s), btn=k=>one('[data-ops="'+k+'"]'), tick=()=>new Promise(r=>setTimeout(r,10));
+  const wait=async f=>{for(let i=0;i<100;i++){if(f())return;await tick();}throw Error('等待条件失败');};
+  const check=(v,s)=>{if(!v)throw Error(s);};
+  try {
+    await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
+    check(document.querySelectorAll('.ops-nav-group a').length===18 && one('a[href="#valueScores"]'),'主导航与专项入口');
+    check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
+    check(!btn('merge')&&btn('note'),'编辑权限');
+    one('#ops-menu').click();check(one('body').classList.contains('rail-open'),'手机导航');
+    one('#ops-theme').click();check(localStorage.getItem('edu-dashboard-theme')==='dark','主题记忆');
+    btn('favorite').click();await wait(()=>btn('favorite')?.textContent==='取消收藏');
+    one('[data-ops="tab"][data-id="sources"]').click();
+    check(one('#ops-detail a').href==='https://www.bilibili.com/video/av123'&&!one('#ops-detail a[href^=javascript]'),'来源链接');
+    btn('verify').click();await wait(()=>writes.some(x=>x[0].endsWith('/verify')&&x[2].snapshot_id===2));
+    await wait(()=>one('[data-ops="tab"][data-id="trend"]'));
+    one('[data-ops="tab"][data-id="trend"]').click();
+    check(one('#ops-detail').textContent.includes('增长百分位 0')&&one('#ops-detail td:nth-child(2)').textContent==='0','独立时间序列和零');
+    btn('produce').click();check(document.body.dataset.production==='ev','选题交接');
+    const f=one('#ops-filters');f.elements.platform.value='bilibili';f.elements.q.value='工具';f.elements.min_score.value='0';f.requestSubmit();
+    await wait(()=>calls.some(x=>x[0]==='dashboard' && new URLSearchParams(x[1]).get('q')==='工具' && new URLSearchParams(x[1]).get('min_score')==='0'));
+    await wait(()=>one('#ops-detail h3'));btn('preset-save').click();const preset=one('#modal form');
+    preset.elements.name.value='测试筛选';preset.requestSubmit();await wait(()=>one('[name=preset]'));
+    check(writes.some(x=>x[0]==='dashboard/presets'&&x[2].filters.platform==='bilibili'),'保存筛选');
+    btn('next').click();await wait(()=>one('.ops-pages span')?.textContent.includes('第 2'));
+    btn('export').click();await wait(()=>calls.some(x=>x[0]==='dashboard/export'));
+    const f2=one('#ops-filters');f2.elements.q.value='空列表';f2.requestSubmit();await wait(()=>one('.ops-grid')?.textContent.includes('没有热点'));
+    btn('reset').click();await wait(()=>one('#ops-detail h3'));
+    await action('nav','rising');check(one('#workspace h1').textContent==='飙升榜'&&location.hash==='#rising','专项路由');
+    await action('nav','topics');check(one('#workspace').textContent==='topics','制作独立入口');
+    role='viewer';await action('nav','overview');await refresh();
+    check(!btn('note')&&!btn('preset-save')&&btn('produce')&&!btn('merge'),'只读权限');
+    check(document.documentElement.scrollWidth<=innerWidth,'手机横向溢出');
+    document.body.dataset.dashboardTest='passed';
+  }catch(e){document.body.append('失败 '+e.message+' '+e.stack);}
+});
+"""

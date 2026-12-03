@@ -8,7 +8,7 @@ const kinds={competitor_scan:"同行库存分析",competitor_research:"同行异
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
 const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["valueScores","Σ","热点价值评分"],["competitors","◎","同行监控"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
-const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
+const S={page:window.Dashboard14 ? "overview" : "home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
 const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
 const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
 const badge=s=>`<span class="badge ${esc(s)}">${esc(states[s]||s)}</span>`;
@@ -410,18 +410,28 @@ function news(){
 function keywords(){return intro("关键词中心",admin()?btn("管理分类","categories")+btn("新增关键词","keyword","","primary"):"")+panel("行业监控词库",table(["关键词","一级 / 二级分类","同义词","优先级","监控周期","状态"],S.terms.map(k=>[btn(k.term,"keyword",k.id,"link")+(k.brand?" · 品牌":""),esc(k.category+" / "+k.subcategory),esc(k.synonyms.join("、")||"—"),val(k.priority),val(k.minutes)+" 分钟",k.enabled?"启用":"暂停"]),"词库为空"))}
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
- $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,competitors:peersPage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ if(window.Dashboard14){
+   const current=Dashboard14.route(S.page);
+   if(location.hash!=="#"+current)history.replaceState(null,"",location.pathname+location.search+"#"+current);
+   Dashboard14.navigation(S.page,nav);
+   if(Dashboard14.handles(S.page))return Dashboard14.show(S.page);
+ } else $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
+ const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,competitors:peersPage,tasks:()=>intro(window.Dashboard14?"Agent 运行中心":"任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
  $("#workspace").innerHTML=views[S.page]();
  if($("#peer-group-filter"))$("#peer-group-filter").onchange=e=>{peerView.group=e.target.value;render()};
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
 }
+async function loadLegacyData(){
+ [S.items,S.tasks,S.terms,S.statuses,S.news,S.governance]=await Promise.all(["content","tasks","keywords","status","web-intelligence","governance/events"].map(p=>api(p)));
+ S.legacyReady=true;
+}
 async function refresh(){
- S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses,S.news,S.governance]=await Promise.all(["content","tasks","keywords","status","web-intelligence","governance/events"].map(p=>api(p)));
+ S.overview=await api("overview");
+ if(!window.Dashboard14 || !Dashboard14.handles(S.page))await loadLegacyData();
  if(S.page==="competitors")await loadPeers();
  if(S.page==="hotspots")S.cards=await api("hotspots");
  if(S.page==="valueScores" && !valueView.run)await loadValueScores();
- $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
+ $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");return render();
 }
 async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
 $("#loginform").onsubmit=e=>{e.preventDefault();login($("#key").value.trim())};
@@ -491,9 +501,19 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
  modal(kinds[t.kind],`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
 }
 async function action(a,id){
- if(a==="logout"){await api("logout","POST");$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
+ if(a==="logout"){await api("logout","POST");window.Dashboard14?.clear();S.legacyReady=false;$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
  if(a.startsWith("peer"))return peerAction(a,id);
- if(a==="nav"){if(id==="competitors")await loadPeers();if(id==="valueScores")await loadValueScores();if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
+ if(a==="nav"){
+   const target=window.Dashboard14?Dashboard14.route(id):id;
+   S.page=target; S.search="";
+   if(window.Dashboard14 && location.hash!=="#"+target)history.pushState(null,"",location.pathname+location.search+"#"+target);
+   if(window.Dashboard14 && !Dashboard14.handles(target) && !S.legacyReady)await loadLegacyData();
+   if(target==="competitors")await loadPeers();
+   if(target==="valueScores")await loadValueScores();
+   if(target==="hotspots")S.cards=await api("hotspots");
+   if(S.page===target)return render();
+   return;
+ }
  if(a==="filter"){S.platform=id;render();return}
  if(a==="refresh"){await refresh();return}
  if(a==="newtask")return newTask();
@@ -549,6 +569,13 @@ async function action(a,id){
  if(a==="copy"||a==="export"){const t=await api("tasks/"+id);const text=JSON.stringify(t.output||t,null,2);if(a==="copy"){await navigator.clipboard.writeText(text);toast("已复制结果")}else{const u=URL.createObjectURL(new Blob([text],{type:"application/json"}));const el=document.createElement("a");el.href=u;el.download=id+".json";el.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}}
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(b)action(b.dataset.action,b.dataset.id).catch(err=>toast(err.message))});
+window.addEventListener("hashchange",()=>{
+ if(window.Dashboard14 && S.overview && !$("#layout").hidden){
+   const page=Dashboard14.route(location.hash.slice(1));
+   if(page!==S.page)action("nav",page).catch(err=>toast(err.message));
+ }
+});
 const visit=location.hash.slice(1);
+if(window.Dashboard14 && !visit.startsWith("visit-"))S.page=Dashboard14.route(visit);
 if(visit.startsWith("visit-")){history.replaceState(null,"",location.pathname);login(visit)}else refresh().catch(e=>{if($("#login").hidden)toast(e.message)});
-setInterval(()=>{if(!document.hidden&&!$("#layout").hidden&&!$("#modal").open&&!["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))refresh().catch(e=>toast(e.message))},15000);
+setInterval(()=>{if(!document.hidden&&!$("#layout").hidden&&!$("#modal").open&&!window.Dashboard14?.editing()&&!["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName))refresh().catch(e=>toast(e.message))},15000);
