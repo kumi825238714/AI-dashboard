@@ -4,10 +4,10 @@ const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",webintel:"行业资讯"};
 const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B",webintel:"讯"};
 const states={fresh:"新鲜",success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
-const kinds={classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
+const kinds={score:"热点价值评分",classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
-const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
+const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["valueScores","Σ","热点价值评分"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
 const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
 const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
 const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
@@ -59,6 +59,137 @@ function contents(){const platforms={"":"全部平台",...names};const filtered=
  return intro(S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
 }
 const classLabels={A:"直接教培",B:"模型与工具",C:"AI 技术与行业",D:"有教学关联的社会热点",E:"仅监控"};
+const valueFactorNames = {
+  relevance: "AI 教培相关度", growth: "热度增长速度", conversion: "短视频内容转化价值",
+  demand: "用户学习需求", acquisition: "商业获客潜力", freshness: "热点新鲜度"
+};
+const valueIndicatorNames = {
+  platform_heat: "平台热度", education_relevance: "教培相关度", spread_potential: "传播潜力",
+  knowledge_value: "知识科普价值", acquisition_value: "课程获客价值", competition: "内容竞争程度",
+  video_feasibility: "视频生成可行性", data_credibility: "数据可信度"
+};
+const valuePools = {priority: "优先选题", observe: "观察", low: "降低优先级", unscored: "待补数据"};
+const valueStatuses = {complete: "完整", partial: "部分数据", unscorable: "无法评分"};
+const valueLevels = {high: "高", medium: "中", low: "低"};
+const valueView = {run: "", replayPolicy: "", page: 1};
+const scoreNumber = (value, unit="") => Number.isFinite(value) ? val(value) + unit : "—";
+const shortVersion = id => String(id || "").slice(0, 10);
+
+async function readValueScores(run, policy) {
+  const query = new URLSearchParams();
+  if (run) query.set("run", run);
+  if (policy) query.set("policy", policy);
+  const path = policy ? "value-scores/backtest" : "value-scores";
+  return api(path + (query.size ? "?" + query.toString() : ""));
+}
+
+async function loadValueScores() {
+  const {run, replayPolicy} = valueView;
+  const result = await readValueScores(run, replayPolicy);
+  if (valueView.run === run && valueView.replayPolicy === replayPolicy) S.valueScores = result;
+}
+
+function valueScorePage() {
+  const data = S.valueScores;
+  const historyMode = Boolean(valueView.run);
+  const replay = Boolean(valueView.replayPolicy);
+  const actions = (historyMode ? btn("返回最新评分", "valueLatest") : "") + btn("历史与回测", "valueHistory")
+    + (admin() ? btn("配置权重与阈值", "valuePolicy") : "")
+    + (canWrite() ? btn("重新评分", "valueRecalculate", "", "primary") : "");
+  const pageSize = 25;
+  const pages = Math.max(1, Math.ceil(data.items.length / pageSize));
+  valueView.page = Math.min(Math.max(1, valueView.page), pages);
+  const offset = (valueView.page - 1) * pageSize;
+  const columns = ["热点事件", "综合分", ...(replay ? ["原始分", "变化"] : []), "数据完整性", "置信度", "选题池", "自动优先资格"];
+  const rows = data.items.slice(offset, offset + pageSize).map(item => [
+    btn(item.title, "valueDetail", item.event_id, "link"), scoreNumber(item.total_score),
+    ...(replay ? [scoreNumber(item.original_total_score), scoreNumber(item.score_delta)] : []),
+    esc(valueStatuses[item.status]), esc(valueLevels[item.confidence_level]), esc(valuePools[item.pool]),
+    item.auto_eligible ? "通过" : "未通过"
+  ]);
+  const summary = data.run_id ? `<p class="minor">计算于 ${when(data.computed_at ?? data.items[0]?.computed_at)} · 批次 ${esc(shortVersion(data.run_id))} · 策略 ${esc(shortVersion(data.policy.id))}${replay ? " · 回测于 " + when(data.backtested_at) : ""}</p>` : "";
+  const pager = pages > 1 ? `<nav class="listing-pager" aria-label="评分页码"><button data-action="valuePrev" ${valueView.page === 1 ? "disabled" : ""}>上一页</button><span class="minor" role="status">第 ${valueView.page} / ${pages} 页</span><button data-action="valueNext" ${valueView.page === pages ? "disabled" : ""}>下一页</button></nav>` : "";
+  const heading = replay ? "历史证据回测" : historyMode ? "历史评分" : "最新评分";
+  return intro("热点价值评分", actions) + summary + panel(heading + " · " + val(data.items.length),
+    table(columns, rows, "尚无评分结果") + pager);
+}
+
+function valueEvidence(refs) {
+  if (!Array.isArray(refs) || !refs.length) return "—";
+  const links = [...new Set(refs.flatMap(ref => [ref.original_url, ref.url, ref.source_url]).filter(Boolean))];
+  return links.map((u, i) => link("来源 " + (i + 1), u)).join(" · ") +
+    details("查看证据（" + refs.length + "）", refs);
+}
+
+function valueDetail(eventId) {
+  const entry = S.valueScores.items.find(item => item.event_id === eventId);
+  if (!entry) throw Error("当前批次中找不到该热点");
+  const parts = Object.entries(valueFactorNames).map(([key, label]) => {
+    const f = entry.factors[key];
+    return [esc(label), scoreNumber(f.value), scoreNumber(f.weight, "%"), scoreNumber(f.effective_weight, "%"),
+      scoreNumber(f.contribution ?? (Number.isFinite(f.value) && Number.isFinite(f.effective_weight)
+        ? Math.round(f.value * f.effective_weight) / 100 : null)), esc(f.reason || "—"), valueEvidence(f.evidence)];
+  });
+  const independent = Object.entries(valueIndicatorNames).map(([key, label]) => {
+    const indicator = entry.indicators[key];
+    return [esc(label), scoreNumber(indicator.value), esc(indicator.reason || "—"), valueEvidence(indicator.evidence)];
+  });
+  const missing = (entry.missing || []).map(k => valueFactorNames[k] || k).join("、");
+  const gate = (entry.gate_reasons || []).join("；");
+  modal(entry.title, `<p><strong>综合分 ${scoreNumber(entry.total_score)}</strong> · ${esc(valueStatuses[entry.status])} · ${esc(valuePools[entry.pool])}</p>` +
+    `<p>置信度 ${esc(valueLevels[entry.confidence_level])}（${scoreNumber(entry.confidence)}） · 自动优先资格${entry.auto_eligible ? "通过" : "未通过"}</p>` +
+    (gate ? `<p>门禁依据　${esc(gate)}</p>` : "") + (missing ? `<p>缺失项　${esc(missing)}</p>` : "") +
+    `<p class="minor">计算于 ${when(entry.computed_at)} · 策略 ${esc(shortVersion(S.valueScores.policy.id))}</p>` +
+    "<h3>综合分计算</h3>" + table(["评分项", "单项分", "配置权重", "有效权重", "加权得分", "评分与扣分依据", "来源"], parts, "") +
+    "<h3>独立指标</h3>" + table(["指标", "得分", "指标依据", "来源"], independent, "") +
+    '<p class="hint">评分用于安排选题及生产优先级。播放量和涨粉量须按发布后的实际观测记录。</p>');
+}
+
+async function editValuePolicy() {
+  const policy = await api("value-scores/policy");
+  const inputs = Object.entries(valueFactorNames).map(([k, label]) =>
+    '<div class="score-factor">' + input(label + "（%）", k, policy.weights[k], "number", 'min="0" max="100" step="any" required') +
+    check(label + "为必填项", "required_" + k, policy.required.includes(k)) + "</div>").join("");
+  const limits = input("优先选题最低分", "priority_threshold", policy.priority_threshold, "number", 'min="0" max="100" step="any" required') +
+    input("观察池最低分", "observe_threshold", policy.observe_threshold, "number", 'min="0" max="100" step="any" required') +
+    input("自动优先最低置信度（0–1）", "min_confidence", policy.min_confidence, "number", 'min="0" max="1" step="any" required');
+  modal("评分策略", form('<fieldset><legend>权重与必填项</legend><p class="hint">权重合计须为 100%。缺少必填项时综合分留空，缺少可选项时按可用权重重算。</p>' +
+    inputs + '</fieldset><fieldset><legend>入池阈值</legend>' + limits + '</fieldset>', "保存策略"));
+  bindForm(async f => {
+    const d = new FormData(f);
+    const weights = Object.fromEntries(Object.keys(valueFactorNames).map(k => [k, Number(d.get(k))]));
+    if (Math.abs(Object.values(weights).reduce((a, b) => a + b, 0) - 100) > 0.000001) throw Error("六项权重的合计须为 100%");
+    await api("value-scores/policy", "PUT", {
+      id: policy.id, weights, required: Object.keys(weights).filter(k => d.has("required_" + k)),
+      priority_threshold: Number(d.get("priority_threshold")), observe_threshold: Number(d.get("observe_threshold")),
+      min_confidence: Number(d.get("min_confidence"))
+    });
+  });
+}
+
+async function valueHistory() {
+  const h = await api("value-scores/history");
+  if (!h.runs.length) { modal("历史与回测", '<p class="empty">尚无已保存的评分批次</p>'); return; }
+  const runs = Object.fromEntries(h.runs.map(r => [r.id, when(r.computed_at) + " · " + shortVersion(r.id)]));
+  const policyLabel = p => "版本 " + p.version + " · " + when(p.created_at);
+  const policies = Object.fromEntries(h.policies.map(p => [p.id, policyLabel(p)]));
+  modal("历史与回测", `<form><label>评分批次<select name="run">${select(runs, valueView.run || S.valueScores.run_id)}</select></label>` +
+    `<label>评分策略<select name="policy">${select({"":"查看当时的评分", ...policies}, valueView.replayPolicy)}</select></label>` +
+    '<p class="hint">选择其他策略可用该批次保存的证据重算，并与当时的分数比较。</p><div><button class="primary" type="submit">查看结果</button></div></form>');
+  const f = $("#modal form");
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const d = new FormData(f), run = d.get("run"), policy = d.get("policy");
+    const submit = f.querySelector('[type="submit"]'); submit.disabled = true;
+    try {
+      const result = await readValueScores(run, policy);
+      Object.assign(valueView, {run, replayPolicy: policy, page: 1});
+      S.valueScores = result;
+      $("#modal").close(); render();
+    } catch (err) { toast(err.message); } finally { submit.disabled = false; }
+  };
+}
+
 function hotspotsPage(){
  const add=canWrite()?btn("运行分类任务","classify"):"";
  const actions=add+(admin()?btn("人工标注与评测","evaluation"):"");
@@ -116,13 +247,14 @@ function keywords(){return intro("关键词中心",admin()?btn("管理分类","c
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
  $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
  $("#workspace").innerHTML=views[S.page]();
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
 }
 async function refresh(){
  S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses,S.news,S.governance]=await Promise.all(["content","tasks","keywords","status","web-intelligence","governance/events"].map(p=>api(p)));
  if(S.page==="hotspots")S.cards=await api("hotspots");
+ if(S.page==="valueScores" && !valueView.run)await loadValueScores();
  $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
 }
 async function login(key){try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh()}catch(e){$("#loginerr").textContent=e.message}}
@@ -194,7 +326,7 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
 }
 async function action(a,id){
  if(a==="logout"){await api("logout","POST");$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
- if(a==="nav"){if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
+ if(a==="nav"){if(id==="valueScores")await loadValueScores();if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
  if(a==="filter"){S.platform=id;render();return}
  if(a==="refresh"){await refresh();return}
  if(a==="newtask")return newTask();
@@ -202,6 +334,16 @@ async function action(a,id){
  if(a==="categories")return categoryDialog();
  if(a==="catrename"){const rows=await api("categories"),r=rows.find(x=>x.id===id);modal("修改分类名称",form(input("分类名称","name",r.name,"text","required")));bindForm(async f=>api("categories/"+id,"PUT",{name:f.elements.name.value}));return}
  if(a==="catdelete"){if(confirm("仅可删除没有关键词和子分类的空分类，确认删除？")){await api("categories/"+id,"DELETE");await refresh();await categoryDialog()}return}
+ if(a==="valueDetail")return valueDetail(id);
+ if(a==="valuePolicy")return editValuePolicy();
+ if(a==="valueHistory")return valueHistory();
+ if(a==="valuePrev"||a==="valueNext"){valueView.page+=a==="valuePrev"?-1:1;render();return}
+ if(a==="valueLatest"){Object.assign(valueView,{run:"",replayPolicy:"",page:1});await loadValueScores();render();return}
+ if(a==="valueRecalculate"){
+   const task=await api("tasks","POST",{kind:"score",input:{}});
+   Object.assign(valueView,{run:"",replayPolicy:"",page:1});
+   S.page="tasks";await refresh();toast("评分任务已创建 · "+shortVersion(task.id));return;
+ }
  if(a==="classify"){await api("tasks","POST",{kind:"classify",input:{}});S.page="tasks";await refresh();return}
  if(a==="hotspot")return showCard(id);
  if(a==="reviewHotspot")return reviewCard(id);

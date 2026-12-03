@@ -17,3 +17,7 @@
   .listing-controls, .listing-pager { padding: 10px 12px; }
   .listing-pager { justify-content: center; }
 }
+
+.score-factor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: end; }
+.score-factor .check { align-self: center; }
+@media (max-width: 540px) { .score-factor { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
