@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "origin": "codex",
+  "annotator": "Codex",
+  "samples": [
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1BVEs6LENZ",
+      "category": "A",
+      "relevance": 94,
+      "reason": "面向新手的 Codex 安装及使用教程；产品效果宣传需另核。"
+    },
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1DAab61Est",
+      "category": "A",
+      "relevance": 87,
+      "reason": "有明确的 iPad 使用场景和手把手教学目标。"
+    },
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1GP1QzhEEk",
+      "category": "A",
+      "relevance": 92,
+      "reason": "标题承诺从安装到使用的实战教程；简介未补充细节。"
+    },
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1HVkizbEua",
+      "category": "A",
+      "relevance": 94,
+      "reason": "作者记录了实际权限报错和恢复任务的操作过程。"
+    },
+    {
+      "kind": "content",
+      "platform": "bilibili",
+      "external_id": "BV1JG1rzLEF7",
+      "category": "A",
+      "relevance": 77,
+      "reason": "一分钟注册及验证教学有具体技能点，教学范围较窄。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7652970718400971185",
+      "category": "A",
+      "relevance": 95,
+      "reason": "有面向普通人的 AI 自学路线与具体使用场景。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7671310685409676553",
+      "category": "A",
+      "relevance": 93,
+      "reason": "面向零基础的理论与使用教程，适合拆为知识点。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7676216498687462706",
+      "category": "A",
+      "relevance": 90,
+      "reason": "明确教初学者制作首条 AI 视频。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7687190652404157723",
+      "category": "A",
+      "relevance": 95,
+      "reason": "有具体产品、入门受众和上手目标。"
+    },
+    {
+      "kind": "content",
+      "platform": "douyin",
+      "external_id": "7706200422771428635",
+      "category": "A",
+      "relevance": 93,
+      "reason": "入门课围绕一系列实际 AI 技术术语。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:0191a8cf5007a7e305ee6ecc84767aeda711b30a6ec196d8a24db74bf6e9ec9a",
+      "category": "B",
+      "relevance": 76,
+      "reason": "官方公告扩大 Gemini 设备支持，可用作设备适配说明。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:02aec8b53abe4b2322f6e84cf3beb16ab4a8484d81fea958fd4b652c70698d3b",
+      "category": "B",
+      "relevance": 79,
+      "reason": "ChatGPT 功能开放，适合演示应用场景。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:02bfed5e7aa817ea9dcb99d63f8534e8e78ab10e8ae50e00c6e9b6a68bd6b403",
+      "category": "B",
+      "relevance": 85,
+      "reason": "新的模型接口和多模态决策功能提供具体教学切口。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:056cf0b58a3dbace68332c5ef6b35e38e3aab513ff13bc25aa1cb803bce8b627",
+      "category": "B",
+      "relevance": 90,
+      "reason": "官方 API 功能同时涉及工具检索和 Token 成本。"
+    },
+    {
+      "kind": "content",
+      "platform": "webintel",
+      "external_id": "article:0578a492dd719d53474689d402ba623e79d85df83188781961e71fd8f4015862",
+      "category": "C",
+      "relevance": 51,
+      "reason": "企业合作与 AI 部署新闻，需要另找有证据的教学案例。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "68c805c2000000001d034b88",
+      "category": "A",
+      "relevance": 88,
+      "reason": "标题有直接的分步学习目标，当前正文提供的步骤细节较少。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "6999bc57000000000a02c42f",
+      "category": "A",
+      "relevance": 72,
+      "reason": "聚焦 AI 技能学习，原始材料缺少具体技能演示。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "69eb6254000000001a02e649",
+      "category": "A",
+      "relevance": 94,
+      "reason": "用户和知识点明确，面向零基础 AI 编程。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "69fc3dbd000000003701c6a6",
+      "category": "A",
+      "relevance": 90,
+      "reason": "解释提示词、智能体、Token 和上下文的关系。"
+    },
+    {
+      "kind": "content",
+      "platform": "xiaohongshu",
+      "external_id": "6a1a408f0000000035021a17",
+      "category": "A",
+      "relevance": 95,
+      "reason": "14 天入门学习路线直接面向初学者。"
+    },
+    {
+      "kind": "scenario",
+      "title": "零基础 RAG 实操课：用自己的文档做检索问答。",
+      "category": "A",
+      "relevance": 98,
+      "reason": "直接面向初学者，有具体实操产出。"
+    },
+    {
+      "kind": "scenario",
+      "title": "产品官方公告：新版本增加多模态输入。",
+      "category": "B",
+      "relevance": 78,
+      "reason": "产品功能更新可转成输入方式演示；原文没有课程。"
+    },
+    {
+      "kind": "scenario",
+      "title": "算力行业报告分析大模型推理的能耗与成本。",
+      "category": "C",
+      "relevance": 68,
+      "reason": "行业技术报告可解释推理成本，面向有基础的学习者。"
+    },
+    {
+      "kind": "scenario",
+      "title": "博物馆开放馆藏：随公告附经馆方核实的 AI 图像辨识误判案例。",
+      "category": "D",
+      "relevance": 62,
+      "reason": "主事件是文化开放，馆方实例提供了讨论识别局限的自然关联，须审核。"
+    },
+    {
+      "kind": "scenario",
+      "title": "本地业余足球联赛公布决赛比分。",
+      "category": "E",
+      "relevance": 0,
+      "reason": "比分本身没有 AI 关联或教学证据。"
+    }
+  ]
+}
