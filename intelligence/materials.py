@@ -1,0 +1,98 @@
+"""Attach analyses of operator-supplied authorized files to a specific observation."""
+import hashlib
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .store import pack, stamp
+
+FRAME_BYTES = 32 * 18
+VIDEO_LIMIT = 512 * 1024 * 1024
+VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v"}
+VERSION = "opening-gray-2fps-v1"
+
+
+def decode_frames(path, input_options, video_filter, limit):
+    binary = os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+    if not binary:
+        raise ValueError("需要安装 FFmpeg 或配置 INTEL_FFMPEG")
+    command = [binary, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+               "-threads", "1", *input_options, "-i", str(path), "-map", "0:v:0",
+               "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", video_filter,
+               "-frames:v", str(limit), "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]
+    try:
+        data = subprocess.run(command, capture_output=True, timeout=25, check=True).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("素材未能在时限内解码，请核实文件和 FFmpeg") from exc
+    if not data or len(data) % FRAME_BYTES or len(data) > limit * FRAME_BYTES:
+        raise ValueError("素材没有可验证的画面")
+    return [data[i:i + FRAME_BYTES] for i in range(0, len(data), FRAME_BYTES)]
+
+
+def opening(path):
+    # Trim first so an arbitrarily long input can never contribute later frames.
+    frames = decode_frames(path, ["-f", "mov"], "setpts=PTS-STARTPTS,trim=duration=3,fps=2:round=up,scale=32:18", 6)
+    samples = []
+    for i, frame in enumerate(frames):
+        change = None
+        if i:
+            change = statistics.mean(abs(a - b) for a, b in zip(frames[i - 1], frame))
+        samples.append({"sample_second": i / 2, "mean_luma_0_255": round(statistics.mean(frame), 2),
+                        "mean_abs_change_0_255": round(change, 2) if change is not None else None})
+    return {"scope": "开头三秒内以每秒两帧取样", "sample_count": len(samples), "samples": samples,
+            "audience_retention": None}
+
+
+def file_analysis(platform, body, path):
+    if platform != "douyin" or body.get("content_type") != "video" or path.suffix.lower() not in VIDEO_SUFFIXES:
+        raise ValueError("只有已收录的抖音视频可关联 MP4 或 MOV 原片")
+    return "first_three_seconds", VERSION, opening(path)
+
+
+def attach(store, platform, external_id, original, provenance):
+    if not isinstance(provenance, str) or not provenance.strip() or len(provenance) > 500:
+        raise ValueError("请说明授权来源，最多 500 字")
+    with store.connect() as con:
+        row = con.execute("""select r.id, r.body, s.at from raw_content r join metric_snapshot s
+                             on s.content=r.id where r.platform=? and r.external_id=?
+                             order by s.at desc limit 1""", (platform, external_id)).fetchone()
+    if row is None:
+        raise ValueError("素材必须关联库中已有的平台内容和快照")
+    body = json.loads(row["body"])
+    original = Path(original)
+    if not original.is_file() or not 0 < original.stat().st_size <= VIDEO_LIMIT:
+        raise ValueError("需要 512 MiB 以内的本地素材文件")
+    # Hash and analyze the same private copy, including when the input changes while reading.
+    checksum = hashlib.sha256()
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / ("material" + original.suffix.lower())
+        with original.open("rb") as src, path.open("wb") as dest:
+            total = 0
+            for block in iter(lambda: src.read(1024 * 1024), b""):
+                total += len(block)
+                if total > VIDEO_LIMIT:
+                    raise ValueError("素材超出大小限制")
+                checksum.update(block)
+                dest.write(block)
+        kind, version, result = file_analysis(platform, body, path)
+    digest = checksum.hexdigest()
+    with store.tx() as con:
+        con.execute("""insert into material_analysis(content,observed_at,kind,version,sha256,
+                       source_url,provenance,created,result) values(?,?,?,?,?,?,?,?,?)
+                       on conflict(content,observed_at,kind,version,sha256) do nothing""",
+                    (row["id"], row["at"], kind, version, digest, body["url"], provenance.strip(), stamp(), pack(result)))
+        saved = con.execute("""select id from material_analysis where content=? and observed_at=?
+                             and kind=? and version=? and sha256=?""",
+                            (row["id"], row["at"], kind, version, digest)).fetchone()
+    return {"id": saved[0], "content": row["id"], "kind": kind, "version": version, "sha256": digest}
+
+
+def history(con, content_id):
+    result = []
+    for row in con.execute("select * from material_analysis where content=? order by created desc,id desc", (content_id,)):
+        result.append(dict(dict(row), result=json.loads(row["result"])))
+    return result

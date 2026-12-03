@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import catalog, jobs, taxonomy
+from . import catalog, jobs, taxonomy, materials
 from .store import config, day, keywords, log, pack, stamp, task_row
 
 WEB=Path(__file__).resolve().parent.parent/"web"
@@ -74,7 +74,7 @@ def history(c,cid):
         for k in ("metrics","derived","analysis","raw"):
             d[k]=json.loads(d[k])
         snaps.append(d)
-    return {"id":cid,"platform":r["platform"],"body":json.loads(r["body"]),"snapshots":snaps}
+    return {"id":cid,"platform":r["platform"],"body":json.loads(r["body"]),"snapshots":snaps,"materials":materials.history(c,cid)}
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True

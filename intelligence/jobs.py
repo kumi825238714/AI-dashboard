@@ -299,7 +299,15 @@ def record_collection(c,task,data,result,cfg):
         low=metrics.get("followers")
         high=(metrics.get("likes") or 0)>=cfg["track_min_likes"] if metrics.get("likes") is not None else False
         saved=(metrics.get("favorites") or 0)>=cfg["track_min_favorites"] if metrics.get("favorites") is not None else False
-        analysis["low_follower_high_engagement"]=(high or saved) if low is not None and low<=cfg["low_follower_limit"] else (False if low is not None else None)
+        engagement = None
+        if low is not None:
+            if low > cfg["low_follower_limit"]:
+                engagement = False
+            elif high or saved:
+                engagement = True
+            elif metrics.get("likes") is not None and metrics.get("favorites") is not None:
+                engagement = False
+        analysis["low_follower_high_engagement"] = engagement
         c.execute("insert into metric_snapshot(content,evidence,at,metrics,derived,raw,analysis) values(?,?,?,?,?,?,?)",
                   (row["id"],eid,item_at,pack(metrics),pack(derived),pack(raw),pack(analysis)))
         # Backfilled observations change the following window, even though its raw evidence stays fixed.

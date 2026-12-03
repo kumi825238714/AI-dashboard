@@ -17,6 +17,11 @@ def main():
     sub=p.add_subparsers(dest="command",required=True)
     public=sub.add_parser("export-public",help="从数据库生成仅含公开展示文件的压缩包")
     public.add_argument("--archive",required=True,help="输出 .tar.gz 路径")
+    material=sub.add_parser("analyze-material",help="分析经授权的本地素材并关联已有内容")
+    material.add_argument("platform",choices=["douyin"])
+    material.add_argument("external_id")
+    material.add_argument("file",type=Path)
+    material.add_argument("--provenance",required=True,help="经核对的素材授权来源")
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
@@ -67,6 +72,12 @@ def main():
         finally:
             event.set()
             http.server_close()
+    elif args.command=="analyze-material":
+        from intelligence.materials import attach
+        try:
+            print(pack(attach(store,args.platform,args.external_id,args.file,args.provenance)))
+        except (OSError,ValueError) as exc:
+            p.error(str(exc))
     elif args.command=="view-link":
         import hashlib,secrets,time
         token="visit-"+secrets.token_urlsafe(32)

@@ -86,3 +86,13 @@ python3 -B checks/keyword_acceptance.py --db /tmp/新的关键词验收.sqlite
 ```
 
 最后一条会向 B 站请求免费公开数据，需要网络和一个新数据库路径。运行 01–05 验收时使用的主数据库位于 `data/intelligence.sqlite`，只读检查可用 `sqlite3 -readonly data/intelligence.sqlite`。
+
+## 授权素材复核
+
+本机操作员可为库中已有视频关联自己有权分析的 MP4 或 MOV。视频解码需要 PATH 中的 FFmpeg，也可用 `INTEL_FFMPEG` 指定可执行文件。
+
+```sh
+python3 app.py analyze-material douyin 视频ID 授权原片.mp4 --provenance '素材提供方和授权说明'
+```
+
+详情页的“授权素材分析与来源”展示素材 SHA-256、对应快照时间和分析版本。请留存原文件供复算。抖音开头分析只使用前三秒实际取样的亮度和帧间变化，留存率需要独立的观众行为数据。

@@ -87,7 +87,7 @@ function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置"
 }
 async function item(id){const r=await api("content/"+id),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
  modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?btn("加入快照追踪","track",id)+btn("调度创作","generate",id):""}</div>`+
- table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+details("内容字段",b));}
+ table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
  if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
  if(admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);

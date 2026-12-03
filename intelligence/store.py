@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS raw_content(id TEXT PRIMARY KEY, platform TEXT, exter
 CREATE TABLE IF NOT EXISTS metric_snapshot(id INTEGER PRIMARY KEY, content TEXT REFERENCES raw_content(id), evidence TEXT REFERENCES source_evidence(id),
  at REAL, metrics TEXT NOT NULL, derived TEXT NOT NULL, raw TEXT NOT NULL, analysis TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS snapshot_observation ON metric_snapshot(content,at);
+CREATE TABLE IF NOT EXISTS material_analysis(
+ id INTEGER PRIMARY KEY, content TEXT NOT NULL, observed_at REAL NOT NULL, kind TEXT NOT NULL, version TEXT NOT NULL,
+ sha256 TEXT NOT NULL, source_url TEXT NOT NULL, provenance TEXT NOT NULL, created REAL NOT NULL, result TEXT NOT NULL,
+ FOREIGN KEY(content,observed_at) REFERENCES metric_snapshot(content,at),
+ UNIQUE(content,observed_at,kind,version,sha256));
 CREATE TABLE IF NOT EXISTS cost_ledger(task TEXT PRIMARY KEY REFERENCES tasks(id),day TEXT,reserved_usd REAL,actual_usd REAL,
  input_tokens INTEGER,output_tokens INTEGER,state TEXT,transcription_usd REAL,provider TEXT);
 CREATE TABLE IF NOT EXISTS datax_calls(task TEXT PRIMARY KEY REFERENCES tasks(id),endpoint TEXT,day TEXT,cap_micros INTEGER NOT NULL,
