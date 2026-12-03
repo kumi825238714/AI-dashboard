@@ -191,3 +191,20 @@ readlink /srv/edu-dashboard-public/current
 | 在冻结批次上回测 | `GET /api/value-scores/backtest?run=批次ID&policy=策略ID` |
 
 数据库增加 `value_score_policy`、`value_score_run`、`value_score_item`。公开导出仅把同版本且满足既有来源规则的热点与分项关联，历史未评分行显示“尚无评分”。免费刷新命令在分类之后调度评分。
+
+## 12｜同行监控
+
+运营端“同行监控”支持按平台原生作者 ID 添加抖音、小红书、B 站和微博账号。管理员可以分组、编辑、暂停、移除或恢复账号，查看者可查作品原文、各次观测、粉丝变化及研究依据。作品每页 25 条。再次登记已移除的同一账号可沿用原历史。
+
+运行中的运营调度器按账号间隔扫描已有观测，默认 120 分钟。B 站使用公开空间接口。抖音及小红书的新增联网采集须逐次审批，日常扫描使用已有证据。微博支持从已核验的公开页面或授权数据导入作品。公开价格须带金额、币种、计价单位和出处。没有取得价格、封面风格、粉丝或公开提问时显示缺失。
+
+异常比较使用同一账号较早发布的同类作品，按同一平台指标取中位数。默认至少 5 条基线作品，达到中位数的 3 倍创建研究任务。这两个参数可按账号调整。研究保存判定时的作品、每条基线链接和指标，重复检出沿用同一任务。分组竞争比较显示覆盖账号数和作品数，资料缺口依据实际公开提问，尚待核实的结论会标出。
+
+| 操作 | 接口 |
+|---|---|
+| 账号目录、同组筛选与历史详情 | `GET /api/competitors[?group=分组ID]`、`GET /api/competitors/accounts/{id}` |
+| 管理账号和分组 | 管理员 `POST /api/competitors/accounts` 或 `groups`，更新、移除对相应 ID 使用 `PUT`、`DELETE` |
+| 录入作品观测、申请账号采集 | 管理员 `POST /api/competitors/accounts/{id}/observations` 或 `collect` |
+| 扫描库存、查询异常研究任务 | 运营或管理员 `POST /api/tasks`，提交 `{"kind":"competitor_scan","input":{"account_id":"账号ID"}}`，通过 `GET /api/tasks/{id}` 查询结果和日志 |
+
+数据库新增 `competitor_group`、`competitor_account` 和 `competitor_observation`。采集证据及快照沿用原表，分析和研究沿用任务、依赖和日志表。同行监控的运营接口需要登录。

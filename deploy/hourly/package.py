@@ -11,7 +11,7 @@ import tarfile
 import textwrap
 
 ROOT = Path(__file__).resolve().parents[2]
-MODULES = """__init__ ai_scope articles bilibili catalog china_models classifier dataxapi douyin
+MODULES = """__init__ ai_scope articles bilibili catalog china_models classifier competitors competitor_insights competitor_jobs dataxapi douyin
 entities evaluation events government_feeds hotspots hourly_publish insights jobs model
 public_continuity public_export public_refresh public_release quality store taxonomy value_scoring value_signals webintel xiaohongshu""".split()
 FILES = sorted([f"intelligence/{name}.py" for name in MODULES] + [

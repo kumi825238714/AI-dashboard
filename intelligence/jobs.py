@@ -10,7 +10,7 @@ from .store import SHANGHAI, config, day, digest, keywords, log, pack, reserve, 
 
 REPORTS = ("trend","market","topics","daily")
 GEN = ("script","seedance_prompt")
-KINDS = ("collect","import","classify","score",*REPORTS,*GEN)
+KINDS = ("collect","import","classify","score","competitor_scan","competitor_research",*REPORTS,*GEN)
 FAILED = ("failed","blocked","rejected","cancelled")
 APPROVAL_MESSAGE = "管理员通过"
 DEPENDENCY_BLOCKED_MESSAGE = "依赖任务未成功"
@@ -70,6 +70,16 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
             dedup = "import:"+digest(data)
     if not isinstance(parents,(list,tuple)) or any(not isinstance(p,str) for p in parents):
         raise ValueError("依赖必须为任务 ID 列表")
+    if kind in ("competitor_scan","competitor_research"):
+        from . import competitor_jobs
+        research_key = competitor_jobs.validate_task(c, kind, data, parents)
+        if research_key:
+            dedup = research_key
+    if kind == "collect" and "competitor_id" in data:
+        from . import competitor_jobs
+        a = competitor_jobs.active(c, data["competitor_id"])
+        if (data.get("scope"),data.get("platform"),data.get("target")) != ("account",a["platform"],a["external_id"]):
+            raise ValueError("同行采集任务与登记账号不匹配")
     if kind in GEN:
         for k in ("business_id","input_version","content_id"):
             if not isinstance(data.get(k),str) or not data[k].strip():
@@ -141,6 +151,8 @@ def tick(store,at=None):
     at=stamp() if at is None else at
     with store.tx() as c:
         cfg=config(c)
+        from . import competitor_jobs
+        competitor_jobs.schedule(c, at)
         def schedule(key,minutes,kind,data):
             row=c.execute("select last from schedules where key=?",(key,)).fetchone()
             if row and at-row[0]<minutes*60:
@@ -459,6 +471,12 @@ def run_claimed(store, job, fetch=None, generate=None):
     try:
         with store.connect() as c:
             cfg,terms=config(c),keywords(c)
+            if kind == "collect" and data.get("competitor_id"):
+                from . import competitor_jobs
+                try:
+                    competitor_jobs.active(c, data["competitor_id"])
+                except (LookupError, ValueError) as exc:
+                    raise Blocked("同行账号已删除或暂停") from exc
             if kind == "classify":
                 from . import hotspots
                 cards = hotspots.cards(c, public_ai=data.get("scope") == "public_ai")
@@ -497,6 +515,15 @@ def run_claimed(store, job, fetch=None, generate=None):
                 return task
             if result is not None:
                 state,output=record_collection(c,task,data,result,cfg)
+                if kind == "collect" and state in ("success", "partial") and data.get("competitor_id"):
+                    if c.execute("SELECT 1 FROM competitor_account WHERE id=? AND enabled=1 AND archived_at IS NULL",
+                                 (data["competitor_id"],)).fetchone():
+                        create(c, "competitor_scan", {"account_id":data["competitor_id"]}, [task],
+                               dedup="competitor-collection:" + task)
+            if kind in ("competitor_scan","competitor_research"):
+                from . import competitor_jobs
+                output = (competitor_jobs.scan(c, data["account_id"]) if kind == "competitor_scan"
+                          else competitor_jobs.research(c, task, data))
             if kind == "score":
                 from . import hotspots, value_scoring
                 at = stamp()
@@ -504,6 +531,8 @@ def run_claimed(store, job, fetch=None, generate=None):
                 run = value_scoring.calculate(c, task, cards, at)
                 output = {"run_id": task, "policy_id": run["policy"]["id"], "count": len(run["items"])}
             change(c,task,state,output.get("message","输出已保存"),output)
+            if kind == "competitor_scan":
+                competitor_jobs.enqueue_findings(c, task, output)
     except Exception as err:
         state="blocked" if isinstance(err,(Blocked,model.Unavailable)) or "预算" in str(err) else "failed"
         # Messages stored here must not leak authenticated URLs or headers.

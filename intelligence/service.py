@@ -207,8 +207,20 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path == "/api/competitors" or path.startswith("/api/competitors/"):
+            from . import competitors, competitor_insights, competitor_jobs
+            c.execute("BEGIN")
+            if path == "/api/competitors":
+                return {"accounts":competitors.accounts(c, query.get("group",[None])[0]), "groups":competitors.groups(c)}
+            bits = path.strip("/").split("/")
+            if len(bits) == 4 and bits[2] == "accounts":
+                result = competitor_insights.detail(c, bits[3])
+                tasks = competitor_jobs.task_history(c, bits[3])
+                return dict(result, tasks=tasks, research_tasks=[t for t in tasks if t["kind"] == "competitor_research"])
+            raise LookupError()
         if path == "/api/value-scores" or path.startswith("/api/value-scores/"):
             from . import value_scoring
+            c.execute("BEGIN")
             if path == "/api/value-scores":
                 return value_scoring.listing(c, query.get("run", [None])[0])
             if path == "/api/value-scores/policy":
@@ -304,6 +316,43 @@ class Handler(BaseHTTPRequestHandler):
     def write(self,method,path,data):
         s=self.server.store
         bits=path.strip("/").split("/")
+        if bits[:2] == ["api","competitors"]:
+            from . import competitors, competitor_jobs
+            with s.tx() as c:
+                if bits[2:] == ["groups"] and method == "POST":
+                    return competitors.add_group(c, data)
+                if len(bits) == 4 and bits[2] == "groups":
+                    if method == "PUT":
+                        return competitors.update_group(c, bits[3], data)
+                    if method == "DELETE":
+                        return competitors.delete_group(c, bits[3])
+                if bits[2:] == ["accounts"] and method == "POST":
+                    a = competitors.add_account(c, data)
+                    if a["enabled"]:
+                        jobs.create(c, "competitor_scan", {"account_id":a["id"]})
+                    return a
+                if len(bits) == 4 and bits[2] == "accounts":
+                    if method == "PUT":
+                        previous = competitors.account(c, bits[3])
+                        a = competitors.update_account(c, bits[3], data)
+                        if not a["enabled"]:
+                            competitor_jobs.stop_pending(c, bits[3])
+                        elif not previous["enabled"]:
+                            jobs.create(c, "competitor_scan", {"account_id":a["id"]})
+                        return a
+                    if method == "DELETE":
+                        result = competitors.delete_account(c, bits[3])
+                        competitor_jobs.stop_pending(c, bits[3])
+                        return result
+                if len(bits) == 5 and bits[2] == "accounts" and method == "POST":
+                    if bits[4] == "collect":
+                        return competitor_jobs.collect_account(c, bits[3])
+                    if bits[4] == "observations":
+                        observation = competitors.add_observation(c, bits[3], data)
+                        if competitors.account(c,bits[3])["enabled"] and observation["inserted"]:
+                            jobs.create(c, "competitor_scan", {"account_id":bits[3]}, dedup="competitor-observation:"+observation["id"])
+                        return observation
+                raise LookupError()
         if path == "/api/value-scores/policy" and method == "PUT":
             from . import value_scoring
             with s.tx() as c:

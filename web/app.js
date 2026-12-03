@@ -232,10 +232,12 @@ function peersPage() {
 function peerAccountPage(d) {
   const a=d.account, items=d.items, summary=d.summary, frequency=d.frequency;
   const paid = ["douyin","xiaohongshu"].includes(a.platform);
-  const collect = admin() && a.platform !== "weibo" ? btn(paid ? "申请采集审批" : "创建免费采集任务","peerCollect",a.id) : "";
-  const actions = btn("账号列表","peerList") + (canWrite() ? btn("分析已有记录","peerScan",a.id) : "") +
+  const collect = a.enabled && admin() && a.platform !== "weibo" ? btn(paid ? "申请采集审批" : "创建免费采集任务","peerCollect",a.id) : "";
+  const actions = btn("账号列表","peerList") + (a.enabled && canWrite() ? btn("分析已有记录","peerScan",a.id) : "") +
     collect + (admin() ? btn("导入授权观测","peerImport",a.id) + btn("编辑账号","peerEdit",a.id) : "");
-  const meta = `<p class="minor">${peerName(peerPlatforms,a.platform)} · ${peerName(peerKinds,a.kind)} · ${esc(a.group_name || "未分组")} · ${link("公开主页",a.profile_url)}</p>`;
+  const attempt = (d.tasks || []).find(t => t.kind === "collect");
+  const meta = `<p class="minor">${peerName(peerPlatforms,a.platform)} · ${peerName(peerKinds,a.kind)} · ${esc(a.group_name || "未分组")} · ${a.enabled ? "监控中" : "已暂停"} · ${link("公开主页",a.profile_url)}</p>` +
+    (attempt ? `<p>最近采集　${badge(attempt.state)} · ${when(attempt.ended || attempt.created)} · ${btn("查看任务记录","task",attempt.id,"link")}</p>` : "");
   const pages = Math.max(1,Math.ceil(items.length/25));
   peerView.page = Math.max(1,Math.min(peerView.page,pages));
   const first=(peerView.page-1)*25;
@@ -316,7 +318,7 @@ function peerImport(id) {
     metrics:{likes:null,followers:null},real_questions:null,price:null};
   modal("导入授权作品观测",form('<label>单次观测 JSON<textarea name="record" rows="11" required></textarea></label>'+
     details("查看字段示例",example)+
-    '<p class="hint">可选字段包括 published_at、duration_seconds、category、title_format、cover_style、promotion、course_position。价格使用 amount、currency、unit；缺失值可省略或填 null。</p>',"保存观测"));
+    '<p class="hint">可选字段包括 published_at、media_type、duration_seconds、category、title_format、cover_style、promotion、course_position。价格使用 amount、currency、unit。缺失值可省略或填 null。</p>',"保存观测"));
   bindForm(async f=>{
     let record;
     try {record=JSON.parse(f.elements.record.value);} catch {throw Error("请输入有效的 JSON 对象");}

@@ -275,6 +275,36 @@ FROM raw_content r JOIN metric_snapshot s ON s.content=r.id WHERE r.platform='bi
 
 ## 11｜AI 教培热点价值评分
 
+主要实现为 `intelligence/value_scoring.py` 与 `intelligence/value_signals.py`。任务及来源接入涉及 `store.py`、`jobs.py`、`hotspots.py`、`insights.py`、`service.py`；运营和公开读取涉及 `web/app.js`、`web/style.css`、`public_web/public.js`、`public_export.py`、`public_refresh.py`、`hourly_publish.py`、`public_release.py` 及打包白名单。新增三张表、权重和回测接口见 README 的模块 11。
+
 在已有真实观测库的独立副本运行 `python3 -B checks/value_acceptance.py --source data/public-live/intelligence.sqlite --out data/modules-11-12/11.sqlite`。默认策略批次 `c5645b93675940b1b736ff6aacfb6e64` 有 179 个事件，179 个有可选缺项，进入优先池 0 个。在副本中改为教培相关度占 100%，再次计算批次 `fbb2dd49013e4348b140bab3df2ce413`。用新策略回放首批冻结证据，179 个总分变化，原始批次逐条一致。一个真实教程事件从 44.52 分变为 100 分，仍受门禁限制，进入观察池。两类计费流水增量均为 0。
 
 真实 HTTP 验收读取两批结果与历史回测，验证综合分降序及只读角色改权重返回 403。必填缺失、零有效权重、有效零分、低置信度、版本冲突及历史冻结另由隔离测试覆盖。独立回归 `INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q` 共 167 项通过，运营和游客脚本语法检查通过。原始结果见 `data/modules-11-12/11-run.json`。
+
+## 12｜AI 教培同行监控（2026-12-04）
+
+通过 `checks/competitor_acceptance.py` 以只读方式备份真实采集库，登记四个账号，逐条校验作者 ID、原文、历史观测与证据引用。分组改名、移除分组和移除账号后，180 条原始内容、198 条原始快照、34 条原始响应的行数及内容哈希均通过比对。DataXAPI 和模型计费流水增量均为 0。
+
+| 平台与已核对账号 | 作品 | 观测 | 成功的库存扫描任务 |
+|---|---:|---:|---|
+| B 站 · 柚子站长 | 2 | 4 | `ac4a6ef06f834607b03a0cd1d1e82194` |
+| 小红书 · 谢慢慢97 | 2 | 3 | `f92e52ba68434003b3bf59d7abf8b58a` |
+| 抖音 · Cheery | 1 | 1 | `68fd503008214ca59c1678918e10b449` |
+| 微博 · 量子位 | 1 | 1 | `1e4d66d5a4734af487dda54fc1bddc26` |
+
+微博样本为官网历史页面列出的电子产品拆解图提示词作品，登记了对应的永久链接和复核时间。该页面缺少完整发布日期，本次也没有测量实时互动，相关字段为空。抖音有一次 11,078 粉丝的历史观测，粉丝增量为空。真实样本均未达到五条历史基线，实际创建异常研究任务 0 条。[量子位公开历史页](https://weibo.com/qbitai?refer_flag=1005055013_)
+
+另通过项目采集器实际访问一次 B 站公开账号作品接口，平台返回 `-799`（请求过于频繁），本次新增作品 0 条。小红书、抖音的联网更新需要逐次费用审批；微博的自动联网更新缺少已配置的数据源。公开价格、封面风格和真实问题依赖可核查的来源材料。完整回执为 `data/modules-11-12/12-run.json`，B 站免费请求回执为 `data/modules-11-12/12-bili-probe.json`。
+
+隔离的 HTTP 端到端测试从五条历史样本和一条高表现样本创建了研究任务。重复扫描、暂停和恢复均保留同一任务 ID。提高阈值后，已有研究输出仍使用首次判定的五条基线；缺少对应异常的研究请求被拒绝。另验证了查看者和运营的权限，以及免费采集成功后自动派发分析的路径。
+
+```sh
+python3 -B checks/competitor_acceptance.py --source data/public-live/intelligence.sqlite --out /tmp/competitor-acceptance-new.sqlite --weibo-observation data/modules-11-12/12-weibo-source.json
+INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q
+node --check web/app.js
+node --check public_web/public.js
+```
+
+验收命令需要全新的输出库路径。完整回归 184 项通过，运营与游客脚本语法检查通过。实现文件为 `intelligence/competitors.py`、`competitor_insights.py`、`competitor_jobs.py`，集成于 `store.py`、`jobs.py`、`service.py`、`web/app.js` 及已有云端打包白名单。新增三张表和接口见 README 的模块 12。两模块本轮交付范围为本地研发及验收，云服务器沿用上次部署版本。
+
+最后用隔离 Chrome 和只读身份打开本机运营服务。评分页查到 179 个事件，展开一个 100 分的观察池事件，可见六个加权项目、八项独立指标、来源链接和缺项。同行页打开柚子站长的一条教程，可见两次实测播放量从 847,910 到 848,641，收藏从 27,549 到 27,568。点击作品原文打开了标题相符的 B 站页面。[对应 B 站作品](https://www.bilibili.com/video/BV1c2496REik/)
