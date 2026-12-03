@@ -143,6 +143,23 @@ def _segments(record, duration):
     return segments
 
 
+def description_chapters(description, duration, source):
+    chapters = []
+    for line in (description or "").splitlines():
+        match = re.fullmatch(r"\s*(?:(\d{1,3}):)?(\d{1,3}):([0-5]\d)\s+(.+?)\s*", line)
+        if not match:
+            continue
+        hour, minutes, second, label = match.groups()
+        if hour is not None and int(minutes) >= 60:
+            continue
+        start = int(hour or 0) * 3600 + int(minutes) * 60 + int(second)
+        if (duration is not None and start >= duration) or (chapters and start <= chapters[-1]["start"]):
+            continue
+        chapters.append({"start": start, "label": label, "basis": "作者简介中的章节目录",
+                         "source": f"{source}?t={start}"})
+    return chapters
+
+
 def normalize_record(record):
     """Accept one native video object or a canonical authorized record."""
     if not isinstance(record, dict):
@@ -180,7 +197,8 @@ def normalize_record(record):
     analysis = {
         "evidence_level": "timestamped_text" if segments else "metadata",
         "topic_ideas": [{"idea": f"为初学者设计与「{title}」主题相关的独立演示", "basis": "标题", "source": source}],
-        "segments": segments, "demand_signals": _signals(record, source),
+        "segments": segments, "description_chapters": description_chapters(description, duration, source),
+        "demand_signals": _signals(record, source),
         "series_evidence": {"title": series_title, "source": source, "sample_count": 1} if series_title else None,
         "cost": {"analysis_tokens": 0, "transcription_cost": 0, "method": "确定性元数据与已提供文本分析"},
     }

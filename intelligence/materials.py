@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .store import pack, stamp
+from .store import digest, keywords, pack, stamp
 
 FRAME_BYTES = 32 * 18
 VIDEO_LIMIT = 512 * 1024 * 1024
@@ -68,19 +68,27 @@ def file_analysis(platform, body, path):
     raise ValueError("素材格式须与已收录内容类型一致；视频用 MP4 或 MOV，小红书封面用 PNG 或 JPEG")
 
 
-def attach(store, platform, external_id, original, provenance):
+def attach(store, platform, external_id, original, provenance, part=None):
     if not isinstance(provenance, str) or not provenance.strip() or len(provenance) > 500:
         raise ValueError("请说明授权来源，最多 500 字")
     with store.connect() as con:
-        row = con.execute("""select r.id, r.body, s.at from raw_content r join metric_snapshot s
+        terms = keywords(con) if platform == "bilibili" else []
+        row = con.execute("""select r.id, r.body, s.raw, s.at from raw_content r join metric_snapshot s
                              on s.content=r.id where r.platform=? and r.external_id=?
                              order by s.at desc limit 1""", (platform, external_id)).fetchone()
     if row is None:
         raise ValueError("素材必须关联库中已有的平台内容和快照")
     body = json.loads(row["body"])
     original = Path(original)
-    if not original.is_file() or not 0 < original.stat().st_size <= VIDEO_LIMIT:
-        raise ValueError("需要 512 MiB 以内的本地素材文件")
+    limit = VIDEO_LIMIT
+    if platform == "bilibili":
+        if original.suffix.lower() not in {".json", ".vtt", ".srt"}:
+            raise ValueError("B 站授权字幕支持 JSON、VTT、SRT")
+        limit = 4 * 1024 * 1024
+    elif part is not None:
+        raise ValueError("--part 只适用于 B 站字幕")
+    if not original.is_file() or not 0 < original.stat().st_size <= limit:
+        raise ValueError("文件为空或超过大小上限（字幕 4 MiB，视频／封面 512 MiB）")
     # Hash and analyze the same private copy, including when the input changes while reading.
     checksum = hashlib.sha256()
     with tempfile.TemporaryDirectory() as directory:
@@ -89,21 +97,27 @@ def attach(store, platform, external_id, original, provenance):
             total = 0
             for block in iter(lambda: src.read(1024 * 1024), b""):
                 total += len(block)
-                if total > VIDEO_LIMIT:
+                if total > limit:
                     raise ValueError("素材超出大小限制")
                 checksum.update(block)
                 dest.write(block)
-        kind, version, result = file_analysis(platform, body, path)
-    digest = checksum.hexdigest()
+        if platform == "bilibili":
+            from . import subtitles
+            result = subtitles.analyze(path, body, json.loads(row["raw"]), part, terms)
+            kind = "timestamped_subtitles"
+            version = "cues-v1-p%s-%s" % (result["part"], digest(terms)[:16])
+        else:
+            kind, version, result = file_analysis(platform, body, path)
+    file_hash = checksum.hexdigest()
     with store.tx() as con:
         con.execute("""insert into material_analysis(content,observed_at,kind,version,sha256,
                        source_url,provenance,created,result) values(?,?,?,?,?,?,?,?,?)
                        on conflict(content,observed_at,kind,version,sha256) do nothing""",
-                    (row["id"], row["at"], kind, version, digest, body["url"], provenance.strip(), stamp(), pack(result)))
+                    (row["id"], row["at"], kind, version, file_hash, body["url"], provenance.strip(), stamp(), pack(result)))
         saved = con.execute("""select id from material_analysis where content=? and observed_at=?
                              and kind=? and version=? and sha256=?""",
-                            (row["id"], row["at"], kind, version, digest)).fetchone()
-    return {"id": saved[0], "content": row["id"], "kind": kind, "version": version, "sha256": digest}
+                            (row["id"], row["at"], kind, version, file_hash)).fetchone()
+    return {"id": saved[0], "content": row["id"], "kind": kind, "version": version, "sha256": file_hash}
 
 
 def history(con, content_id):

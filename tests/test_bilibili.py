@@ -49,6 +49,12 @@ class BilibiliCollectorTests(unittest.TestCase):
         term["excludes"] = ["入门"]
         self.assertEqual(collect(query, config, fetch)["items"][0]["analysis"]["matched_terms"], [])
 
+    def test_author_chapter_list_is_separate_from_subtitle_segments(self):
+        row = normalize_record(dict(self.raw, desc="00:01 引言\n00:12 工具演示\n00:99 无效\n00:59 超出时长"))
+        self.assertEqual([c["start"] for c in row["analysis"]["description_chapters"]], [1, 12])
+        self.assertEqual(row["analysis"]["evidence_level"], "metadata")
+        self.assertEqual(row["analysis"]["segments"], [])
+
     def test_timestamped_text_requires_real_valid_segments(self):
         source = dict(self.raw, subtitles=[{"from": 1.2, "to": 10.1, "content": "字幕示例"},
                                           {"from": 49, "to": 55, "content": "超出时长"},
