@@ -81,6 +81,11 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
     log(c,task,state,"已创建，等待本次调用费用审批" if state=="approval" else "已加入调度队列")
     return task
 
+def creation_pipeline(c, data, parents=()):
+    script = create(c, "script", data, parents)
+    prompt = create(c, "seedance_prompt", data, [script])
+    return {"script": script, "seedance_prompt": prompt}
+
 def change(c,task,state,message,output=None):
     c.execute("update tasks set state=?,ended=?,output=coalesce(?,output),token=null where id=?",
               (state,stamp(),pack(output) if output is not None else None,task))
@@ -90,6 +95,11 @@ def review(c,task,approve):
     row=c.execute("select kind,state,output from tasks where id=?",(task,)).fetchone()
     if not row or row["state"] not in ("approval","review"):
         raise ValueError("当前任务无法审核")
+    if approve and row["state"] == "review" and c.execute(
+        """select 1 from deps join tasks p on p.id=deps.parent
+           where deps.task=? and p.state not in ('success','partial') limit 1""", (task,)
+    ).fetchone():
+        raise ValueError("请先完成上游任务及其内容审核")
     state=("queued" if row["state"]=="approval" else "success") if approve else "rejected"
     change(c,task,state,APPROVAL_MESSAGE if approve else "管理员驳回")
     if state=="queued":

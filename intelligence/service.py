@@ -173,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
                 result=self.read(c,path,parse_qs(parts.query),role)
             return self.send(200,result)
         required="admin"
-        if path=="/api/tasks" and data.get("kind")!="import" or path=="/api/pipeline" or path.endswith("/draft") or path.endswith("/track"):
+        if path=="/api/tasks" and data.get("kind")!="import" or path in ("/api/pipeline","/api/creation-pipeline") or path.endswith("/draft") or path.endswith("/track"):
             required="editor"
         if ROLES.index(role)<ROLES.index(required):
             return self.send(403,{"error":"当前角色没有此权限"})
@@ -271,6 +271,8 @@ class Handler(BaseHTTPRequestHandler):
         with s.tx() as c:
             if path=="/api/tasks":
                 return {"id":jobs.create(c,data["kind"],data.get("input",{}),data.get("dependencies",[]))}
+            if path=="/api/creation-pipeline":
+                return jobs.creation_pipeline(c,data["input"],data.get("dependencies",[]))
             if path=="/api/pipeline":
                 parent=jobs.create(c,"collect",data)
                 trend=jobs.create(c,"trend",{},[parent])

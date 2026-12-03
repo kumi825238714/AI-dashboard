@@ -334,5 +334,18 @@ class HttpTests(unittest.TestCase):
                 receipt=call("tasks/"+draft,role="viewer")[1]
                 self.assertEqual(receipt["output"]["draft"],fields)
                 self.assertIsNone(receipt["cost"])
+                payload={"input":{"content_id":cid,"business_id":"chain","input_version":"1","params":{"duration_seconds":15}}}
+                self.assertEqual(call("creation-pipeline","POST",payload,"viewer")[0],403)
+                code,chain=call("creation-pipeline","POST",payload,"editor")
+                self.assertEqual(code,200)
+                self.assertEqual(call("creation-pipeline","POST",payload,"editor")[1],chain)
+                script,prompt=chain["script"],chain["seedance_prompt"]
+                self.assertEqual(call("tasks/"+prompt,role="viewer")[1]["dependencies"],[script])
+                self.assertEqual(call("tasks/"+prompt+"/draft","POST",{"draft":fields,"version":0},"editor")[0],200)
+                self.assertEqual(call("tasks/"+prompt+"/review","POST",{"approve":True},"admin")[0],400)
+                self.assertEqual(call("tasks/"+script+"/draft","POST",{"draft":fields,"version":0},"editor")[0],200)
+                for child in (script,prompt):
+                    self.assertEqual(call("tasks/"+child+"/review","POST",{"approve":True},"admin")[0],200)
+                    self.assertIsNone(call("tasks/"+child,role="viewer")[1]["cost"])
             finally:
                 server.shutdown();server.server_close();thread.join()

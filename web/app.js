@@ -114,7 +114,16 @@ async function action(a,id){
  if(a==="evidence"){const d=await api("evidence/"+id);modal("原始来源证据",`<div>${link("打开来源",d.source_url)} · ${when(d.collected_at)}</div><div class="minor wrap">SHA-256 ${esc(d.sha256)}</div>`+details("原始响应",d.response).replace("<details>","<details open>"));return}
  if(a==="daily"){await api("tasks","POST",{kind:"daily"});S.page="tasks";await refresh();return}
  if(a==="track"){await api("content/"+id+"/track","POST");toast("已加入追踪池");return}
- if(a==="generate"){modal("调度创作",form(`<label>类型<select name="kind">${select({script:kinds.script,seedance_prompt:kinds.seedance_prompt},"script")}</select></label>`+input("业务 ID","business_id",id,"text","required")+input("输入版本","input_version","1","text","required")+input("目标时长（秒）","duration",30,"number",'min="1" max="600" required')+input("依赖任务 ID（可选）","dep"),"创建待审批任务"));bindForm(async f=>{const d=Object.fromEntries(new FormData(f));await api("tasks","POST",{kind:d.kind,input:{content_id:id,business_id:d.business_id,input_version:d.input_version,params:{duration_seconds:Number(d.duration)}},dependencies:d.dep?[d.dep.trim()]:[]});S.page="tasks"});return}
+ if(a==="generate"){
+  modal("调度创作",form(`<label>类型<select name="kind">${select({chain:"脚本审核后生成 Seedance 提示词",script:kinds.script,seedance_prompt:kinds.seedance_prompt},"chain")}</select></label>`+input("业务 ID","business_id",id,"text","required")+input("输入版本","input_version","1","text","required")+input("目标时长（秒）","duration",30,"number",'min="1" max="600" required')+input("依赖任务 ID（可选）","dep"),"创建待审批任务"));
+  bindForm(async f=>{
+   const d=Object.fromEntries(new FormData(f));
+   const payload={input:{content_id:id,business_id:d.business_id,input_version:d.input_version,params:{duration_seconds:Number(d.duration)}},dependencies:d.dep.trim()?[d.dep.trim()]:[]};
+   if(d.kind==="chain")await api("creation-pipeline","POST",payload);
+   else await api("tasks","POST",{...payload,kind:d.kind});
+   S.page="tasks";
+  });return;
+ }
  if(a==="approve"||a==="reject"){await api("tasks/"+id+"/review","POST",{approve:a==="approve"});await refresh();return task(id)}
  if(a==="retry"){const r=await api("tasks/"+id+"/retry","POST");await refresh();return task(r.id)}
  if(a==="editdraft"){const t=await api("tasks/"+id),r=await api("content/"+t.input.content_id),draft=t.output?.draft;modal("编辑人工草稿",form(`<label>正文<textarea name="text" rows="9" required>${esc(draft?.text||"")}</textarea></label>`+input("时长（秒）","duration",draft?.duration_seconds||t.input.params?.duration_seconds||30,"number",'min="1" max="600" required')));bindForm(async f=>{await api("tasks/"+id+"/draft","POST",{version:t.output?.version||0,draft:{text:f.elements.text.value,content_id:r.id,source_url:r.body.url,duration_seconds:Number(f.elements.duration.value)}})});return}
