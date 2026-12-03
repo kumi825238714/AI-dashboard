@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import catalog, jobs, taxonomy, materials
+from . import catalog, insights, jobs, taxonomy, materials
 from .store import config, day, keywords, log, pack, stamp, task_row
 
 WEB=Path(__file__).resolve().parent.parent/"web"
@@ -56,10 +56,13 @@ def content(c,platform=None):
     sql="""select r.*,s.metrics,s.analysis,s.derived from raw_content r join metric_snapshot s
          on s.id=(select id from metric_snapshot where content=r.id order by at desc,id desc limit 1)"""
     result=[]
+    rule = config(c)["douyin_growth"]
     for r in c.execute(sql+(" where r.platform=?" if platform else "")+" order by last_seen desc limit 500",(platform,) if platform else ()):
         d=dict(r)
         for k in ("metrics","body","analysis","derived"):
             d[k]=json.loads(d[k])
+        if d["platform"] == "douyin":
+            d["derived"]["rapid_growth"] = insights.douyin_growth(d["body"], d["derived"], rule)
         result.append(d)
     return result
 
@@ -68,13 +71,17 @@ def history(c,cid):
     if not r:
         raise LookupError()
     snaps=[]
+    body = json.loads(r["body"])
+    rule = config(c)["douyin_growth"] if r["platform"] == "douyin" else None
     for row in c.execute("""select s.*, e.source_url,e.task from metric_snapshot s join source_evidence e on s.evidence=e.id
                           where s.content=? order by s.at desc,s.id desc""",(cid,)):
         d=dict(row)
         for k in ("metrics","derived","analysis","raw"):
             d[k]=json.loads(d[k])
+        if rule is not None:
+            d["derived"]["rapid_growth"] = insights.douyin_growth(body, d["derived"], rule)
         snaps.append(d)
-    return {"id":cid,"platform":r["platform"],"body":json.loads(r["body"]),"snapshots":snaps,"materials":materials.history(c,cid)}
+    return {"id":cid,"platform":r["platform"],"body":body,"snapshots":snaps,"materials":materials.history(c,cid)}
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True

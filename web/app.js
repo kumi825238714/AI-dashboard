@@ -37,7 +37,16 @@ function form(body,submit="保存"){return `<form>${body}<div><button type="subm
 const intro=(heading,actions="")=>`<div class="intro"><div><div class="eyebrow">${esc(new Date().toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai",year:"numeric",month:"long",day:"numeric",weekday:"long"}))}</div><h1>${esc(heading)}</h1></div><div class="actions">${actions}</div></div>`;
 const panel=(head,body,action="")=>`<section class="panel"><div class="sectionhead"><h2>${esc(head)}</h2>${action}</div>${body}</section>`;
 const table=(heads,rows,empty)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(col=>`<td>${col}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:`<div class="empty">${esc(empty)}</div>`;
-function contentTable(items){return table(["平台","内容","作者","播放","收藏","观测时间"],items.map(r=>[br(r.platform),btn(r.body.title||r.body.publisher_label||r.external_id,"item",r.id,"link"),esc(r.body.author?.name||r.body.author||"—"),val(r.metrics.views),val(r.metrics.favorites),when(r.last_seen)]),"当前筛选下暂无采集记录")}
+function growthLabel(g){
+ if(!g)return "—";
+ if(g.is_fast!==null)return g.is_fast?"快速增长":"未达阈值";
+ const reasons={not_applicable:"不适用（榜单词条）",no_previous_snapshot:"未知（首次观测）",short_window:"未知（窗口过短）",missing_counts:"未知（互动数缺失）",counter_decrease:"未知（计数回落）"};
+ return reasons[g.reason]||"未知";
+}
+function contentTable(items){
+ const showGrowth=items.some(r=>r.platform==="douyin");
+ return table(["平台","内容","作者","播放","收藏",...(showGrowth?["抖音快速增长"]:[]),"观测时间"],items.map(r=>[br(r.platform),btn(r.body.title||r.body.publisher_label||r.external_id,"item",r.id,"link"),esc(r.body.author?.name||r.body.author||"—"),val(r.metrics.views),val(r.metrics.favorites),...(showGrowth?[growthLabel(r.derived.rapid_growth)]:[]),when(r.last_seen)]),"当前筛选下暂无采集记录");
+}
 function tasksTable(ts){return table(["任务","输入","状态","计划执行","任务记录"],ts.map(t=>[esc(kinds[t.kind]),esc([names[t.input.platform],scopes[t.input.scope],t.input.query||t.input.target||t.input.business_id].filter(Boolean).join(" · ")||"工作区"),badge(t.state),when(t.due),btn(t.id.slice(0,8),"task",t.id,"link")]),"暂无任务")}
 function home(){
  const o=S.overview;
@@ -81,13 +90,25 @@ function newTask(){const choices={collect:kinds.collect,pipeline:"采集、分�
  const f=$("#modal form");const sync=()=>{for(const opt of [...f.elements.scope.options].filter(o=>["topic","comments"].includes(o.value)))opt.disabled=f.elements.platform.value!=="xiaohongshu";if(f.elements.scope.selectedOptions[0]?.disabled)f.elements.scope.value="keyword";$("#collectFields").hidden=!["collect","pipeline"].includes(f.elements.kind.value);$("#termField").hidden=f.elements.scope.value!=="keyword";$("#targetField").hidden=!["account","snapshot","topic","comments"].includes(f.elements.scope.value)};f.onchange=sync;sync();
  bindForm(async f=>{const d=Object.fromEntries(new FormData(f)),kind=d.kind;delete d.kind;if(d.scope!=="keyword")delete d.keyword_id;if(!["account","snapshot","topic","comments"].includes(d.scope))delete d.target;if(kind==="pipeline")await api("pipeline","POST",d);else await api("tasks","POST",{kind,input:kind==="collect"?d:{}});S.page="tasks"});
 }
-function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
+function growthSettings(rule){
+ return `<fieldset><legend>抖音快速增长</legend><div class="row">${input("最短观测窗口（分钟）","growthMinutes",rule.min_window_minutes,"number",'min="1" max="43200" required')}${input("每小时新增赞评藏转合计阈值","growthRate",rule.min_interactions_per_hour,"number",'min="1" max="10000000" required')}</div></fieldset>`;
+}
+function configDialog(){const cfg=S.overview.settings;modal("编辑调度设置",form(Object.entries(cfg.platforms).map(([p,v])=>`<fieldset><legend>${names[p]}</legend>${check("开启定时采集",p+"_on",v.enabled)}<div class="row">${["hot_minutes","keyword_minutes","account_minutes"].map((k,i)=>input(["热榜间隔（分）","关键词间隔（分）","账号间隔（分）"][i],p+"_"+k,v[k],"number",'min="1" required')).join("")}</div>${input("监控账号 ID（逗号分隔）",p+"_accounts",v.accounts.join("，"))}</fieldset>`).join("")+growthSettings(cfg.douyin_growth)+input("快照小时（逗号分隔）","hours",cfg.snapshot_hours.join("，"))+`<div class="row">${["daily_requests","daily_model_calls","daily_hour","track_min_favorites","track_min_likes","low_follower_limit","priority_weight","growth_weight","demand_weight","daily_model_usd","input_usd_per_million","output_usd_per_million","datax_daily_usd","datax_max_call_usd"].map((k,i)=>input(["每日请求上限","每日模型尝试上限","每日建议生成时间（小时）","追踪收藏阈值","追踪点赞阈值","低粉账号粉丝上限","关键词优先级权重","增长权重","需求信号权重","每日模型美元预算","每百万输入 Token 美元","每百万输出 Token 美元","DataXAPI 每日美元预算","DataXAPI 单次美元限价"][i],k,cfg[k],"number",'min="0" step="any" required')).join("")}</div>`));
  bindForm(async f=>{const d=structuredClone(cfg),e=f.elements;for(const [p,v] of Object.entries(d.platforms)){v.enabled=e[p+"_on"].checked;v.accounts=list(e[p+"_accounts"].value);for(const k of ["hot_minutes","keyword_minutes","account_minutes"])v[k]=Number(e[p+"_"+k].value)}
+ d.douyin_growth={min_window_minutes:Number(e.growthMinutes.value),min_interactions_per_hour:Number(e.growthRate.value)};
  d.snapshot_hours=list(e.hours.value).map(Number);Object.keys(d).filter(k=>typeof d[k]==="number").forEach(k=>d[k]=Number(e[k].value));await api("settings","PUT",d)});
+}
+function growthHistory(snaps){
+ const rule=snaps[0].derived.rapid_growth.rule;
+ return `<h3>抖音快速增长</h3><p>相邻快照至少间隔 ${val(rule.min_window_minutes)} 分钟，赞、评、藏、转合计每小时新增达到 ${val(rule.min_interactions_per_hour)} 次即判定为快速增长。</p>`+
+  table(["观测时间","间隔（分钟）","新增互动","每小时新增互动","判定"],snaps.map(s=>{
+   const g=s.derived.rapid_growth;
+   return [when(s.at),val(g.window_seconds==null?null:g.window_seconds/60),val(g.interaction_change),val(g.interactions_per_hour),growthLabel(g)];
+  }),"");
 }
 async function item(id){const r=await api("content/"+id),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
  modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?btn("加入快照追踪","track",id)+btn("调度创作","generate",id):""}</div>`+
- table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
+ table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
  if(admin()&&["review","approval"].includes(t.state))actions+=btn(t.state==="approval"?"批准本次计费调用":"通过内容审核","approve",id)+btn("驳回","reject",id);
  if(admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);

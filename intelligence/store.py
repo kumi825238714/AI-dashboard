@@ -100,6 +100,8 @@ class Store:
 
     def configure(self,obj):
         with self.tx() as c:
+            if "douyin_growth" not in obj:
+                obj = dict(obj, douyin_growth=config(c)["douyin_growth"])
             c.execute("update settings set body=? where id=1",(pack(catalog.settings(obj)),))
 
     def set_keyword(self,obj,kid=None):
@@ -120,7 +122,9 @@ class Store:
                 raise ValueError("关键词不存在")
 
 def config(c):
-    return json.loads(c.execute("select body from settings where id=1").fetchone()[0])
+    obj = json.loads(c.execute("select body from settings where id=1").fetchone()[0])
+    obj.setdefault("douyin_growth", catalog.DEFAULT_SETTINGS["douyin_growth"].copy())
+    return obj
 
 def keywords(c):
     rows = [dict(json.loads(r["body"]),id=r["id"]) for r in c.execute("select id,body from keywords")]

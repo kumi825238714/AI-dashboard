@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from .catalog import match
 from .store import config, keywords, stamp
 
+INTERACTION_FIELDS = ("likes", "comments", "favorites", "shares")
+
 def searchable(obj):
     keys = ("title","description","summary","body","text","tags","topics","publisher_label","publisher_context")
     return " ".join(" ".join(str(e) for e in x) if isinstance(x,list) else str(x or "") for x in (obj.get(k) for k in keys))
@@ -16,11 +18,10 @@ def numeric(v):
 def snapshot_metrics(metrics, previous, at, published):
     views, followers = metrics.get("views"), metrics.get("followers")
     rates = {}
-    fields = ("likes","comments","favorites","shares")
-    for k in fields:
+    for k in INTERACTION_FIELDS:
         val = metrics.get(k)
         rates[k+"_per_view"] = val/views if numeric(views) and views>0 and numeric(val) else None
-    total = sum(metrics[k] for k in fields) if all(numeric(metrics.get(k)) for k in fields) else None
+    total = sum(metrics[k] for k in INTERACTION_FIELDS) if all(numeric(metrics.get(k)) for k in INTERACTION_FIELDS) else None
     rates["interactions_per_view"] = total/views if total is not None and numeric(views) and views>0 else None
     rates["interactions_per_follower"] = total/followers if total is not None and numeric(followers) and followers>0 else None
     last = json.loads(previous["metrics"]) if previous else {}
@@ -33,6 +34,27 @@ def snapshot_metrics(metrics, previous, at, published):
     except (ValueError,TypeError,OverflowError):
         age = None
     return {"rates":rates,"change":changes,"window_seconds":at-previous["at"] if previous else None,"content_age_seconds":age}
+
+def douyin_growth(body, derived, rule):
+    """Evaluate adjacent observed engagement counts with the current dashboard settings."""
+    window = derived.get("window_seconds")
+    changes = derived.get("change") or {}
+    result = {"is_fast": None, "window_seconds": window, "interaction_change": None,
+              "interactions_per_hour": None, "rule": rule}
+    if body.get("content_type") == "hot_topic":
+        return dict(result, reason="not_applicable")
+    if window is None:
+        return dict(result, reason="no_previous_snapshot")
+    if window < rule["min_window_minutes"] * 60:
+        return dict(result, reason="short_window")
+    if any(changes.get(k) is None for k in INTERACTION_FIELDS):
+        return dict(result, reason="missing_counts")
+    if any(changes[k] < 0 for k in INTERACTION_FIELDS):
+        return dict(result, reason="counter_decrease")
+    total = sum(changes[k] for k in INTERACTION_FIELDS)
+    rate = total * 3600 / window
+    return dict(result, is_fast=rate >= rule["min_interactions_per_hour"], reason="evaluated",
+                interaction_change=total, interactions_per_hour=rate)
 
 def report(con, kind):
     terms = keywords(con)
@@ -59,10 +81,16 @@ def report(con, kind):
                 count=signal.get("sample_count",1)
                 demand[str(key)].append(dict(ref,sample_count=count if type(count) is int and count>0 else 1,samples=samples))
         delta = json.loads(row["derived"])
-        if delta["window_seconds"] and any(v>0 for v in delta["change"].values()):
+        if row["platform"] == "douyin":
+            result = douyin_growth(obj, delta, cfg["douyin_growth"])
+            ref = dict(ref, rapid_growth=result)
+            growing = result["is_fast"] is True
+        else:
+            growing = any(v>0 for v in delta["change"].values())
+        if delta["window_seconds"] and growing:
             growth.append(dict(ref, change=delta["change"],window_seconds=delta["window_seconds"]))
         score=max(k["priority"] for k in matched)*cfg["priority_weight"]
-        if any(v>0 for v in delta["change"].values()):
+        if growing:
             score+=cfg["growth_weight"]
         if signals:
             score+=cfg["demand_weight"]
