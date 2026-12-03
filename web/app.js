@@ -4,10 +4,10 @@ const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",webintel:"行业资讯"};
 const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B",webintel:"讯"};
 const states={fresh:"新鲜",success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
-const kinds={score:"热点价值评分",classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
+const kinds={competitor_scan:"同行库存分析",competitor_research:"同行异常作品研究",score:"热点价值评分",classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
-const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["valueScores","Σ","热点价值评分"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
+const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["valueScores","Σ","热点价值评分"],["competitors","◎","同行监控"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];
 const S={page:"home",platform:"",search:"",overview:null,items:[],tasks:[],terms:[],statuses:[]};
 const when=t=>t==null?"—":new Date(t*1000).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false});
 const val=v=>v==null?"—":typeof v==="number"?v.toLocaleString("zh-CN"):String(v);
@@ -190,6 +190,168 @@ async function valueHistory() {
   };
 }
 
+const peerPlatforms = {douyin:"抖音", xiaohongshu:"小红书", bilibili:"B站", weibo:"微博"};
+const peerKinds = {creator:"AI 博主", institution:"培训机构", paid_knowledge:"知识付费账号", other:"其他同行"};
+const peerMetrics = {views:"播放", likes:"点赞", favorites:"收藏", comments:"评论", shares:"分享", coins:"投币", danmaku:"弹幕", followers:"粉丝", reposts:"转发"};
+const peerCaps = {douyin:"DataXAPI · 按次审批", xiaohongshu:"DataXAPI · 按次审批", bilibili:"B站免费公开来源", weibo:"仅授权导入"};
+const peerView = {account:"",group:"",page:1};
+const peerPath = id => "competitors/accounts/" + encodeURIComponent(id);
+
+async function loadPeers() {
+  const selected = peerView.account;
+  const [directory, detail] = await Promise.all([api("competitors"), selected ? api(peerPath(selected)) : null]);
+  S.peerDirectory = directory;
+  if (peerView.account === selected) S.peerDetail = detail;
+}
+const peerName = (map, key) => esc(map[key] || key || "—");
+const peerCurrency = price => price ? esc([val(price.amount), price.currency, price.unit].filter(Boolean).join(" ")) : "—";
+function peerProof(proof) {
+  if (!proof) return "—";
+  return link("来源", proof.url || proof.source_url) + details("观测凭据", proof);
+}
+function peerMetricsText(metrics) {
+  return esc(Object.entries(metrics || {}).filter(([k,v]) => k in peerMetrics && Number.isFinite(v))
+    .map(([k,v]) => peerMetrics[k] + " " + val(v)).join(" · ") || "—");
+}
+
+function peersPage() {
+  if (peerView.account && S.peerDetail) return peerAccountPage(S.peerDetail);
+  const {accounts, groups} = S.peerDirectory;
+  const groupNames = Object.fromEntries(groups.map(g => [g.id, g.name]));
+  if (peerView.group && peerView.group !== "-" && !(peerView.group in groupNames)) peerView.group = "";
+  const members = accounts.filter(a => !peerView.group || (a.group_id || "-") === peerView.group);
+  const actions = admin() ? btn("管理分组","peerGroups") + btn("添加同行","peerEdit","","primary") : "";
+  const groupFilter = `<label class="listing-topic">分组<select id="peer-group-filter">${select({"":"全部分组","-":"未分组",...groupNames},peerView.group)}</select></label>`;
+  return intro("同行监控",actions) + panel("监控账号 · " + val(members.length),
+    table(["平台","同行账号","类型","分组","监控状态","采集方式"], members.map(a => [
+      peerName(peerPlatforms,a.platform),btn(a.name,"peerOpen",a.id,"link"),
+      peerName(peerKinds,a.kind),esc(a.group_name || "未分组"),a.enabled ? "监控中" : "已暂停",esc(peerCaps[a.platform])
+    ]),"当前分组没有监控账号"),groupFilter);
+}
+
+function peerAccountPage(d) {
+  const a=d.account, items=d.items, summary=d.summary, frequency=d.frequency;
+  const paid = ["douyin","xiaohongshu"].includes(a.platform);
+  const collect = admin() && a.platform !== "weibo" ? btn(paid ? "申请采集审批" : "创建免费采集任务","peerCollect",a.id) : "";
+  const actions = btn("账号列表","peerList") + (canWrite() ? btn("分析已有记录","peerScan",a.id) : "") +
+    collect + (admin() ? btn("导入授权观测","peerImport",a.id) + btn("编辑账号","peerEdit",a.id) : "");
+  const meta = `<p class="minor">${peerName(peerPlatforms,a.platform)} · ${peerName(peerKinds,a.kind)} · ${esc(a.group_name || "未分组")} · ${link("公开主页",a.profile_url)}</p>`;
+  const pages = Math.max(1,Math.ceil(items.length/25));
+  peerView.page = Math.max(1,Math.min(peerView.page,pages));
+  const first=(peerView.page-1)*25;
+  const pagesUI = pages>1 ? `<nav class="listing-pager" aria-label="同行作品分页"><button data-action="peerPrev" ${peerView.page===1?"disabled":""}>上一页</button><span>第 ${peerView.page} / ${pages} 页</span><button data-action="peerNext" ${peerView.page===pages?"disabled":""}>下一页</button></nav>` : "";
+  const recent = table(["作品与历史","发布时间","最近观测","分类","时长（秒）","互动"],
+    items.slice(first,first+25).map(r=>[btn(r.title || r.external_id,"peerItem",r.external_id,"link"),
+      when(r.published_at),when(r.observed_at),esc(r.category || "—"),scoreNumber(r.duration_seconds),
+      peerMetricsText(r.metrics)]),"尚无该账号可核验的作品") + pagesUI;
+  const followerRows = d.follower_history.map(r=>[when(r.at),scoreNumber(r.followers),
+    scoreNumber(r.change),peerProof(r.evidence)]);
+  const top = (summary.performance || []).map(p=>[link(p.title || p.external_id,p.url),peerName(peerMetrics,p.metric),scoreNumber(p.value)]);
+  const questionRows = (summary.questions || []).map(q=>[esc(q.question),val(q.sample_count),details("查看依据",q.evidence)]);
+  const anomalies = d.anomalies.map(r=>[link(r.title||r.external_id,r.url),peerName(peerMetrics,r.metric),scoreNumber(r.value),
+    scoreNumber(r.median),scoreNumber(r.ratio),val(r.sample_count),when(r.observed_at),peerProof(r.evidence)+details("对比作品",r.baseline)]);
+  return intro(a.name,actions)+meta+panel("历史作品 · "+val(items.length),recent)+panel("更新与竞争动向",
+    '<div class="pad">'+
+    `<p>可核验发布时间的作品 ${val(frequency.sample_count)} 条 · 每周发布 ${scoreNumber(frequency.posts_per_week)} 条</p>`+
+    `<p class="minor">发布窗口　${when(frequency.first_published_at)} ～ ${when(frequency.last_published_at)}</p>`+
+    `<p>内容方向　${esc((summary.categories || []).map(c=>c.category+"（"+c.count+"）").join("、") || "暂无分类证据")}</p>`+
+    `<p>竞争情况　${esc(summary.competition || "缺少可比样本")}</p><p>需求缺口　${esc(summary.unmet_demand || "暂无明确缺口证据")}</p>`+
+    (summary.competition_samples?.length ? details("竞争方向依据",summary.competition_samples) : "") +
+    (summary.unmet_demand_samples?.length ? details("需求缺口依据",summary.unmet_demand_samples) : "") +
+    '</div>')+panel("表现较好的作品",table(["作品","平台指标","原始值"],top,"暂无可比较的作品指标"))+
+    panel("粉丝变化",table(["观测时间","粉丝数","变化","依据"],followerRows,"尚无可核验的粉丝记录"))+
+    panel("常见问题",table(["公开问题","样本数","来源"],questionRows,"尚无已取得的公开提问"))+
+    panel("异常高表现作品",table(["作品","对比指标","观测值","基线中位数","倍率","样本数","观测时间","依据"],anomalies,"暂无达到阈值的作品"))+
+    panel("研究任务",table(["任务","状态","创建时间"],(d.research_tasks || []).map(t=>[
+      btn(shortVersion(t.id),"task",t.id,"link"),badge(t.state),when(t.created)]),"暂无研究任务"));
+}
+
+function peerItem(id) {
+  const r=S.peerDetail.items.find(item=>item.external_id===id);
+  if (!r) throw Error("当前账号找不到该作品");
+  const properties = [["内容分类",r.category],["标题形式",r.title_format],["封面风格",r.cover_style],
+    ["推广方式",r.promotion],["课程定位",r.course_position]].map(([name,value])=>[name,esc(value || "—")]);
+  properties.push(["公开价格",peerCurrency(r.price)],["视频时长（秒）",scoreNumber(r.duration_seconds)],
+    ["已取得的问题",esc((r.real_questions || []).join("、") || "—")] );
+  modal(r.title||r.external_id,`<p>${link("作品原文",r.url)} · 发布于 ${when(r.published_at)}</p>`+
+    table(["维度","最新观测"],properties,"")+ "<h3>历次观测</h3>"+
+    table(["观测时间","互动","价格","来源"],(r.history||[]).map(h=>[
+      when(h.observed_at),peerMetricsText(h.metrics),peerCurrency(h.price),peerProof(h.evidence)]),"尚无历史快照"));
+}
+
+async function editPeer(id) {
+  const a=S.peerDirectory.accounts.find(x=>x.id===id);
+  const groups=Object.fromEntries(S.peerDirectory.groups.map(g=>[g.id,g.name]));
+  const platform = a ? `<p>${peerName(peerPlatforms,a.platform)} · ${esc(a.external_id)}</p>` :
+    `<label>平台<select name="platform">${select(peerPlatforms,"douyin")}</select></label>`+
+    input("平台账号 ID","external_id","","text","required");
+  const body=platform+input("账号名称","name",a?.name || "","text","required")+
+    `<div class="row"><label>类型<select name="kind">${select(peerKinds,a?.kind || "creator")}</select></label><label>分组<select name="group_id">${select({"":"未分组",...groups},a?.group_id || "")}</select></label></div>`+
+    input("监控间隔（分钟）","interval_minutes",a?.interval_minutes ?? 120,"number",'min="1" max="525600" required')+
+    '<div class="row">'+input("异常基线最少作品数","min_samples",a?.min_samples ?? 5,"number",'min="2" max="100000" required')+
+    input("异常高表现倍率（大于 1）","outlier_ratio",a?.outlier_ratio ?? 3,"number",'min="1" max="1000000" step="any" required')+'</div>'+
+    check("启用监控","enabled",a?.enabled ?? true) +
+    '<p class="hint">按周期分析已入库作品。B站同时尝试免费账号采集；抖音和小红书的付费采集需逐次审批。</p>';
+  modal(a ? "编辑同行账号" : "添加同行账号",form(body)+(a ? btn("移除监控账号","peerDelete",id,"link") : ""));
+  bindForm(async f=>{
+    const fields=Object.fromEntries(new FormData(f));
+    const payload={...fields,group_id:fields.group_id || null,enabled:f.elements.enabled.checked,
+      interval_minutes:Number(fields.interval_minutes),min_samples:Number(fields.min_samples),outlier_ratio:Number(fields.outlier_ratio)};
+    await api(a ? peerPath(id) : "competitors/accounts",a?"PUT":"POST",payload);
+  });
+}
+
+function peerGroups() {
+  modal("同行分组",btn("新建分组","peerGroupEdit")+table(["名称","操作"],S.peerDirectory.groups.map(g=>[
+    esc(g.name),btn("改名","peerGroupEdit",g.id)+btn("删除","peerGroupDelete",g.id)]),"暂无分组"));
+}
+function peerGroupEdit(id) {
+  const g=S.peerDirectory.groups.find(row=>row.id===id);
+  modal(g ? "修改分组" : "新建分组",form(input("名称","name",g?.name || "","text","required")));
+  bindForm(f=>api(g?"competitors/groups/"+encodeURIComponent(id):"competitors/groups",g?"PUT":"POST",{name:f.elements.name.value}));
+}
+function peerImport(id) {
+  const example={external_id:"作品原生 ID",author_id:S.peerDetail.account.external_id,title:"原文标题",
+    url:"作品原始链接",observed_at:"实际观测时间（含时区）",provenance:"授权资料出处",
+    metrics:{likes:null,followers:null},real_questions:null,price:null};
+  modal("导入授权作品观测",form('<label>单次观测 JSON<textarea name="record" rows="11" required></textarea></label>'+
+    details("查看字段示例",example)+
+    '<p class="hint">可选字段包括 published_at、duration_seconds、category、title_format、cover_style、promotion、course_position。价格使用 amount、currency、unit；缺失值可省略或填 null。</p>',"保存观测"));
+  bindForm(async f=>{
+    let record;
+    try {record=JSON.parse(f.elements.record.value);} catch {throw Error("请输入有效的 JSON 对象");}
+    if (!record || typeof record!=="object" || Array.isArray(record)) throw Error("每次导入一个作品观测对象");
+    await api(peerPath(id)+"/observations","POST",record);
+  });
+}
+
+async function peerAction(action,id) {
+  if(action==="peerEdit")return editPeer(id);
+  if(action==="peerGroups")return peerGroups();
+  if(action==="peerGroupEdit")return peerGroupEdit(id);
+  if(action==="peerImport")return peerImport(id);
+  if(action==="peerItem")return peerItem(id);
+  if(action==="peerOpen" || action==="peerList"){
+    const selected=action==="peerOpen"?id:"";
+    const detail=selected ? await api(peerPath(selected)) : null;
+    Object.assign(peerView,{account:selected,page:1});S.peerDetail=detail;render();return;
+  }
+  if(action==="peerNext" || action==="peerPrev"){peerView.page += action==="peerNext"?1:-1;render();return;}
+  if(action==="peerDelete" || action==="peerGroupDelete"){
+    const account=action==="peerDelete";
+    if(!confirm(account?"确认移除这个监控账号？":"确认删除分组？组内账号将转入未分组。"))return;
+    await api(account?peerPath(id):"competitors/groups/"+encodeURIComponent(id),"DELETE");
+    if(account)Object.assign(peerView,{account:"",page:1});
+    $("#modal").close();await refresh();return;
+  }
+  if(action==="peerScan" || action==="peerCollect"){
+    const scan=action==="peerScan";
+    const task=scan ? await api("tasks","POST",{kind:"competitor_scan",input:{account_id:id}}) :
+      await api(peerPath(id)+"/collect","POST",{});
+    S.page="tasks";await refresh();toast("已创建任务 · "+shortVersion(task.id));return;
+  }
+}
+
 function hotspotsPage(){
  const add=canWrite()?btn("运行分类任务","classify"):"";
  const actions=add+(admin()?btn("人工标注与评测","evaluation"):"");
@@ -247,12 +409,14 @@ function keywords(){return intro("关键词中心",admin()?btn("管理分类","c
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
  $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,competitors:peersPage,tasks:()=>intro("任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
  $("#workspace").innerHTML=views[S.page]();
+ if($("#peer-group-filter"))$("#peer-group-filter").onchange=e=>{peerView.group=e.target.value;render()};
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
 }
 async function refresh(){
  S.overview=await api("overview");[S.items,S.tasks,S.terms,S.statuses,S.news,S.governance]=await Promise.all(["content","tasks","keywords","status","web-intelligence","governance/events"].map(p=>api(p)));
+ if(S.page==="competitors")await loadPeers();
  if(S.page==="hotspots")S.cards=await api("hotspots");
  if(S.page==="valueScores" && !valueView.run)await loadValueScores();
  $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");render();
@@ -326,7 +490,8 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
 }
 async function action(a,id){
  if(a==="logout"){await api("logout","POST");$("#layout").hidden=true;$("#login").hidden=false;$("#session").textContent="";return}
- if(a==="nav"){if(id==="valueScores")await loadValueScores();if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
+ if(a.startsWith("peer"))return peerAction(a,id);
+ if(a==="nav"){if(id==="competitors")await loadPeers();if(id==="valueScores")await loadValueScores();if(id==="hotspots")S.cards=await api("hotspots");S.page=id;S.search="";render();return}
  if(a==="filter"){S.platform=id;render();return}
  if(a==="refresh"){await refresh();return}
  if(a==="newtask")return newTask();
