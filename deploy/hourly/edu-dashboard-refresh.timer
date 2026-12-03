@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh the public AI dashboard hourly
+
+[Timer]
+OnActiveSec=45s
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1s
+Unit=edu-dashboard-refresh.service
+
+[Install]
+WantedBy=timers.target

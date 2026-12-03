@@ -1,0 +1,27 @@
+[Unit]
+Description=Collect and publish the free public AI dashboard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=edu-dashboard-refresh
+Group=edu-dashboard-refresh
+WorkingDirectory=/opt/edu-dashboard-refresh/current
+ExecStart=/usr/bin/python3 -B -m intelligence.hourly_publish
+UMask=0077
+StateDirectory=edu-dashboard-refresh
+StateDirectoryMode=0700
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=15min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/edu-dashboard-refresh /srv/edu-dashboard-public
