@@ -60,35 +60,35 @@ class ProductionTest(unittest.TestCase):
     def test_complete_chain_versions_local_patch_queue_and_no_billing(self):
         board = self.board()
         self.assertEqual(sum(s["duration_seconds"] for s in board["shots"]), 20)
+        with self.assertRaisesRegex(ValueError,"分镜"):
+            self.apply("generate_prompt", storyboard_id=board["id"])
+        self.apply("review_storyboard", "admin", storyboard_id=board["id"], approve=True)
         prompt = self.apply("generate_prompt", storyboard_id=board["id"])["prompts"][0]
-        edited = self.apply("edit_prompt", prompt_id=prompt["id"], shot_index=1, text="自定义镜头二")["prompts"][0]
-        self.assertEqual(edited["segments"][1], "自定义镜头二")
-        planned = self.apply("plan", prompt_id=prompt["id"], owner="编导", due_date="2026-12-15")["plans"][0]
-        self.assertEqual(planned["prompt_version"], 2)
+        self.assertFalse(prompt["package"]["ready"])
+        with self.assertRaisesRegex(ValueError,"model_id"):
+            self.apply("plan", prompt_id=prompt["id"], owner="编导", due_date="2026-12-15")
         shots = [dict(s) for s in board["shots"]]
         shots[0]["visual"] = "手画简图解释输入"
-        state = self.apply("edit_storyboard", storyboard_id=board["id"], shots=shots)
-        self.assertFalse(state["prompts"][0]["current"])
+        changed = self.apply("edit_storyboard", storyboard_id=board["id"], shots=shots)
+        self.assertFalse(changed["prompts"][0]["current"])
+        self.assertEqual(changed["storyboards"][0]["state"], "draft")
         with self.assertRaises(ValueError):
-            self.apply("plan", prompt_id=prompt["id"], owner="编导", due_date="2026-12-15")
-        with self.assertRaises(ValueError):
-            self.apply("generate_prompt", storyboard_id=board["id"], shot_index=2)
-        updated = self.apply("generate_prompt", storyboard_id=board["id"], shot_index=0)["prompts"][0]
-        self.assertEqual((updated["version"], updated["storyboard_version"], updated["script_version"]), (3, 2, 1))
-        self.assertEqual(updated["segments"][1:], edited["segments"][1:])
-        self.assertIn("手画简图", updated["text"])
+            self.apply("generate_prompt", storyboard_id=board["id"])
+        self.apply("review_storyboard", "admin", storyboard_id=board["id"], approve=True)
+        updated = self.apply("generate_prompt", storyboard_id=board["id"])["prompts"][0]
+        self.assertEqual((updated["version"],updated["storyboard_version"],updated["script_version"]),(2,2,1))
+        self.assertIn("手画简图",updated["text"])
         with self.store.connect() as c:
             queue = production.queue(c)
-            self.assertEqual([len(queue[k]) for k in ("topics", "scripts", "storyboards", "prompts", "items")], [4, 1, 1, 1, 1])
-            self.assertFalse(queue["items"][0]["current"])
+            self.assertEqual([len(queue[k]) for k in ("topics","scripts","storyboards","prompts","items")], [4,1,1,1,0])
             self.assertTrue(queue["prompts"][0]["current"])
             frozen = c.execute("SELECT version,draft,model FROM production_draft_version WHERE task_id=? ORDER BY version",
                                (prompt["id"],)).fetchall()
-            self.assertEqual([json.loads(r["draft"])["storyboard_version"] for r in frozen], [1, 1, 2])
-            self.assertTrue(all(r["model"] is None for r in frozen))
+            self.assertEqual([json.loads(r["draft"])["storyboard_version"] for r in frozen],[1,2])
+            self.assertTrue(all(json.loads(r["draft"])["package"]["shot_prompts"] and r["model"] is None for r in frozen))
             for table in ("cost_ledger", "datax_calls", "publish_metric"):
-                self.assertEqual(c.execute("SELECT count(*) FROM " + table).fetchone()[0], 0)
-            self.assertIsNone(jobs.claim_created(c, prompt["id"]))
+                self.assertEqual(c.execute("SELECT count(*) FROM "+table).fetchone()[0],0)
+            self.assertIsNone(jobs.claim_created(c,prompt["id"]))
 
     def test_submit_review_rejection_revision_and_all_duration_choices(self):
         state = self.script(5)

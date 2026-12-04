@@ -33,7 +33,7 @@ FIELDS = {
     "regenerate_script": ("script_id", "shot_index"),
     "submit_script": ("script_id",), "review_script": ("script_id", "approve", "note"),
     "generate_storyboard": ("script_id",), "edit_storyboard": ("storyboard_id", "shots"),
-    "generate_prompt": ("storyboard_id", "shot_index"), "edit_prompt": ("prompt_id", "text", "shot_index"),
+    "review_storyboard": ("storyboard_id", "approve", "note"), "generate_prompt": ("storyboard_id", "options"),
     "plan": ("prompt_id", "owner", "due_date"),
 }
 
@@ -116,7 +116,8 @@ def _current(state, item, stage, source_version):
     parent = _item(state, parent_stage, item[ref + "_id"])
     return (item[ref + "_version"] == parent["version"] and _current(state, parent, parent_stage, source_version)
             and (parent_stage != "topics" or parent["state"] == "accepted")
-            and (parent_stage != "scripts" or parent["state"] == "approved"))
+            and (parent_stage != "scripts" or parent["state"] == "approved")
+            and (parent_stage != "storyboards" or (parent["state"] == "approved" and parent.get("reviewed_version") == parent["version"])))
 
 
 def event_state(c, event_id, *, include_topic_inputs=True):
@@ -172,9 +173,9 @@ def _task(c, kind, card, source, business_id, parents=(), extra=None):
 def _draft(c, item, source, *, manual=False):
     data = dict(content_id=source["content_id"], source_url=source["url"], text=item["text"],
                 duration_seconds=item["duration_seconds"])
-    jobs.validate_draft(data, data)
+    jobs.validate_draft(data, data, text_limit=100000 if item.get("package") else 16000)
     for key in ("topic_id", "topic_version", "display_title", "topic_brief", "script_id", "script_version",
-                "storyboard_id", "storyboard_version", "source_version", "segments"):
+                "storyboard_id", "storyboard_version", "source_version", "segments", "package"):
         if key in item:
             data[key] = item[key]
     if item.get("format_version") == short_script.VERSION:
@@ -241,14 +242,6 @@ def _approved(state, sid, card):
     if script["state"] != "approved":
         raise ValueError("须先由管理员审核通过此脚本版本")
     return script
-
-
-def _segment(shot, i):
-    return f"镜头 {i + 1}，{shot['duration_seconds']}秒。{shot['visual']}。旁白：{shot.get('narration') or '无'}。采用原创画面与清晰字幕。"
-
-
-def _prompt_text(segments):
-    return "\n".join(segments)
 
 
 def _topic_action(c, state, card, action, b, role):
@@ -375,59 +368,25 @@ def _script_action(c, state, card, action, b, role):
 
 
 def _board_action(c, state, card, action, b, role):
-    board = _require(state, "storyboards", b.get("storyboard_id"), card)
-    script = _approved(state, board["script_id"], card)
-    if action == "edit_storyboard":
-        if b.get("shots") != board["shots"]:
-            updated = entities.record(c, "storyboard", {"script_id": script["id"], "script_version": script["version"],
-                                      "version": board["version"] + 1, "shots": b.get("shots")})
-            _history(board, version=updated["version"], shots=updated["shots"])
-        return
-    topic = _item(state, "topics", script["topic_id"])
-    prompt = next((p for p in state["prompts"] if p["storyboard_id"] == board["id"]), None)
-    parts = [_segment(shot, i) for i, shot in enumerate(board["shots"])]
-    if "shot_index" in b:
-        ix = catalog.integer(b["shot_index"], 0, len(parts) - 1)
-        if not prompt or not prompt.get("segments") or len(prompt["segments"]) != len(parts):
-            raise ValueError("缺少相同镜头结构的上版提示词，请先完整生成")
-        baseline = next((s for s in [board, *board["history"]] if s["version"] == prompt["storyboard_version"]), None)
-        if not baseline or any(shot != baseline["shots"][i] for i, shot in enumerate(board["shots"]) if i != ix):
-            raise ValueError("其他镜头也已修订，请完整生成")
-        parts = [parts[i] if i == ix else old for i, old in enumerate(prompt["segments"])]
-    if prompt and prompt["storyboard_version"] == board["version"] and (
-            "shot_index" not in b or parts == prompt.get("segments")):
-        return
-    if not prompt:
-        prompt = {}
-        pid = _task(c, "seedance_prompt", card, topic["source"], board["id"], [script["id"]])
-        state["prompts"].append(prompt)
-    else:
-        pid = prompt["id"]
-    _history(prompt, id=pid, script_id=script["id"], script_version=script["version"],
-             storyboard_id=board["id"], storyboard_version=board["version"], version=prompt.get("version", 0) + 1,
-             duration_seconds=script["duration_seconds"], segments=parts, text=_prompt_text(parts), state="draft",
-             source_version=script["source_version"])
-    _draft(c, prompt, topic["source"])
-    return
+    from . import prompt_workflow
+    if action == "review_storyboard":
+        return prompt_workflow.review(state, card, b, role)
+    if action == "generate_prompt":
+        return prompt_workflow.generate(c, state, card, b)
+    script, board = prompt_workflow._upstream(state, card, b.get("storyboard_id"))
+    if b.get("shots") != board["shots"]:
+        updated = entities.record(c, "storyboard", {"script_id": script["id"], "script_version": script["version"],
+                                  "version": board["version"] + 1, "shots": b.get("shots")})
+        _history(board, version=updated["version"], shots=updated["shots"], state="draft", reviewed_version=None,
+                 reviewed_at=None, reviewer_role=None, note=None)
 
 
 def _prompt_action(c, state, card, action, b, role):
+    from . import prompt_workflow
     prompt = _require(state, "prompts", b.get("prompt_id"), card)
+    prompt_workflow.current_package(c, state, prompt, enforce=True)
     script = _approved(state, prompt["script_id"], card)
     topic = _item(state, "topics", script["topic_id"])
-    if action == "edit_prompt":
-        text = _text(b.get("text"), "提示词", 16000)
-        parts = None
-        if "shot_index" in b:
-            if not prompt.get("segments"):
-                raise ValueError("自由文本版本不能定位单个镜头")
-            parts = list(prompt["segments"])
-            parts[catalog.integer(b["shot_index"], 0, len(parts) - 1)] = text
-            text = _prompt_text(parts)
-        if text != prompt["text"]:
-            _history(prompt, text=text, segments=parts, version=prompt["version"] + 1)
-            _draft(c, prompt, topic["source"], manual=True)
-        return
     owner = _text(b.get("owner"), "负责人", 80)
     due = _text(b.get("due_date"), "截止日期", 10)
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", due):
@@ -458,7 +417,7 @@ def _dispatch(c, state, card, action, b, role):
     if action in ("edit_script", "measure_script", "resize_script", "regenerate_script",
                   "submit_script", "review_script", "generate_storyboard"):
         return _script_action(c, state, card, action, b, role)
-    if action in ("edit_storyboard", "generate_prompt"):
+    if action in ("edit_storyboard", "review_storyboard", "generate_prompt"):
         return _board_action(c, state, card, action, b, role)
     return _prompt_action(c, state, card, action, b, role)
 
@@ -469,8 +428,8 @@ def apply(c, event_id, body, role):
     if not isinstance(body, dict) or not isinstance(body.get("action"), str) or body["action"] not in FIELDS:
         raise ValueError("未知生产操作")
     action = body["action"]
-    if action == "review_script" and role != "admin":
-        raise PermissionError("仅管理员能审核脚本")
+    if action in ("review_script", "review_storyboard") and role != "admin":
+        raise PermissionError("仅管理员能审核脚本和分镜")
     if body.keys() - {"action", "revision", "request_id", *FIELDS[action]}:
         raise ValueError("生产请求含未知字段")
     revision = catalog.integer(body.get("revision"), 0, 2147483647)

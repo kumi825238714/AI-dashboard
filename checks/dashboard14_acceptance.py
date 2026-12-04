@@ -57,7 +57,7 @@ def run(source, destination):
         chosen=None
         for row in cards:
             candidate=request("dashboard/events/"+row["id"]+"?window=all")
-            if candidate["production"]["allow_script"] and candidate["score"]["total_score"] is not None:
+            if candidate["production"]["allow_script"] and not candidate["production"]["revision"] and candidate["score"]["total_score"] is not None:
                 chosen=candidate
                 break
         assert chosen,"验收需要至少一条可核验且可制作的真实热点"
@@ -100,7 +100,8 @@ def run(source, destination):
         action("generate_script",topic_id=topic,duration_seconds=15)
         script=state["scripts"][0]["id"]
         action("generate_storyboard",expect=400,script_id=script)
-        action("edit_script",script_id=script,text=state["scripts"][0]["text"]+"请标注原文出处。")
+        action("edit_script",script_id=script,shot_index=0,patch={"transition":"停留一拍后切至核心镜头"})
+        action("measure_script",script_id=script)
         action("submit_script",script_id=script)
         assert request("dashboard")["kpis"]["pending_reviews"]==1
         action("review_script",expect=403,script_id=script,approve=True)
@@ -108,16 +109,21 @@ def run(source, destination):
         action("generate_storyboard",script_id=script)
         board=state["storyboards"][0]
         assert sum(s["duration_seconds"] for s in board["shots"])==15
+        action("generate_prompt",expect=400,storyboard_id=board["id"])
+        action("review_storyboard","admin",storyboard_id=board["id"],approve=True)
         action("generate_prompt",storyboard_id=board["id"])
         prompt=state["prompts"][0]
-        action("edit_prompt",prompt_id=prompt["id"],shot_index=0,text=prompt["segments"][0]+" 画面注明原始来源。")
-        action("plan",prompt_id=prompt["id"],owner="验收编辑",due_date="2026-12-11")
+        ready=prompt["package"]["ready"]
+        action("plan",expect=200 if ready else 400,prompt_id=prompt["id"],owner="验收编辑",due_date="2026-12-11")
         saved=request(path+"/production")
-        assert state==saved and len(saved["plans"])==1 and saved["prompts"][0]["version"]==2
+        assert saved["revision"]==state["revision"] and len(saved["plans"])==int(ready)
+        assert len(saved["prompts"][0]["package"]["shot_prompts"])==len(board["shots"])
         queue=request("dashboard/production")
-        assert queue["items"][0]["owner"]=="验收编辑" and queue["generated_prompts"]==1
-        lookup=request(path)["card"]
-        assert lookup["owner"]=="验收编辑" and lookup["production_state"]=="已排期"
+        assert queue["generated_prompts"]>=1
+        if ready:
+            assert request(path)["card"]["production_state"]=="已排期"
+        else:
+            assert prompt["package"]["checks"]
         request("tasks/"+script+"/retry","POST",{},"admin",400)
         request("governance/records/storyboard","POST",{"script_id":script},"admin",400)
         # Test manual event merge only on a separate pair in this disposable copy.
@@ -134,7 +140,7 @@ def run(source, destination):
                 "score":chosen["score"]["total_score"],"topics":len(saved["topics"]),
                 "duration":15,"shots":len(board["shots"]),"script_version":state["scripts"][0]["version"],
                 "prompt_version":state["prompts"][0]["version"],"revision":state["revision"],
-                "plan_id":state["plans"][0]["id"],"expected_failures":len(state["failures"]),
+                "plan_id":state["plans"][0]["id"] if ready else None, "prompt_ready":ready,"expected_failures":len(state["failures"]),
                 "baseline":before,"final":after,"paid_call_delta":0}
     finally:
         server.shutdown()

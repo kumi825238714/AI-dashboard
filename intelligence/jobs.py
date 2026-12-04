@@ -409,8 +409,8 @@ def collect(store,task,kind,data,cfg,terms,fetch):
         settings["feed_item_limit"] = cfg["web_monitor"].get("limit", 30)
     return mod.collect(data,settings,fetch or network(store,data["platform"]))
 
-def validate_draft(data, draft):
-    if not isinstance(draft,dict) or not isinstance(draft.get("text"),str) or not 1<=len(draft["text"].strip())<=16000:
+def validate_draft(data, draft, *, text_limit=16000):
+    if not isinstance(draft,dict) or not isinstance(draft.get("text"),str) or not 1<=len(draft["text"].strip())<=text_limit:
         raise ValueError("草稿正文为空或过长")
     if draft.get("content_id")!=data["content_id"]:
         raise ValueError("草稿素材 ID 与任务输入不符")

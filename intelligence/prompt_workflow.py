@@ -1,13 +1,12 @@
 """Bind a local Seedance package and every export to the reviewed production versions."""
-from . import dashboard_production as production, seedance_prompts
+from . import dashboard_production as production, seedance_prompts, short_script
 from .store import stamp
 
 
 def _upstream(state, card, board_id):
     board = production._require(state, 'storyboards', board_id, card)
     script = production._approved(state, board['script_id'], card)
-    if not script.get('shots') or not script.get('validation', {}).get('can_submit'):
-        raise ValueError('此脚本缺少逐镜头实测或时间轴校验，请在编剧工作台修订并重新审核')
+    short_script.require_ready(script)
     return script, board
 
 
@@ -42,17 +41,15 @@ def generate(c, state, card, body):
     package = seedance_prompts.build(c, script, board, body.get('options', {}))
     prompt = next((p for p in state['prompts'] if p['storyboard_id'] == board['id'] and p.get('package')), None)
     if prompt and prompt['storyboard_version'] == board['version'] and _deliverables(prompt['package']) == _deliverables(package):
-        return
+        return False
     topic = production._item(state, 'topics', script['topic_id'])
     if prompt is None:
-        prompt = {'id': production._task(c, 'seedance_prompt', card, topic['source'], board['id'], [script['id']])}
+        pid = production._task(c, 'seedance_prompt', card, topic['source'], board['id'], [script['id']])
+        prompt = {}
         state['prompts'].append(prompt)
-        previous_version = 0
     else:
-        previous_version = prompt['version']
-    pid = prompt['id']
-    if previous_version == 0:
-        prompt.clear()
+        pid = prompt['id']
+    previous_version = prompt.get('version', 0)
     production._history(prompt, id=pid, script_id=script['id'], script_version=script['version'],
                         storyboard_id=board['id'], storyboard_version=board['version'], version=previous_version + 1,
                         source_version=script['source_version'], duration_seconds=script['duration_seconds'],

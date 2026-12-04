@@ -147,6 +147,19 @@ try {
     await nav('overview');
     return {visible_topic_records:topicCount,visible_structure_reports:reportCount};
   },{reader:true});
+  await stage('游客打开短视频编剧和 Seedance 提示词工作台',async()=>{
+    await nav('scripts');await ready('.studio-entry');
+    assert((await textOf('#workspace')).includes('短视频编剧 Agent'));
+    await nav('seedance');await ready('.studio-entry');
+    const page=await textOf('#workspace');
+    assert(page.includes('Seedance 提示词 Agent')&&page.includes('已验证模型档位'));
+    const models=await run(async()=>{
+      const res=await fetch('/api/seedance/studio',{headers:{'X-Local-Dashboard':'view'},credentials:'omit'});
+      if(!res.ok)throw new Error('游客读取档位失败');return (await res.json()).models.length;
+    });
+    if(!models)assert(page.includes('尚无可用的已验证模型'));
+    await nav('overview');return {verifiedModels:models};
+  },{reader:true});
   await stage('主动切换并使用专用角色文件登录',async()=>{
     await chooseRole();
     await set('#keyrole','admin');
