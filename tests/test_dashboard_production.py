@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from intelligence import dashboard_production as production, hotspots, jobs
@@ -38,7 +39,16 @@ class ProductionTest(unittest.TestCase):
         self.sid = state["scripts"][0]["id"]
         return state
 
+    def measure(self):
+        # Workflow fixture. Real WAV and on-device voice are exercised by the local acceptance check.
+        def observations(shots, recordings=None):
+            return [dict(shot_id=s["shot_id"], narration_sha256=s["narration_sha256"], duration_ms=700,
+                         method="fixture", evidence={"scope": "unit-test"}) for s in shots if s["narration"]]
+        with patch("intelligence.speech_timing.measure", side_effect=observations):
+            return self.apply("measure_script", script_id=self.sid)
+
     def approve(self):
+        self.measure()
         self.apply("submit_script", script_id=self.sid)
         self.apply("review_script", "admin", script_id=self.sid, approve=True, note="核对原文通过")
 
@@ -87,10 +97,13 @@ class ProductionTest(unittest.TestCase):
         for duration in (10, 15, 20, 25, 30):
             state = self.apply("generate_script", topic_id=self.topic, duration_seconds=duration)
         self.assertEqual(sorted(s["duration_seconds"] for s in state["scripts"]), list(production.DURATIONS))
-        with self.assertRaises(ValueError):
-            self.apply("generate_script", topic_id=self.topic, duration_seconds=12)
+        custom = self.apply("generate_script", topic_id=self.topic, duration_seconds=12)["scripts"][-1]
+        self.assertEqual(custom["validation"]["total_ms"], 12000)
         with self.assertRaises(ValueError):
             self.apply("generate_storyboard", script_id=self.sid)
+        with self.assertRaisesRegex(ValueError, "试读"):
+            self.apply("submit_script", script_id=self.sid)
+        self.measure()
         self.apply("submit_script", script_id=self.sid)
         for role in ("viewer", "editor"):
             with self.assertRaises(PermissionError):
@@ -116,7 +129,7 @@ class ProductionTest(unittest.TestCase):
             self.apply("submit_script", script_id=self.sid)
         self.apply("set_topic", topic_id=self.topic, decision="accepted")
         state = self.apply("generate_script", topic_id=self.topic, duration_seconds=10)
-        self.assertIn("新主题检索练习", state["scripts"][-1]["text"])
+        self.assertIn("新主题检索练习", state["scripts"][-1]["shots"][0]["visual"])
         self.assertTrue(state["scripts"][-1]["current"])
         with self.store.tx() as c:
             c.execute("DELETE FROM hotspot_event_member WHERE event=?", (self.event,))

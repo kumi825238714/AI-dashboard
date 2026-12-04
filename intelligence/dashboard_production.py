@@ -5,7 +5,7 @@ import re
 from datetime import date
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from . import catalog, entities, hotspots, jobs, original_topics
+from . import catalog, entities, hotspots, jobs, original_topics, short_script
 from .public_export import TOKEN
 from .store import config, keywords, log, pack, stamp, uid
 
@@ -27,7 +27,10 @@ STAGES = ("topics", "scripts", "storyboards", "prompts", "plans")
 FIELDS = {
     "generate_topics": ("count", "directions"), "set_topic": ("topic_id", "decision", "note"),
     "edit_topic": ("topic_id", *original_topics.EDITABLE), "favorite_topic": ("topic_id", "enabled"),
-    "generate_script": ("topic_id", "duration_seconds"), "edit_script": ("script_id", "text"),
+    "generate_script": ("topic_id", "duration_seconds", "target_platform", "target_audience", "script_type", "creative_brief"),
+    "edit_script": ("script_id", "text", "shot_index", "patch", "shots"),
+    "measure_script": ("script_id", "recordings"), "resize_script": ("script_id", "duration_seconds"),
+    "regenerate_script": ("script_id", "shot_index"),
     "submit_script": ("script_id",), "review_script": ("script_id", "approve", "note"),
     "generate_storyboard": ("script_id",), "edit_storyboard": ("storyboard_id", "shots"),
     "generate_prompt": ("storyboard_id", "shot_index"), "edit_prompt": ("prompt_id", "text", "shot_index"),
@@ -132,7 +135,7 @@ def event_state(c, event_id, *, include_topic_inputs=True):
     actions = [dict(r) for r in c.execute("""SELECT id,revision,action,role,note,at FROM dashboard_production_action
                                               WHERE event_id=? ORDER BY revision DESC""", (event_id,))]
     result = dict(state, **card, revision=revision, durations=list(DURATIONS), method=METHOD, actions=actions,
-                  directions=list(original_topics.DIRECTIONS), topic_agent_version=original_topics.VERSION)
+                  script_types=list(short_script.TYPES), directions=list(original_topics.DIRECTIONS), topic_agent_version=original_topics.VERSION)
     if include_topic_inputs:
         inputs = original_topics.evidence(c, card) if live else None
         result.update(input_evidence=inputs, available_directions=original_topics.available(inputs) if inputs else [])
@@ -173,6 +176,10 @@ def _draft(c, item, source, *, manual=False):
     for key in ("topic_id", "topic_version", "display_title", "topic_brief", "script_id", "script_version",
                 "storyboard_id", "storyboard_version", "source_version", "segments"):
         if key in item:
+            data[key] = item[key]
+    if item.get("format_version") == short_script.VERSION:
+        for key in (*short_script.GENESIS, "hotspot_id", "script_id", "shots", "cta", "opening_hook", "asset_ids",
+                    "validation", "timings"):
             data[key] = item[key]
     data["evidence_id"] = source["evidence_id"]
     jobs.change(c, item["id"], "draft", "人工修订已保存" if manual else METHOD,
@@ -222,23 +229,6 @@ def _generate_topics(c, state, card, body):
     return True
 
 
-def _script_text(topic, duration):
-    name = topic["subject"]
-    if len(name) > 12:
-        terms = re.findall(r"RAG|Agent|DeepSeek|Seedance|Codex|LLM|MCP|提示词|检索问答|工作流|大模型|人工智能|[A-Za-z][A-Za-z0-9+.-]{1,11}", name, re.I)
-        # The full, editable headline is also frozen as display_title on the opening card.
-        name = next(iter(terms), name[:10])
-    if topic.get("topic_agent_version") == original_topics.VERSION:
-        return original_topics.script(topic, name, duration)
-    lines = (
-        (f"{name}，你能用一句话解释吗？", "先在原文圈出它的上下文。", "试用自己的话复述。", "给一个相反的例子。", "检查这个例子会不会推翻你的解释。", "和同学交换，看对方能否分清边界。"),
-        (f"看到{name}，先找原话。", "打开文末列出的出处。", "圈出作者真正说过的一句。", "把你的推测写到另一栏。", "每个判断能指回哪一段？", "标出还缺少证据的一项。"),
-        (f"用{name}做一道小练习。", "从原文找一个能回答的问题。", "写明你要提供哪些输入。", "先猜答案，再回到原文核对。", "把答案有差异的地方圈出来。", "换一个例子，看看方法是否仍适用。"),
-        (f"学完{name}，怎么自测？", "先写出一条过关标准。", "做一遍，再记录自己的结果。", "对照原文逐项检查。", "用一句话解释最大差异。", "隔一天遮住答案，重新做一次。"),
-    )[topic["approach"]]
-    return "".join(lines[:duration // 5])
-
-
 def _require(state, stage, item_id, card):
     item = _item(state, stage, item_id)
     if not _current(state, item, stage, card["source_version"]):
@@ -251,20 +241,6 @@ def _approved(state, sid, card):
     if script["state"] != "approved":
         raise ValueError("须先由管理员审核通过此脚本版本")
     return script
-
-
-def _shots(script):
-    seconds = script["duration_seconds"]
-    pieces = re.findall(r"[^。！？\n]+[。！？]?|[。！？]", script["text"]) or [script["text"]]
-    n = min(len(pieces), seconds // 5, 3)
-    result = []
-    for i in range(n):
-        narration = "".join(pieces[i * len(pieces) // n:(i + 1) * len(pieces) // n])
-        visual = ("自制标题卡展示「" + script["display_title"] + "」并标注原文出处",
-                  "用原创板书拆解这一步", "展示供学习者填写的自测卡")
-        result.append({"duration_seconds": seconds * (i + 1) // n - seconds * i // n,
-                       "visual": visual[i], "narration": narration})
-    return result
 
 
 def _segment(shot, i):
@@ -297,16 +273,17 @@ def _topic_action(c, state, card, action, b, role):
         if set(topic["course_ids"]) - active:
             raise ValueError("原选题关联的课程资料已停用或不再匹配，请更新选题")
     duration = catalog.integer(b.get("duration_seconds"), 5, 30)
-    if duration not in DURATIONS:
-        raise ValueError("脚本时长须为 5 秒的整数倍")
-    if any((s["topic_id"], s["topic_version"], s["duration_seconds"]) ==
-           (topic["id"], topic["version"], duration) for s in state["scripts"]):
-        return
-    sid = _task(c, "script", card, topic["source"], topic["id"], [topic["task_id"]])
+    options = short_script.options(topic, b, _text, config(c)["script_timing"])
+    generation_key = hashlib.sha256(pack([short_script.VERSION, topic["id"], topic["version"], duration, options]).encode()).hexdigest()
+    if any(s.get("generation_key") == generation_key and s["duration_seconds"] == duration for s in state["scripts"]):
+        return False
+    sid = _task(c, "script", card, topic["source"], topic["id"], [topic["task_id"]], {"generation_key": generation_key})
+    values = dict(options, id=sid, script_id=sid, hotspot_id=card["event_id"], topic_id=topic["id"],
+                  topic_version=topic["version"], duration_seconds=duration, display_title=topic["title"],
+                  version=1, state="draft", generation_key=generation_key, variant=0, source_version=card["source_version"])
+    shots = short_script.compose(topic, values, duration)
     script = {}
-    _history(script, id=sid, topic_id=topic["id"], topic_version=topic["version"], duration_seconds=duration,
-             display_title=topic["title"],
-             version=1, text=_script_text(topic, duration), state="draft", source_version=card["source_version"])
+    _history(script, **values, **short_script.derived(values, shots, []))
     if topic.get("topic_agent_version"):
         script["topic_brief"] = {k: topic[k] for k in (*original_topics.EDITABLE, "source_ids", "direction",
                                                         "topic_agent_version", "batch_key")}
@@ -315,18 +292,62 @@ def _topic_action(c, state, card, action, b, role):
     return
 
 
+def _revise_script(c, script, topic, action, b):
+    if script.get("format_version") != short_script.VERSION:
+        if action != "edit_script" or "text" not in b:
+            raise ValueError("请从已采纳选题生成带时间轴的新版脚本")
+        text = _text(b["text"], "脚本", 2000)
+        if text == script["text"]:
+            return False
+        _history(script, text=text, version=script["version"] + 1, state="draft", note=None, reviewer_role=None)
+        _draft(c, script, topic["source"], manual=True)
+        return
+    if action == "measure_script":
+        if script["state"] not in ("draft", "rejected"):
+            raise ValueError("只可针对未提交的当前草稿试读；修改后可重新试读")
+        from . import speech_timing
+        readings = speech_timing.measure(script["shots"], b.get("recordings"))
+        _history(script, **short_script.derived(script, script["shots"], readings))
+        log(c, script["id"], script["state"], "逐镜实际口播时长已保存")
+        return
+    seconds = script["duration_seconds"]
+    variant = script["variant"]
+    if action == "edit_script":
+        def asset_exists(asset_id):
+            from . import seedance_prompts
+            return seedance_prompts.asset_exists(c, asset_id)
+        shots = short_script.edit(script["shots"], b, _text, asset_exists)
+    elif action == "resize_script":
+        seconds = catalog.integer(b.get("duration_seconds"), 5, 30)
+        if seconds == script["duration_seconds"]:
+            return False
+        shots = short_script.compose(topic, script, seconds, variant)
+    else:
+        variant += 1
+        new_shots = short_script.compose(topic, script, seconds, variant)
+        if "shot_index" in b:
+            ix = catalog.integer(b["shot_index"], 0, len(new_shots) - 1)
+            shots = list(script["shots"])
+            shots[ix] = dict(new_shots[ix], start_ms=shots[ix]["start_ms"], end_ms=shots[ix]["end_ms"])
+        else:
+            shots = new_shots
+    changed = short_script.derived(dict(script, duration_seconds=seconds), shots, script["timings"])
+    if changed["shots"] == script["shots"] and seconds == script["duration_seconds"]:
+        return False
+    _history(script, **changed, duration_seconds=seconds, version=script["version"] + 1, variant=variant,
+             state="draft", note=None, reviewer_role=None)
+    _draft(c, script, topic["source"], manual=action == "edit_script")
+
+
 def _script_action(c, state, card, action, b, role):
     script = _require(state, "scripts", b.get("script_id"), card)
     topic = _item(state, "topics", script["topic_id"])
-    if action == "edit_script":
-        text = _text(b.get("text"), "脚本", 2000)
-        if text != script["text"]:
-            _history(script, text=text, version=script["version"] + 1, state="draft", note=None, reviewer_role=None)
-            _draft(c, script, topic["source"], manual=True)
-        return
+    if action in ("edit_script", "measure_script", "regenerate_script", "resize_script"):
+        return _revise_script(c, script, topic, action, b)
     if action == "submit_script":
         if script["state"] != "draft":
             raise ValueError("只可提交当前草稿，驳回后请先修订")
+        short_script.require_ready(script)
         _history(script, state="review")
         jobs.change(c, script["id"], "review", "提交脚本版本审核")
         return
@@ -334,15 +355,18 @@ def _script_action(c, state, card, action, b, role):
         approve = b.get("approve")
         if type(approve) is not bool or script["state"] != "review":
             raise ValueError("只可审核已提交的脚本版本，审核决定须为布尔值")
+        if approve:
+            short_script.require_ready(script)
         jobs.review(c, script["id"], approve)
         _history(script, state="approved" if approve else "rejected", note=b.get("note"), reviewer_role=role)
         return
     _approved(state, script["id"], card)
+    short_script.require_ready(script)
     if any((board["script_id"], board["script_version"]) == (script["id"], script["version"])
            for board in state["storyboards"]):
         return
     board = entities.record(c, "storyboard", {"script_id": script["id"], "script_version": script["version"],
-                            "version": 1, "shots": _shots(script)})
+                            "version": 1, "shots": [short_script.board_shot(shot) for shot in script["shots"]]})
     item = {}
     _history(item, **{k: board[k] for k in ("id", "version", "script_id", "script_version", "shots")},
              state="draft", source_version=script["source_version"])
@@ -431,7 +455,8 @@ def _dispatch(c, state, card, action, b, role):
         return _generate_topics(c, state, card, b)
     if action in ("set_topic", "edit_topic", "generate_script"):
         return _topic_action(c, state, card, action, b, role)
-    if action in ("edit_script", "submit_script", "review_script", "generate_storyboard"):
+    if action in ("edit_script", "measure_script", "resize_script", "regenerate_script",
+                  "submit_script", "review_script", "generate_storyboard"):
         return _script_action(c, state, card, action, b, role)
     if action in ("edit_storyboard", "generate_prompt"):
         return _board_action(c, state, card, action, b, role)
@@ -476,7 +501,7 @@ def apply(c, event_id, body, role):
                 state["last_input"] = card
                 state["inputs"][card["source_version"]] = card
                 changed = _dispatch(c, state, card, action, body, role)
-                if action == "generate_topics" and changed is False:
+                if changed is False:
                     result = event_state(c, event_id)
                     c.execute("RELEASE dashboard_production_apply")
                     return result

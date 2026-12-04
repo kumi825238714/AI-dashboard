@@ -107,7 +107,7 @@ class OriginalTopicsTests(unittest.TestCase):
         self.action("set_topic", topic_id=card["id"], decision="accepted")
         state = self.action("generate_script", topic_id=card["id"], duration_seconds=15)
         self.assertIn("先验证引用文档标题。", state["scripts"][0]["text"])
-        self.assertIn("画一张自己的检索卡。", state["scripts"][0]["text"])
+        self.assertIn("画一张自己的检索卡。", state["scripts"][0]["shots"][0]["visual"])
         state = self.action("favorite_topic", topic_id=card["id"], enabled=True)
         self.assertEqual(state["topics"][0]["state"], "accepted")
         self.assertEqual(state["topics"][0]["version"], 2)
@@ -136,7 +136,7 @@ class OriginalTopicsTests(unittest.TestCase):
         self.action("edit_topic", topic_id=keep["id"], title="原路径仍可编辑")
         self.action("set_topic", topic_id=keep["id"], decision="accepted")
         state = self.action("generate_script", topic_id=keep["id"], duration_seconds=10)
-        self.assertIn("原路径仍可编辑", state["scripts"][0]["text"])
+        self.assertIn("原路径仍可编辑", state["scripts"][0]["shots"][0]["visual"])
         with self.store.tx() as c:
             c.execute("DELETE FROM hotspot_event_member WHERE event=?", (self.event,))
             c.execute("DELETE FROM hotspot_event WHERE id=?", (self.event,))

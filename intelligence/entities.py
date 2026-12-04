@@ -168,15 +168,21 @@ def _storyboard(c, data):
     shots = data.get("shots")
     if not isinstance(shots, list) or not 1 <= len(shots) <= 600:
         raise ValueError("分镜至少需要一个镜头，最多 600 个")
-    normalized = []
-    for shot in shots:
-        _fields(shot, {"visual", "duration_seconds", "narration"})
-        narration = shot.get("narration")
-        normalized.append({"visual": _text(shot.get("visual"), "镜头画面", 2000),
-                           "duration_seconds": catalog.integer(shot.get("duration_seconds"), 1, 600),
-                           "narration": None if narration is None else _text(narration, "旁白", 2000)})
-    if sum(s["duration_seconds"] for s in normalized) != script["duration_seconds"]:
-        raise ValueError("分镜总时长须与引用脚本一致")
+    saved = json.loads(c.execute("SELECT draft FROM production_draft_version WHERE task_id=? AND version=?",
+                                  (script["id"], script["version"])).fetchone()[0])
+    if saved.get("format_version") == "short-script-v1":
+        from . import short_script
+        normalized = short_script.validate_board(c, saved, shots, _text)
+    else:
+        normalized = []
+        for shot in shots:
+            _fields(shot, {"visual", "duration_seconds", "narration"})
+            narration = shot.get("narration")
+            normalized.append({"visual": _text(shot.get("visual"), "镜头画面", 2000),
+                               "duration_seconds": catalog.integer(shot.get("duration_seconds"), 1, 600),
+                               "narration": None if narration is None else _text(narration, "旁白", 2000)})
+        if sum(s["duration_seconds"] for s in normalized) != script["duration_seconds"]:
+            raise ValueError("分镜总时长须与引用脚本一致")
     board_id = f"storyboard:{script['id']}:{script['version']}"
     where = " WHERE s.id=? AND s.version=?"
     key = (board_id, version)

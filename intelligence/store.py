@@ -109,6 +109,8 @@ class Store:
         with self.tx() as c:
             if "douyin_growth" not in obj:
                 obj = dict(obj, douyin_growth=config(c)["douyin_growth"])
+            if "script_timing" not in obj:
+                obj = dict(obj, script_timing=config(c)["script_timing"])
             updated = catalog.settings(obj)
             previous = config(c)
             c.execute("update settings set body=? where id=1",(pack(updated),))
@@ -135,6 +137,7 @@ class Store:
 
 def config(c):
     obj = json.loads(c.execute("select body from settings where id=1").fetchone()[0])
+    obj.setdefault("script_timing", catalog.DEFAULT_SETTINGS["script_timing"].copy())
     obj.setdefault("douyin_growth", catalog.DEFAULT_SETTINGS["douyin_growth"].copy())
     from .classifier import classifier_settings
     obj["classifier"] = classifier_settings(obj.get("classifier", {}))

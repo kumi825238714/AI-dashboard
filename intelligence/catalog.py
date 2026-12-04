@@ -14,6 +14,7 @@ ALIASES = {"AI 入门": ["人工智能入门"], "提示词": ["Prompt"], "大语
 DEFAULT_SETTINGS = {
     "platforms": {p: {"enabled": False, "hot_minutes": 30 if p == "douyin" else 60,
                        "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
+    "script_timing": {"comfortable_cps": 2.4, "fast_cps": 3.3, "reserve_ms": 180},
     "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
     "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
     "governance": {"event_window_hours":72, "event_candidate_threshold":0.52, "event_auto_threshold":0.88,
@@ -64,6 +65,14 @@ def keyword(obj):
 def settings(obj):
     from .classifier import classifier_settings
     result = {"classifier":classifier_settings(obj.get("classifier", {}))}
+    timing = obj.get("script_timing", DEFAULT_SETTINGS["script_timing"])
+    if not isinstance(timing, dict) or timing.keys() != DEFAULT_SETTINGS["script_timing"].keys():
+        raise ValueError("请填写完整的脚本语速与停顿配置")
+    slow, fast = timing["comfortable_cps"], timing["fast_cps"]
+    if any(type(v) not in (float, int) for v in (slow, fast)) or not 1 <= slow <= fast <= 5:
+        raise ValueError("初稿每秒字数须在 1 至 5 之间，舒适语速不得高于最快语速")
+    result["script_timing"] = dict(comfortable_cps=slow, fast_cps=fast,
+                                   reserve_ms=integer(timing["reserve_ms"], 50, 1000))
     gov = {**DEFAULT_SETTINGS["governance"], **obj.get("governance", {})}
     result["governance"] = {key:integer(gov[key],1,8760) for key in ("stale_hours","event_window_hours")}
     for key in ("window_tolerance_ratio","min_confidence","event_candidate_threshold","event_auto_threshold"):
