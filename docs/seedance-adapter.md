@@ -6,6 +6,8 @@
 
 在服务进程和登记命令的环境中配置服务端 `ARK_API_KEY`，用 `SEEDANCE_MODEL_IDS` 登记获准使用的实际型号，多个型号用逗号分隔。选择运营平台留存的一次成功创建操作。账务和任务列表中只有一个任务 ID 时，仍需要找到对应创建请求才能知道当时用了哪些输入。把同一次操作的原始请求体放入 JSON 的 `request`，创建接口的原始返回对象放入 `response`。该文件留在本地，适配器只向方舟发送任务 ID 和服务端认证头。
 
+将实际发起请求的平台服务器的归档以只读导出或只读挂载提供给本机，服务端配置 `SEEDANCE_ARK_ARCHIVE_ROOT` 指向该受信目录。该目录及其下方路径须无写权限，文件和目录须为实体路径。请核实归档来源后设置此信任目录。普通手工文件仍可核对官方回显的时长、型号、比例、分辨率和音频参数，命令会返回 `partial`。普通文件不能证明原请求的输入模式，模型选择框不会据此开放。原平台能签发既有任务回执时，也可使用下节的离线验签。
+
 ```sh
 python3 -m intelligence.seedance_registry --db "$DB" verify-ark "$TASK_ID" "$ARCHIVED_EXCHANGE"
 python3 -m intelligence.seedance_registry --db "$DB" status
@@ -47,6 +49,6 @@ python3 -m intelligence.seedance_registry --db "$DB" register-asset "$SOURCE_FIL
 python3 -m intelligence.seedance_registry --db "$DB" revoke-asset "$ASSET_ID"
 ```
 
-登记将真实图片、音视频复制到数据库同级的私有 `seedance-assets` 目录，记录原文件名、文件类型、SHA-256、已许可用途、可查授权来源和可选有效期。`--use` 可重复。可选用途为 `subject`、`scene`、`prop`、`motion`、`voice`、`first_frame`、`last_frame` 和 `screen_recording`。以个人肖像或人声制作前，授权记录应明确对应人、声音和目标用途。已登记的本地文件是制作素材，第三方平台上传及视频渲染属于后续平台操作。
+登记将真实图片、音视频复制到数据库同级的私有 `seedance-assets` 目录，通过 FFmpeg 实际解码（可通过 `INTEL_FFMPEG` 指定，本机图片也可使用 macOS 的 sips），记录实录可用帧时长、原文件名、文件类型、SHA-256、已许可用途、可查授权来源和可选有效期。`--use` 可重复。可选用途为 `subject`、`scene`、`prop`、`motion`、`voice`、`first_frame`、`last_frame` 、`screen_recording`、`music` 和 `sound_effect`。以个人肖像或人声制作前，授权记录应明确对应人、声音和目标用途。已登记的本地文件是制作素材，第三方平台上传及视频渲染属于后续平台操作。
 
-复制或交接前重新读取文件并核对指纹和授权，导出包内列出文件名、素材 ID、类型、用途和引用镜头。首尾帧须绑定到对应生成片段的首尾镜头。需要展示真实软件操作的镜头须绑定授权实录。模型参数、分段和后期音轨在三层提示词包中可核查。
+复制或交接前重新读取文件并核对指纹和授权，导出包内列出文件名、素材 ID、类型、用途和引用镜头。首尾帧须绑定到对应生成片段的首尾镜头。需要展示真实软件操作的镜头须绑定覆盖该镜头时长的授权实录。模型参数、分段和后期音轨在三层提示词包中可核查。

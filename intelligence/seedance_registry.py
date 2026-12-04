@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 from datetime import datetime
@@ -25,21 +26,27 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS seedance_asset(
     asset_id TEXT PRIMARY KEY, filename TEXT NOT NULL, type TEXT NOT NULL,
     path TEXT NOT NULL, sha TEXT NOT NULL, uses TEXT NOT NULL, grant_source TEXT NOT NULL,
-    expires REAL, revoked INTEGER NOT NULL DEFAULT 0)""",
+    expires REAL, revoked INTEGER NOT NULL DEFAULT 0, media_checked INTEGER NOT NULL DEFAULT 0, usable_duration_ms INTEGER)""",
 )
 MODES = {'text_to_video', 'image_to_video', 'multimodal', 'first_last_frame', 'extend'}
 PURPOSES = {
     'subject': {'image', 'video'}, 'scene': {'image', 'video'}, 'prop': {'image', 'video'},
     'motion': {'video'}, 'voice': {'audio'}, 'first_frame': {'image'}, 'last_frame': {'image'},
-    'screen_recording': {'video'},
+    'screen_recording': {'video'}, 'music': {'audio'}, 'sound_effect': {'audio'},
 }
 ARK = 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks/'
+POST_USES = {'screen_recording', 'music', 'sound_effect'}
 VERSION = 'seedance-capability-receipt/1'
 
 
 def initialize(c):
     for statement in SCHEMA:
         c.execute(statement)
+    columns={row[1] for row in c.execute('PRAGMA table_info(seedance_asset)')}
+    if 'media_checked' not in columns:
+        c.execute('ALTER TABLE seedance_asset ADD COLUMN media_checked INTEGER NOT NULL DEFAULT 0')
+    if 'usable_duration_ms' not in columns:
+        c.execute('ALTER TABLE seedance_asset ADD COLUMN usable_duration_ms INTEGER')
 
 
 def canonical(value):
@@ -98,7 +105,7 @@ def _validate_receipt(body):
     _required(isinstance(refs, list) and len(refs) <= 256 and all(
         isinstance(r, dict) and set(r) == {'type', 'purpose'} and isinstance(r['purpose'], str)
         and isinstance(r['type'], str) and r['type'] in PURPOSES.get(r['purpose'], set())
-        and r['purpose'] != 'screen_recording' for r in refs), '实测参考素材类型或用途无效')
+        and r['purpose'] not in POST_USES for r in refs), '实测参考素材类型或用途无效')
     for flag in ('lip_sync','chinese_speech'):
         _required(flag not in profile or type(profile[flag]) is bool, '声音能力须为实测布尔值')
     _required(not profile.get('chinese_speech') or profile['native_audio'], '中文语音实测须同时支持原生音频')
@@ -138,7 +145,28 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def verify_ark(c, task_id, archived_request):
+def _trusted_archive(archive, path):
+    base=os.getenv('SEEDANCE_ARK_ARCHIVE_ROOT','').strip()
+    if not base or path is None:
+        return False
+    # This trust anchor is a read-only export mounted from the actual originating service.
+    root=Path(base).absolute()
+    entry=Path(path).absolute()
+    try:
+        parts=entry.relative_to(root).parts
+        if not parts or root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o222:
+            return False
+        current=root
+        for name in parts:
+            current=current/name
+            if name in ('.','..') or current.is_symlink() or current.stat().st_mode & 0o222:
+                return False
+        return entry.is_file() and entry.stat().st_size<=1048576 and json.loads(entry.read_text())==archive
+    except (OSError,ValueError):
+        return False
+
+
+def verify_ark(c, task_id, archived_request, *, archive_path=None):
     """Match a server-archived create request and create receipt to the authenticated GET."""
     _required(isinstance(task_id,str) and re.fullmatch(r'[\w-]{1,128}',task_id), '任务 ID 无效')
     key = _ark_key()
@@ -178,7 +206,12 @@ def verify_ark(c, task_id, archived_request):
                 expires_at=observed + float(os.getenv('SEEDANCE_RECEIPT_MAX_AGE_DAYS','30')) * 86400,
                 observed=dict(mode='text_to_video', duration_ms=req['duration'] * 1000,
                 max_shots=1, references=[], ratio=req['ratio'], resolution=req['resolution'], native_audio=req['generate_audio']))
+    if not _trusted_archive(archived_request,archive_path):
+        return dict(status='partial',task_id=task_id,verified_fields={k:result[k] for k in
+                    ('model','ratio','resolution','duration','generate_audio')},mode=None,
+                    reason='方舟回执已核对。缺少受信服务端创建归档，输入模式尚未证实，档位未启用。')
     _persist(c, body, _signature(body,key))
+    return dict(status='verified',model_id=result['model'],task_id=task_id,mode='text_to_video')
 
 
 def models(c):
@@ -223,6 +256,63 @@ def _kind(path):
     raise ValueError('素材类型不可识别，请使用 PNG/JPEG/WebP、MP4/MOV、WAV/FLAC/MP3/M4A')
 
 
+def _decode_media(path, kind):
+    """Verify a decodable image or measure up to 30 seconds of actual decoded picture/sound."""
+    binary=os.environ.get('INTEL_FFMPEG') or shutil.which('ffmpeg')
+    if not binary and kind=='image' and shutil.which('sips'):
+        with tempfile.TemporaryDirectory() as folder:
+            output=Path(folder)/'decoded.bmp'
+            try:
+                subprocess.run(['sips','-Z','64','-s','format','bmp',str(path),'--out',str(output)],
+                               timeout=10,check=True,capture_output=True)
+                with output.open('rb') as stream:
+                    _required(stream.read(2)==b'BM' and output.stat().st_size>54,'图片没有可解码的画面')
+            except (OSError,subprocess.SubprocessError) as exc:
+                raise ValueError('图片未能解码，请重新导出真实文件') from exc
+            return None
+    _required(binary,'请安装 FFmpeg 或通过 INTEL_FFMPEG 配置本地解码器以核对实际媒体')
+    command=[binary,'-nostdin','-v','error','-xerror','-progress','pipe:1','-protocol_whitelist','file,pipe','-threads','1']
+    if kind=='video':
+        command+=['-f','mov']
+    command+=['-i',str(path),'-map','0:a:0' if kind=='audio' else '0:v:0','-sn','-dn']
+    if kind=='audio':
+        command+=['-vn','-af','asetpts=PTS-STARTPTS','-t','30']
+    elif kind=='video':
+        command+=['-an','-vf','setpts=PTS-STARTPTS','-t','30']
+    else:
+        command+=['-an','-frames:v','1']
+    output=['-f','null','-']
+    if kind=='video':
+        # Progress timestamps can identify the start of the final frame rather than its end.
+        # Measure the decoded presentation times and frame durations before resetting timestamps.
+        command[command.index('setpts=PTS-STARTPTS')]='trim=duration=30,showinfo=checksum=0,setpts=PTS-STARTPTS'
+        command[command.index('error')]='info'
+        command+=['-fps_mode','passthrough','-frames:v','10000','-threads','1']
+
+    try:
+        run=subprocess.run(command+output,capture_output=True,timeout=60,check=True)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ValueError('媒体没有可解码的画面或声音，请提供完整原文件') from exc
+    report=run.stdout.decode('ascii',errors='ignore')
+    if kind!='audio':
+        frames=re.findall(r'^frame=\s*([0-9]+)$',report,re.M)
+        _required(frames and int(frames[-1])>0,'媒体没有可解码的画面')
+    if kind=='image':
+        return None
+    if kind=='video':
+        decoded=run.stderr.decode('utf-8',errors='replace')
+        tb=re.search(r'config in time_base:\s*(\d+)/(\d+)',decoded)
+        packets=re.findall(r'\bn:\s*\d+\s+pts:\s*(-?\d+)\s+pts_time:\S+\s+duration:\s*(\d+)',decoded)
+        _required(tb and packets and int(tb[2])>0,'无法核验实录的解码帧时长')
+        finish=max(int(pts)+int(dur) for pts,dur in packets)-min(int(pts) for pts,_ in packets)
+        usable=finish*int(tb[1])*1000//int(tb[2])
+        _required(usable>0,'实录无有效时长')
+        return min(30000,usable)
+    durations=re.findall(r'^out_time_us=([0-9]+)$',report,re.M)
+    _required(durations and int(durations[-1])>=1000,'无法实测媒体可用时长')
+    return min(30000,int(durations[-1])//1000)
+
+
 def register_asset(c, source, uses, grant_source, expires=None):
     initialize(c)
     path = Path(source)
@@ -235,6 +325,7 @@ def register_asset(c, source, uses, grant_source, expires=None):
     directory.mkdir(mode=0o700,exist_ok=True)
     with local_evidence(path,VIDEO_LIMIT) as (verified, sha):
         kind = _kind(verified)
+        usable_duration = _decode_media(verified,kind)
         _required(isinstance(uses,list) and uses and all(isinstance(u,str) and kind in PURPOSES.get(u,set()) for u in uses),
                   '用途与文件类型不匹配')
         uses = sorted(set(uses))
@@ -248,19 +339,21 @@ def register_asset(c, source, uses, grant_source, expires=None):
             temp.unlink(missing_ok=True)
     identity = hashlib.sha256(canonical([sha,path.name,uses,grant_source,expires])).hexdigest()
     asset_id = 'asset-' + identity
-    c.execute('INSERT OR IGNORE INTO seedance_asset VALUES(?,?,?,?,?,?,?,?,0)',
-              (asset_id,path.name,kind,str(destination),sha,pack(uses),grant_source.strip(),expires))
+    c.execute('''INSERT INTO seedance_asset(asset_id,filename,type,path,sha,uses,grant_source,expires,revoked,media_checked,usable_duration_ms)
+              VALUES(?,?,?,?,?,?,?,?,0,1,?) ON CONFLICT(asset_id) DO UPDATE SET
+              media_checked=1,usable_duration_ms=excluded.usable_duration_ms''',
+              (asset_id,path.name,kind,str(destination),sha,pack(uses),grant_source.strip(),expires,usable_duration))
     return asset_id
 
 
 def assets(c):
-    return [dict(asset_id=aid,filename=name,type=kind,uses=json.loads(uses),expires_at=expiry,sha256=sha)
-            for aid,name,kind,uses,expiry,sha in c.execute(
-            'SELECT asset_id,filename,type,uses,expires,sha FROM seedance_asset WHERE revoked=0 AND (expires IS NULL OR expires>?) ORDER BY filename,asset_id',(time.time(),))]
+    return [dict(asset_id=aid,filename=name,type=kind,uses=json.loads(uses),expires_at=expiry,sha256=sha,usable_duration_ms=duration)
+            for aid,name,kind,uses,expiry,sha,duration in c.execute(
+            'SELECT asset_id,filename,type,uses,expires,sha,usable_duration_ms FROM seedance_asset WHERE revoked=0 AND media_checked=1 AND (expires IS NULL OR expires>?) ORDER BY filename,asset_id',(time.time(),))]
 
 
 def asset_exists(c, asset_id):
-    row = c.execute('SELECT path,sha FROM seedance_asset WHERE asset_id=? AND revoked=0 AND (expires IS NULL OR expires>?)',
+    row = c.execute('SELECT path,sha FROM seedance_asset WHERE asset_id=? AND revoked=0 AND media_checked=1 AND (expires IS NULL OR expires>?)',
                     (asset_id,time.time())).fetchone()
     if not row:
         return False
@@ -300,7 +393,9 @@ def main():
         if args.command=='import-receipt':
             import_attestation(c,json.loads(Path(args.file).read_text()))
         elif args.command=='verify-ark':
-            verify_ark(c,args.task_id,json.loads(Path(args.archived_request).read_text()))
+            path=Path(args.archived_request)
+            _required(path.is_file() and path.stat().st_size<=1048576,'归档请求须为 1 MiB 以内的服务端记录')
+            print(pack(verify_ark(c,args.task_id,json.loads(path.read_text()),archive_path=path)))
         elif args.command=='register-asset':
             expiry = datetime.fromisoformat(args.expires) if args.expires else None
             _required(expiry is None or expiry.tzinfo is not None,'请注明授权到期时间的时区')

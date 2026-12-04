@@ -1,5 +1,4 @@
 """All model receipts here are synthetic unit-test fixtures in a temporary database."""
-import base64
 import copy
 import hashlib
 import hmac
@@ -7,6 +6,10 @@ import io
 import json
 import os
 import sqlite3
+import struct
+import zlib
+import subprocess
+import shutil
 import tempfile
 import time
 import unittest
@@ -17,7 +20,10 @@ from intelligence import seedance_prompts as director, seedance_registry as regi
 
 MODEL='unit-test-only-seedance'
 KEY='unit-test-secret-value-for-signing-not-a-real-service'
-IMAGE='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQqUAAAAASUVORK5CYII='
+def png():
+    def chunk(kind,data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+    return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b'\0\xff\0\0'))+chunk(b'IEND',b'')
 
 
 def source(durations):
@@ -31,7 +37,8 @@ def source(durations):
                core_point='保持对照条件一致',source_ids=['test-source'],asset_ids=[],sound='卡片轻响',transition='动作匹配剪辑')
         end+=ms
         shots.append(s)
-        timings.append(dict(shot_id=s['shot_id'],duration_ms=600,narration_sha256=hashlib.sha256(line.encode()).hexdigest()))
+        timings.append(dict(shot_id=s['shot_id'],duration_ms=600,method='human_recording',
+                            evidence=dict(audio_sha256='1'*64,sample_rate=16000,frames=9600),narration_sha256=hashlib.sha256(line.encode()).hexdigest()))
     script=dict(id='s-test',version=2,state='approved',current=True,format_version='short-script-v1',
                 core_point='保持对照条件一致',source_ids=['test-source'],duration_seconds=end/1000,shots=shots,timings=timings,
                 timing_policy={'reserve_ms':200},validation={'measured_ok':True,'can_submit':True})
@@ -75,7 +82,7 @@ class SeedanceTests(unittest.TestCase):
 
     def image(self):
         p=self.dir/'道具原图.png'
-        p.write_bytes(base64.b64decode(IMAGE))
+        p.write_bytes(png())
         return registry.register_asset(self.db,p,['subject','first_frame','last_frame'],'测试用自有示例图片')
 
     def test_missing_and_readonly_export(self):
@@ -182,6 +189,41 @@ class SeedanceTests(unittest.TestCase):
         self.assertIn('shots[1].screen_recording',[r['field'] for r in pkg['checks']])
         self.assertEqual(pkg['segments'][1]['production_method'],'postproduction')
 
+    def test_screen_recording_decode_and_duration(self):
+        binary=os.environ.get('INTEL_FFMPEG') or shutil.which('ffmpeg')
+        p=self.dir/'真实录屏.mp4'
+        p.write_bytes(b'\x00\x00\x00\x18ftypisom'+b'\0'*20)
+        with self.assertRaises(ValueError):
+            registry.register_asset(self.db,p,['screen_recording'],'单测授权证据')
+        if not binary:
+            self.skipTest('需本机 FFmpeg 生成并解码时长测试素材')
+        subprocess.run([binary,'-nostdin','-loglevel','error','-f','lavfi','-i','color=black:s=32x32:r=10:d=1',
+                        '-an','-c:v','mpeg4','-y',str(p)],check=True)
+        aid=registry.register_asset(self.db,p,['screen_recording'],'单测授权证据')
+        s,b=source([5000,3000])
+        self.cap(5000)
+        b['shots'][1]['independent_generation']=False
+        opts=dict(model_id=MODEL,bindings=[dict(shot_index=1,asset_id=aid,purpose='screen_recording')])
+        package=director.build(self.db,s,b,opts)
+        self.assertFalse(package['ready'])
+        self.assertIn('短于',str(package['checks']))
+        s,b=source([5000,1000])
+        b['shots'][1]['independent_generation']=False
+        self.assertTrue(director.export(self.db,s,b,opts)['ready'])
+
+    def test_all_output_fields_check_actual_asset_references(self):
+        self.cap(5000)
+        for field in ('sound','transition','narration','subtitle','role'):
+            s,b=source([5000])
+            b['shots'][0][field]='后期加入 demo.wav'
+            self.assertFalse(director.build(self.db,s,b,dict(model_id=MODEL))['ready'])
+        s,b=source([5000])
+        s['target_audience']='参考图 1'
+        self.assertFalse(director.build(self.db,s,b,dict(model_id=MODEL))['ready'])
+        s,b=source([5000])
+        del s['timings'][0]['evidence']
+        self.assertFalse(director.build(self.db,s,b,dict(model_id=MODEL))['ready'])
+
     def test_ark_reads_existing_task_and_plays_no_paid_request(self):
         now=int(time.time()-30)
         req={'model':MODEL,'content':[{'type':'text','text':'虚构演示者将教具从左推向右'}],
@@ -196,6 +238,18 @@ class SeedanceTests(unittest.TestCase):
         actual=opener.open.call_args.args[0]
         self.assertEqual(actual.get_method(),'GET')
         self.assertTrue(actual.full_url.startswith(registry.ARK))
+        self.assertEqual(director.studio(self.db)['models'],[])
+        root=self.dir/'readonly-platform-archive'
+        root.mkdir()
+        archived=root/'existing.json'
+        archived.write_text(json.dumps(archive))
+        archived.chmod(0o400)
+        root.chmod(0o500)
+        self.addCleanup(root.chmod,0o700)
+        with patch.dict(os.environ,{'SEEDANCE_ARK_ARCHIVE_ROOT':str(root)}),patch.object(registry,'build_opener',return_value=opener):
+            opener.open.return_value=io.BytesIO(json.dumps(result).encode())
+            verified=registry.verify_ark(self.db,'example-existing-task',archive,archive_path=archived)
+        self.assertEqual(verified['status'],'verified')
         self.assertEqual(director.studio(self.db)['models'][0]['capabilities'][0]['max_shots'],1)
         with self.assertRaisesRegex(ValueError,'创建回执'):
             registry.verify_ark(self.db,'some-other-task',archive)

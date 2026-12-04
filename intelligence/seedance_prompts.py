@@ -10,7 +10,7 @@ from .seedance_registry import asset_exists, initialize
 
 VERSION = 'seedance-prompt/1'
 PURPOSE_NAMES = {'subject':'人物或主体','scene':'场景','prop':'道具','motion':'动作','voice':'声音',
-                 'first_frame':'首帧','last_frame':'尾帧','screen_recording':'实录画面'}
+                 'first_frame':'首帧','last_frame':'尾帧','screen_recording':'实录画面','music':'后期配乐','sound_effect':'后期音效'}
 DEFAULT_STYLE = {
     'subject':'同一位虚构的成年演示者，操作镜头用同一双手',
     'wardrobe':'纯色深蓝上衣；同一套无商标教具',
@@ -87,7 +87,12 @@ def _review(script,board,check):
             continue
         timing=timings.get(s.get('shot_id'),{})
         duration=timing.get('duration_ms')
-        if (not isinstance(line,str) or timing.get('narration_sha256')!=hashlib.sha256(line.encode()).hexdigest()
+        ev=timing.get('evidence') or {}
+        hz,frames=ev.get('sample_rate'),ev.get('frames')
+        captured=(timing.get('method') in ('local_tts','human_recording') and type(hz) is int and 8000<=hz<=192000
+                  and type(frames) is int and 0<frames<=60*hz and duration==(frames*1000+hz-1)//hz
+                  and isinstance(ev.get('audio_sha256'),str) and re.fullmatch('[0-9a-f]{64}',ev['audio_sha256']))
+        if (not captured or not isinstance(line,str) or timing.get('narration_sha256')!=hashlib.sha256(line.encode()).hexdigest()
                 or type(duration) is not int or duration<=0 or type(reserve) is not int or reserve<0
                 or type(s.get('start_ms')) is not int or type(s.get('end_ms')) is not int
                 or duration+reserve>s['end_ms']-s['start_ms']):
@@ -151,9 +156,11 @@ def _bindings(c,studio_data,shots,bindings,check):
         recordings=[a for a in bound[i] if a['purpose']=='screen_recording']
         if not s.get('independent_generation') and not recordings:
             check(f'shots[{i}].screen_recording','此镜头要求真实拍摄或录屏，尚未绑定原文件','登记并绑定获授权的实录视频')
+        if recordings and max(files[a['asset_id']]['usable_duration_ms'] or 0 for a in recordings)<s['end_ms']-s['start_ms']:
+            check(f'shots[{i}].screen_recording','实际解码的实录时长短于该镜头','绑定一份覆盖整个镜头时长的授权实录或修订镜头边界')
         if s.get('independent_generation') and recordings:
             check(f'shots[{i}].screen_recording','此分镜标为模型独立生成，绑定的实录画面与制作方式冲突','修改并审核分镜的制作方式或解除实录绑定')
-        if not s.get('independent_generation') and any(a['purpose']!='screen_recording' for a in bound[i]):
+        if not s.get('independent_generation') and any(a['purpose'] not in registry.POST_USES for a in bound[i]):
             check(f'shots[{i}].bindings','该镜头使用实录，模型参考素材无法提交','把参考素材绑定到生成镜头')
         for purpose in ('first_frame','last_frame'):
             if sum(a['purpose']==purpose for a in bound[i])>1:
@@ -168,6 +175,8 @@ def _compatible(profile,refs,first,last):
     for ix in range(first,last+1):
         for ref in refs[ix]:
             purpose=ref['purpose']
+            if purpose in registry.POST_USES:
+                continue
             if (purpose=='first_frame' and ix!=first) or (purpose=='last_frame' and ix!=last):
                 return False
             actual[(ref['asset_id'],purpose)]=(ref['type'],purpose)
@@ -250,7 +259,8 @@ def build(c,script,board,options=None):
     cap_by_shot={i:seg['profile'] for seg in segments if seg['profile'] for i in seg['shot_indices']}
     matched=[seg['profile'] for seg in segments if seg['profile']]
     audio=_sound_plan(matched,o['audio_strategy'],any(s.get('narration') for s in shots))
-    if audio=='native' and any(not s.get('independent_generation') for s in shots):
+    has_post_audio=any(a['purpose'] in ('sound_effect','music') for group in bound for a in group)
+    if audio=='native' and (has_post_audio or any(not s.get('independent_generation') for s in shots)):
         audio='mixed'
     goal=script.get('video_goal') or '讲清审定的核心知识点'
     core=script.get('core_point') or '待补齐'
@@ -259,7 +269,7 @@ def build(c,script,board,options=None):
         f'{script.get("duration_seconds","待定")}秒、{o["ratio"]}中文教育短片。创意：{creative}。视频目标：{goal}。'
         f'全片只讲「{core}」。采用清楚、自然的纪实教学质感。{continuity}'
         '将字幕、界面参数与准确操作画面交给后期。避免可读乱码、品牌水印、手指畸形、道具跳变与轴线反转。')
-    if _unbound_reference(continuity + creative + core + goal,[]):
+    if _unbound_reference(global_prompt,[]):
         check('consistency','创意或一致性描述含未解析的文件占位符','移除占位文字，在素材栏按真实文件名绑定')
     shot_prompts=[]
     subtitles=[]
@@ -270,9 +280,14 @@ def build(c,script,board,options=None):
     for i,s in enumerate(shots):
         start,end=s['start_ms'],s['end_ms']
         span=dict(start_ms=start,end_ms=end)
-        if _unbound_reference(' '.join(str(s.get(k) or '') for k in ('visual','action','material_source')),bound[i]):
-            check(f'shots[{i}].visual','分镜中存在未解析的参考文件占位符','改用已授权文件绑定并审核修订后的分镜')
-        refs='、'.join(a['filename']+'（'+PURPOSE_NAMES[a['purpose']]+'）' for a in bound[i])
+        for key in ('visual','action','material_source','narration','subtitle','sound','transition','role'):
+            allowed=bound[i]
+            if key=='sound':
+                allowed=[a for a in allowed if a['purpose'] in ('sound_effect','music','voice')]
+            if _unbound_reference(str(s.get(key) or ''),allowed):
+                check(f'shots[{i}].{key}','该字段有未绑定的文件或用途不匹配的素材引用','绑定该镜头已授权的对应文件与用途，或修改分镜后重新审核')
+        visual_refs=[a for a in bound[i] if a['purpose'] not in ('music','sound_effect')]
+        refs='、'.join(a['filename']+'（'+PURPOSE_NAMES[a['purpose']]+'）' for a in visual_refs)
         for a in bound[i]:
             if a['purpose'] in ('first_frame','last_frame'):
                 frames.append(dict(a,shot_index=i))
@@ -300,10 +315,14 @@ def build(c,script,board,options=None):
         shot_prompts.append(dict(**span,shot_index=i,shot_id=s.get('shot_id'),prompt=prompt,production_method=method,
                 asset_ids=list(dict.fromkeys(a['asset_id'] for a in bound[i])),
                 independently_renderable=bool(method=='seedance' and any(
-                p['duration_ms']==end-start and _compatible(p,bound,i,i) for p in profiles))))
+                p['duration_ms']==end-start and p['resolution']==profile.get('resolution') and p['mode']==profile.get('mode')
+                and _compatible(p,bound,i,i) for p in profiles))))
         subtitles.append(dict(**span,text=s.get('subtitle') or ''))
         voiceover.append(dict(**span,text=s.get('narration') or '',delivery='native' if native_line else 'postproduction'))
-        sounds.append(dict(**span,text=s.get('sound') or '自然环境底噪',delivery='native' if profile.get('native_audio') and audio!='postproduction' else 'postproduction'))
+        audio_files=[a for a in bound[i] if a['purpose'] in ('music','sound_effect')]
+        sounds.append(dict(**span,text=s.get('sound') or '自然环境底噪',
+                delivery='native' if not audio_files and profile.get('native_audio') and audio!='postproduction' else 'postproduction',
+                assets=audio_files))
         cuts.append(dict(at_ms=end,text=s.get('transition') or '在动作收束处切换'))
     editing='按审定时间轴逐段拼接，在切点匹配人物位置、光线、视线与运动方向。实录操作、参数和中文字幕在后期叠加。成片按实测帧长对齐音乐及配音。'
     if audio=='postproduction':
