@@ -23,3 +23,23 @@
 .prod-compare select {max-width:100%}
 .prod-compare pre {padding:.6rem;background:#82958d14;border-radius:.35rem}
 .prod-compare small {grid-column:1/-1}
+.studio-block,.studio-shot{border:1px solid var(--border);border-radius:.55rem;padding:.8rem 1rem;min-width:0}
+.studio-block{display:grid;gap:.7rem;background:var(--ops-surface);margin:.45rem 0}
+.studio-shot{background:var(--ops-subtle);margin:.4rem 0;padding:.55rem .8rem}
+.studio-shot summary,.studio-block legend,.studio-block h4,#prod-panel h4{font-size:.97rem;font-weight:650}
+.studio-block h4,#prod-panel h4,#prod-panel h5{margin:.3rem 0}
+.studio-shot summary{cursor:pointer}.studio-shot summary span{color:var(--muted);font-weight:500}
+.studio-shot-body,.studio-entry{display:grid;gap:.75rem;padding:.6rem 0 .3rem}
+.studio-entry{padding:1rem 1.2rem}
+.studio-button-row,.studio-duration,.studio-presets{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+.studio-duration input{max-width:8rem}.studio-presets button{padding:.3rem .6rem;font-variant-numeric:tabular-nums}
+.studio-presets button[aria-pressed=true]{border-color:var(--ops-accent);color:var(--ops-accent);background:var(--ops-accent-bg)}
+.studio-grid,.studio-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.studio-facts{margin:.35rem 0}.studio-facts div{min-width:0;border-inline-start:2px solid var(--border);padding-inline:.5rem}
+.studio-facts dt{font-size:.8rem;color:var(--muted)}.studio-facts dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+.studio-list{margin:.35rem 0;padding-inline-start:1.5rem}.studio-list li{overflow-wrap:anywhere;padding:.15rem 0}
+.studio-block pre,.studio-shot pre{padding:.6rem;border-radius:.4rem;margin:.4rem 0}
+.studio-binding{display:grid;grid-template-columns:.8fr 1.5fr 1fr auto;gap:.4rem;align-items:end;margin:.5rem 0}
+.studio-entry input,.studio-entry select,.studio-grid input,.studio-grid select{width:100%}
+.studio-entry details{border-top:1px solid var(--ops-line);padding-top:.6rem}
+@media(max-width:570px){.studio-grid,.studio-binding{grid-template-columns:minmax(0,1fr)}.studio-entry,.studio-block{padding:.7rem}.studio-entry .studio-button-row label{width:100%}}
