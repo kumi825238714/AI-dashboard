@@ -3,7 +3,7 @@ window.Studio1820 = (() => {
   const platformNames = {douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",weibo:"微博"};
   const scriptTypes = ["AI 知识科普","工具演示","教学口播","行业新闻","创意短片","剧情短片","课程宣传","品牌宣传","获客短视频"];
   const modeNames = {text_to_video:"文生视频",image_to_video:"图生视频",multimodal:"多模态参考",first_last_frame:"首尾帧",extend:"视频延长"};
-  const purposeNames = {subject:"主体",scene:"场景",prop:"道具",motion:"动作",voice:"声音",first_frame:"首帧",last_frame:"尾帧",screen_recording:"真实录屏"};
+  const purposeNames = {subject:"主体",scene:"场景",prop:"道具",motion:"动作",voice:"声音",first_frame:"首帧",last_frame:"尾帧",screen_recording:"真实录屏",music:"后期配乐",sound_effect:"后期音效"};
   const audioNames = {auto:"自动适配",postproduction:"后期配音",native:"原生音频",mixed:"原生与后期混合"};
   const continuityNames = {subject:"主体与人物",wardrobe:"服装与道具",scene:"场景",lighting:"光线与色彩",direction:"运动方向"};
   const shotNames = {role:"镜头功能",visual:"画面描述",action:"主体动作",narration:"台词 / 旁白",subtitle:"后期字幕",sound:"音效",transition:"转场",material_source:"素材来源"};

@@ -65,7 +65,8 @@ def run(source, destination):
         if topic['state'] != 'accepted':
             action('set_topic', topic_id=topic['id'], decision='accepted')
         durations = []
-        for duration in (5,10,15,20,25,30,17):
+        # Finish the sweep on 17s for the edit, review and downstream handoff.
+        for duration in [n for n in range(5,31) if n!=17] + [17]:
             action('generate_script',topic_id=topic['id'],duration_seconds=duration)
             script = next(s for s in state['scripts'] if s['topic_id']==topic['id'] and s['duration_seconds']==duration)
             sid = script['id']
@@ -94,6 +95,8 @@ def run(source, destination):
         action('submit_script', expected=400, script_id=sid)
         action('edit_script',script_id=sid,shot_index=0,patch={'start_ms':0})
         action('measure_script',script_id=sid)
+        reading=api('tasks/'+sid)['output']['speech_reading']
+        assert reading['validation']['can_submit'] and reading['timings']==next(s for s in state['scripts'] if s['id']==sid)['timings']
         action('submit_script',script_id=sid)
         action('review_script', expected=403, script_id=sid, approve=True)
         action('review_script',role='admin',script_id=sid,approve=True,note='隔离验收，核对来源、核心点与各镜头读时')

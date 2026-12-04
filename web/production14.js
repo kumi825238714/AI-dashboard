@@ -166,10 +166,14 @@ window.Production14 = (() => {
       }
       state=next;
       const transfer={generate_script:["scripts","topic_id"],generate_storyboard:["storyboards","script_id"],
-          generate_prompt:["prompts","storyboard_id"],regen_shot:["prompts","storyboard_id"],plan:["plans","prompt_id"]}[a];
+          generate_prompt:["prompts","storyboard_id"],plan:["plans","prompt_id"]}[a];
       if(transfer){
         activeStage=transfer[0];
-        const matches=state[activeStage].filter(r=>r[transfer[1]]===oldId && r.current && (a!=="generate_script"||r.duration_seconds===args.duration_seconds));
+        const matches=state[activeStage].filter(r=>{
+          if(r[transfer[1]]!==oldId||!r.current)return false;
+          if(a!=="generate_script")return true;
+          return r.duration_seconds===args.duration_seconds&&["target_platform","script_type","creative_brief","target_audience"].every(k=>!args[k]||r[k]===args[k]);
+        });
         selected[activeStage]=matches.at(-1)?.id;
       }
       render();toast("已保存 · 工作记录 v"+state.revision);

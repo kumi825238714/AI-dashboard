@@ -51,7 +51,7 @@ function stampData(b){
  const s=fixtureState.scripts[0],board=fixtureState.storyboards[0];
  if(b.action==="generate_script"){
    fixtureState.scripts=[{...base,history:[],id:"script-x",topic_id:base.id,state:"draft",format_version:"fixture",duration_seconds:b.duration_seconds,
-    core_point:fixtureShot.core_point,target_platform:b.target_platform,script_type:b.script_type,shots:[freeze(fixtureShot)],timings:[],
+    core_point:fixtureShot.core_point,target_platform:b.target_platform,script_type:b.script_type,creative_brief:b.creative_brief,target_audience:b.target_audience,shots:[freeze(fixtureShot)],timings:[],
     validation:{timeline_ok:true,measured_ok:false,can_submit:false,issues:[{field:"shots[0].narration",message:"待实测"}]}}];
  }
  if(b.action==="edit_script")save(s,{shots:[{...s.shots[0],...b.patch}]});

@@ -93,7 +93,7 @@ try {
   const rows=()=>run(()=>Array.from(document.querySelectorAll('.ops-rank tr[data-event]'),r=>r.dataset.event));
   const stage=async(name,action,{reader=false}={})=>{
     if(readerOnly && !reader)return;
-    active=name;const result=await action();report.checks.push({name,...result});console.log('通过 '+name);
+    active=name;const result=await action();report.checks.push({name,...result});console.error('通过 '+name);
   };
   const nav=async(name)=>{
     const sel='.ops-nav-group a[href="#'+name+'"]';

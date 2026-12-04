@@ -363,3 +363,38 @@ python3 -B checks/production_agents_acceptance.py data/module-14/workspace/intel
 node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
 node checks/dashboard14_browser.mjs http://127.0.0.1:18749 data/modules-15-16/browser-final/access.json
 ```
+
+## 18 与 20｜本机编剧、分镜审核与 Seedance 提示词验收（2026-12-04）
+
+### 18 短视频编剧
+
+在既有数据库的隔离副本，使用已采集的抖音视频「0基础，带你做出你人生第一个AI视频！」及其原创选题「用一个反例讲清AI视频」做了实际 HTTP 验收。来源事件为 `evt-4679e851b646d127728f3bd28cfa9904`。用持杯和举杯的原创对照练习说明怎样判断动作变化，该课堂示例由编剧生成。工作台保存来源与创意的对应关系。 [原始视频](https://www.douyin.com/video/7676216498687462706)
+
+5 至 30 秒的 26 个整数时长全部通过，共 91 镜。每一镜从上一镜终点开始，末镜终点与目标完全相等。有声镜头用本机 Tingting 实际生成 WAV 后计帧，并校对停顿余量。17 秒的三镜窗口为 3、9、5 秒，实测口播分别为 1.413、4.450、2.418 秒。将首镜起点改为 1 毫秒后，数据库保留错误草稿，送审返回 400；修复、试读、送审后可由管理员审核。人工上传的 WAV 使用同一帧数校验，台词改写会使对应读数失效。UI 回归同时覆盖局部修改、指定镜头重新生成、改时长、未保存改动提示和历史对比。 [逐镜时长与音频指纹](data/modules-18-20/final-api.json)
+
+### 20 提示词与真实平台阻塞项
+
+在同一副本审核脚本并建立分镜。从未审核分镜生成提示词的请求返回 400，编辑员审核请求返回 403。管理员审核当前分镜后产生可重开的三层中文草稿。该账户的本机注册库为 0 个已验证档位、0 份授权素材；模型字段给出修复说明，实际导出和排期请求都返回 400。尚待接入平台提供能证明实际模型与参数的成功回执。已有成功任务可以按接入说明进行只读核查。未进行付费生成或成片质量验收。 [接入方式](docs/seedance-adapter.md)
+
+有能力记录的成功分支用单独的测试凭证、真实本地媒体文件和隔离数据库验证。覆盖整段和镜头边界拆分，组合不匹配及单镜不可切分时阻断，实录过短、文件缺失、未经许可、授权撤销及占位引用阻断，音频降级和导出时复验。隔离 Chrome 内验证一键复制及导出复验失败后撤下制作按钮。上述测试数据仅在临时库出现。
+
+### 游客页面与工作数据
+
+无登录 Chrome 实际打开本机 `#scripts` 与 `#seedance`，刷新后仍可只读访问。导出记录中已验证模型数为 0。另一个隔离 Chrome 完成了 14 项工作流检查，包含实际选题、中文试读、脚本审核、分镜审核、提示词保存、刷新恢复及权限切换。实际工作库保留 180 条内容、198 条快照和 4 条待确认选题。实采调用计数、模型费用账本和发布记录在端到端试验前后一致。 [游客结果](data/modules-18-20/final-guest.json) · [浏览器工作流结果](data/modules-18-20/final-browser.json)
+
+### 变更与复测
+
+| 范围 | 文件与契约 |
+|---|---|
+| 18 | `intelligence/short_script.py`、`speech_timing.py`、`catalog.py`、`entities.py`、`store.py`。新增 `script_reading_evidence`，按脚本 ID 和内容版本保存每次实测 |
+| 20 | `intelligence/seedance_prompts.py`、`seedance_registry.py`、`prompt_workflow.py`。新增 `seedance_capability_receipt` 和 `seedance_asset`，保存实测能力与授权，注册资产文件保存于数据库同级目录 |
+| 入口 | `intelligence/dashboard_production.py`、`dashboard_workspace.py`、`jobs.py`、`service.py`，以及 `web/index.html`、`production14.js`、`production14.css`、`studio1820.js`。脚本与双审核复用热点 production POST；新增 `GET /api/seedance/studio`、指定版本的提示词导出 GET，完整契约见 README |
+| 检查 | `checks/studio1820_acceptance.py`、`dashboard14_acceptance.py`、`dashboard14_browser.mjs`；`tests/test_short_script.py`、`test_speech_timing.py`、`test_seedance_prompts.py`、`test_prompt_workflow.py`、`test_studio1820_ui.py`、`test_dashboard_production.py`、`test_original_topics.py` |
+
+```sh
+INTEL_FFMPEG=/private/tmp/codex-ffmpeg-wheel/ffmpeg python3 -B -m unittest discover -q
+python3 -B checks/studio1820_acceptance.py data/module-14/workspace/intelligence.sqlite /tmp/edu-studio-fresh.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
+```
+
+全量套件 246 项通过。第二条命令需要新的目标文件路径，并使用本机可用的中文语音。需要复测写入型浏览器流程时，对独立副本启动 `serve --no-worker`，把它的地址和同目录 `access.json` 路径传给 `checks/dashboard14_browser.mjs`。本轮运行日志与复测数据保存在本机忽略目录 `data/modules-18-20`。 [全量测试输出](data/modules-18-20/final-tests.txt)

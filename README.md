@@ -217,7 +217,7 @@ readlink /srv/edu-dashboard-public/current
 
 本地运营端从“数据总览”进入。顶部七项筛选可组合、保存或导出，主榜每页 25 条。点击标题可核对原文、快照、平台内增长分位、评分项与审核门槛。首页的热点指标随筛选变化，制作待办显示团队工作区的记录。筛选方案、收藏和运营备注由这个工作区的账号共享。
 
-从热点详情选择“建立选题 / 查看制作”。每个可制作的热点默认生成四个不同角度的规则草稿。采纳后可选 5、10、15、20、25、30 秒，保存脚本并提交审核。管理员通过当前版本后才能生成分镜与 Seedance 提示词。制作计划记录负责人、截止日期和各产物版本。每一环节可编辑、比较和导出历史，单个镜头也可单独修订。视频生成属于后续付费执行环节。已有任务的选题、脚本和提示词可在对应库中查阅。
+从热点详情选择“建立选题 / 查看制作”。每个可制作的热点默认生成四个不同角度的规则草稿。采纳后可生成 5 至 30 秒的逐镜头脚本。用本机语音或真人试读核对口播，再提交管理员审核。审核通过的脚本可建立分镜，审核过的分镜可进入提示词工作台。提示词通过模型和素材复验后可复制、导出或加入制作计划。已有产物可在对应库中查阅。
 
 本次本地运行使用已验收来源库的独立工作副本，复用原来的本机角色文件。重新启动该工作台可运行以下命令。浏览器访问 `http://127.0.0.1:18746/` 即可只读浏览，重开窗口或刷新也无需密钥。编辑及审核可在“切换角色”中使用本机的 `data/access.json`。此启动方式按需读取数据库，后台采集器关闭。
 
@@ -232,7 +232,7 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 | `GET /api/dashboard/presets`、`POST /api/dashboard/presets`、`DELETE /api/dashboard/presets/{id}` | 读取团队筛选方案，编辑或管理员可保存和移除 |
 | `POST /api/dashboard/events/{id}/{favorite,note,verify,merge}` | 收藏、备注、对照当前快照核验或人工合并。合并仅限管理员 |
 | `GET /api/dashboard/production`、`GET /api/dashboard/events/{id}/production` | 团队队列、已有制作版本、待办与失败记录 |
-| `POST /api/dashboard/events/{id}/production` | 运营或管理员按 `action` 和当前 `revision` 保存，可提供 `request_id` 幂等重试。脚本审核仅限管理员 |
+| `POST /api/dashboard/events/{id}/production` | 运营或管理员按 `action` 和当前 `revision` 保存，可提供 `request_id` 幂等重试。脚本和分镜审核仅限管理员 |
 
 主榜与导出共用 `view`、`platform`、`window`、`q`、`category`、`lifecycle`、`min_score`、`quality`、`sort`。老事件从已有库读取。运营服务启动时增量创建 `dashboard_event_meta`、`dashboard_filter_preset`、`dashboard_action_failure`、`dashboard_production_event`、`dashboard_production_action`，并复用已有任务、依赖、日志、脚本版本与分镜表。
 
@@ -263,3 +263,26 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite attach-struc
 | 拆解真实视频 | 运营或管理员 `POST /api/structures/reports`，请求体为 `{"content_id":"已有内容ID"}` |
 
 课程方向保存在 `dashboard_course`。结构策略与报告使用 `video_structure_policy`、`video_structure_report`。选题沿用现有制作版本，任务输入、依赖、状态和日志沿用现有任务表。画面观测使用 `material_analysis`。两项 Agent 的本地规则执行不调用模型或付费采集接口。
+
+
+## 18｜短视频编剧
+
+在「内容生产 → 短视频脚本库」选择已采纳的原创选题，填写创意、目标受众、平台、脚本类型和时长。时长可选 5 至 30 的任一整数秒，也可使用六个快捷模板。编剧采用本地规则，围绕选题中保存的一个核心点编写画面、主体动作、台词、后期字幕、转场与声音。已知主题可使用原创教学实例，人工审核时可对照选题来源核查事实和适用范围。
+
+脚本支持逐镜头修改、局部或整稿重做、延长、缩短与比较历史版本。时间轴使用整数毫秒。保存含时间缺口或超时旁白的草稿时，界面会指出具体镜头。点击「本机中文试读并测时」会实际合成 WAV 并数音频帧。在其他系统或需要使用本人语速时，可为每个有台词的镜头选择对应的真人试读整数 PCM WAV。单文件上限 2 MiB，合计 5 MiB。录音和本机合成文件仅用于这次测时，库中保留时长、台词及音频指纹、帧数、采样率与测量来源。修改台词后需要重新试读。
+
+初稿语速和停顿可通过 `script_timing` 配置。本机 macOS 合成默认使用 Tingting 和 165 的语速参数，服务环境变量为 `INTEL_SCRIPT_VOICE`、`INTEL_SCRIPT_SPEECH_RATE`。最终审核以当前版本的实际读时为准。真人录音与台词的内容对应关系由试读者和审核者核对。
+
+## 20｜Seedance 提示词
+
+在「内容生产 → Seedance 工作台」打开已保存的分镜。管理员审核当前版本后，编辑可以选择实际已验证的模型、参数和素材用途，生成全片导演提示、逐镜提示与后期执行单。模型能力不足时，预检会给出缺失字段和修复方法。具备可用组合时，系统按审核过的切点规划整段或分段，保留录屏、字幕和配音制作安排。复制、导出、加入本地制作计划都会复验当前版本。剪辑包包含实际文件名、素材 ID、许可用途和引用镜头。
+
+| 接口 | 操作 |
+|---|---|
+| `POST /api/dashboard/events/{event_id}/production` | `generate_script`、`edit_script`、`regenerate_script`、`resize_script`、`measure_script`、`submit_script`、`review_script` |
+| 同上 | `generate_storyboard`、`edit_storyboard`、`review_storyboard`、`generate_prompt`、`plan` |
+| `GET /api/seedance/studio` | 查询本机已验证的模型能力、状态和授权素材 |
+| `GET /api/dashboard/events/{event_id}/prompts/{prompt_id}/export?version=N` | 针对指定的当前版本，复验后返回完整结构化交接包 |
+| `GET /api/tasks/{script_id}`、`GET /api/governance/records/script_reading_evidence` | 查询当前任务实测证据及版本关联的历史读数 |
+
+新表 `script_reading_evidence` 保存逐版实测，`seedance_capability_receipt` 与 `seedance_asset` 保存能力凭证和授权素材。脚本与提示词继续使用 `dashboard_production_event`、`production_draft_version`、现有任务、依赖、审核与操作日志。历史记录可读。工作台的编写、测时、审核和导出在本机完成。本阶段的「加入生产计划」登记本地制作排期；真实视频渲染需另行授权。平台凭证和素材的服务端登记方法见 [Seedance 适配说明](docs/seedance-adapter.md)。
