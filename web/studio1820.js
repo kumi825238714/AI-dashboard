@@ -100,6 +100,18 @@ window.Studio1820 = (() => {
     }
     return patch;
   }
+  function ensureSaved(action,row,index) {
+    if(row?.format_version && row.shots && !["save_script_shots","edit_script"].includes(action)){
+      const changed=[...document.querySelectorAll("[data-script-shot]")].filter(el=>el.querySelector("[data-key]")).map(el=>Number(el.dataset.scriptShot))
+        .filter(i=>Object.entries(editedShot(i)).some(([k,v])=>JSON.stringify(v)!==JSON.stringify(row.shots[i][k])));
+      if(changed.some(i=>action!=="save_script_shot"||i!==Number(index)))throw new Error("镜头有未保存修改，请先保存全部镜头。");
+    }
+    if(["approve_board","return_board","generate_prompt"].includes(action) && document.querySelector("[data-board-shot] [data-key]")){
+      const changes=boardChanges(row);
+      if(changes.some((s,i)=>Object.entries(s).some(([k,v])=>JSON.stringify(v)!==JSON.stringify(row.shots[i][k]))))
+        throw new Error("分镜有未保存修改，请先保存分镜并审核当前版本。");
+    }
+  }
   async function recordings(script) {
     const fields=document.querySelectorAll("[data-recording]");
     const result=[];
@@ -300,8 +312,13 @@ window.Studio1820 = (() => {
   }
   async function exportPrompt(state,row,copy) {
     const path=`dashboard/events/${encodeURIComponent(state.event_id)}/prompts/${encodeURIComponent(row.id)}/export?version=${encodeURIComponent(row.version)}`;
-    const pack=await api(path);
-    if(!pack.ready||!pack.full_prompt)throw new Error("当前版本尚未通过导出校验，请重新读取最新制作记录");
+    let pack;
+    try{
+      pack=await api(path);
+      if(!pack.ready||!pack.full_prompt)throw new Error("当前版本尚未通过导出校验，请重新读取最新制作记录");
+    }catch(err){
+      err.exportVerificationFailed=true;throw err;
+    }
     if(copy){
       await navigator.clipboard.writeText([pack.full_prompt,"\n模型与参数",JSON.stringify(pack.model_parameters,null,2),"\n分段与剪辑",JSON.stringify(pack.segments,null,2),JSON.stringify(pack.postproduction,null,2),"\n素材清单",JSON.stringify(pack.assets,null,2),"\n首尾帧",JSON.stringify(pack.frame_references,null,2)].join("\n"));
     }else download(pack,"Seedance-"+row.id+"-v"+row.version+".json");
@@ -333,5 +350,5 @@ window.Studio1820 = (() => {
     if(box)box.querySelectorAll("[data-duration-for]").forEach(b=>b.setAttribute("aria-pressed",String(b.value===event.target.value)));
   });
   return {generator,scriptOptions,scriptDetail,editedShot,recordings,loadRegistry,boardDetail,bindBoard,promptOptions,
-    packageDetail,summary,exportPrompt,entryPanel,bindEntry,boardChanges};
+    packageDetail,summary,exportPrompt,entryPanel,bindEntry,boardChanges,ensureSaved};
 })();

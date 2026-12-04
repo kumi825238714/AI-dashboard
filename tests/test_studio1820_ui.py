@@ -96,7 +96,9 @@ window.addEventListener("load",async()=>{
   one("#prod-duration").value="11";one('[data-key=target_platform]').value="bilibili";await run("generate_script");
   check(requests.at(-1).duration_seconds===11&&requests.at(-1).target_platform==="bilibili","自定义时长与平台");
   check(btn("submit_script").disabled&&one("[data-script-validation]").textContent.includes("待实测"),"无实测锁定");
-  one('[data-script-shot] [data-key=visual]').value="新的画面";await run("save_script_shot");check(requests.at(-1).patch.visual==="新的画面","局部修改");
+  one('[data-script-shot] [data-key=visual]').value="新的画面";btn("measure_script").click();
+  await wait(()=>one("#prod-error").textContent.includes("未保存"),"保留未保存输入");check(!requests.some(r=>r.action==="measure_script"),"未误测旧版");
+  await run("save_script_shot");check(requests.at(-1).patch.visual==="新的画面","局部修改");
   await run("regenerate_shot");check(requests.at(-1).shot_index===0,"局部重做");
   one("#studio-resize").value=13;await run("resize_script");check(one("#studio-resize").value==="13","延长");
   check(!!one("[data-prod-compare]")&&one("[data-prod-diff]").textContent.includes("新的画面"),"时轴版本比对");
@@ -107,7 +109,7 @@ window.addEventListener("load",async()=>{
   await run("generate_prompt");check(btn("copy_prompt")&&!one("#prod-panel svg"),"仅已验证档位，输出转义");
   btn("copy_prompt").click();await wait(()=>clip.includes("素材清单"),"完整复制");check(reads[0]==="1","导出前按版本复验");
   validExport=false;clip="";btn("copy_prompt").click();await wait(()=>one("#prod-error").textContent.includes("已过期"),"复验失败");
-  check(clip==="","失效阻止复制");click("#close");fixtureRole="viewer";await action("nav","seedance");await refresh();
+  check(clip===""&&!btn("copy_prompt")&&!btn("plan"),"失效阻止复制和排期");click("#close");fixtureRole="viewer";await action("nav","seedance");await refresh();
   click('#workspace [data-prod-open][data-stage="prompts"]');await wait(()=>one("[data-prompt-check]"),"游客可读");
   check(!btn("plan")&&!btn("generate_prompt"),"游客无制作按钮");
   check(document.documentElement.scrollWidth<=innerWidth,"移动宽度");document.body.dataset.studioCheck="passed";

@@ -153,6 +153,7 @@ window.Production14 = (() => {
         if(seq===loadId){byId("prod-error").textContent="";toast(a==="copy_prompt"?"已复制完整提示词与素材清单":"已导出当前提示词包");}
         return;
       }
+      Studio1820.ensureSaved(a,state[activeStage]?.find(r=>r.id===selected[activeStage]),target.dataset.index);
       const args=await payload(a,target);
       const fingerprint=JSON.stringify(args);
       if(lastRequest?.fingerprint!==fingerprint)lastRequest={fingerprint,key:crypto.randomUUID()};
@@ -176,7 +177,16 @@ window.Production14 = (() => {
       if(["topics","scripts","seedance","production","retrospective"].includes(S.page))section(S.page);
     }catch(err){
       if(seq===loadId&&byId("prod-error")){
-        byId("prod-error").innerHTML=esc(err.message)+"。可修改输入再提交，或重新读取最新记录。 "+btnP("重试本次操作",a,false,'data-index="'+esc(target.dataset.index||"")+'"');
+        if(err.exportVerificationFailed){
+          const row=state.prompts.find(p=>p.id===selected.prompts);
+          if(row?.package){
+            row.package={...row.package,ready:false,checks:[{field:"当前版本导出复验",message:err.message,fix:"修复后重新读取当前版本。"}]};
+            render();
+          }
+          byId("prod-error").textContent=err.message;
+        }else{
+          byId("prod-error").innerHTML=esc(err.message)+" "+btnP("重试本次操作",a,false,'data-index="'+esc(target.dataset.index||"")+'"');
+        }
       }
     }finally{
       if(seq===loadId){working=false;panel.removeAttribute("aria-busy");controls.forEach(([el,disabled])=>{el.disabled=disabled;})}
