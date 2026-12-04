@@ -168,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         path=parts.path.rstrip("/") or "/"
         method=self.command
         if not path.startswith("/api/"):
-            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css"):
+            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             required="editor"
         dashboard = path.startswith("/api/dashboard/")
         if dashboard:
-            required = "admin" if path.endswith("/merge") or data.get("action")=="review_script" else "editor"
+            required = "admin" if path.endswith("/merge") or data.get("action") in ("review_script", "review_storyboard") else "editor"
         if ROLES.index(role)<ROLES.index(required):
             return self.send(403,{"error":"当前角色没有此权限"})
         if path=="/api/topic-agent/priority" and method=="POST":
@@ -240,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(200,result)
 
     def read(self,c,path,query,role):
+        if path=="/api/seedance/studio":
+            from . import seedance_prompts
+            return seedance_prompts.studio(c)
         if path=="/api/production-courses":
             from . import production_courses
             return production_courses.listing(c)

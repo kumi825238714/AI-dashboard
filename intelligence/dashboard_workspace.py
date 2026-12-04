@@ -17,7 +17,9 @@ FILTERS = {"view","window","platform","q","category","lifecycle","min_score","qu
 
 
 def initialize(c):
+    from . import seedance_prompts
     c.executescript(SCHEMA + dashboard_production.SCHEMA)
+    seedance_prompts.initialize(c)
     if not any(r["name"]=="target_id" for r in c.execute("PRAGMA table_info(dashboard_action_failure)")):
         c.execute("ALTER TABLE dashboard_action_failure ADD COLUMN target_id TEXT")
 
@@ -38,6 +40,18 @@ def _meta(c, event):
 def _state(c, event, state=None):
     if state is None:
         state = dashboard_production.event_state(c,event)
+    from . import prompt_workflow
+    for prompt in state["prompts"]:
+        if not prompt.get("package"):
+            continue
+        try:
+            if not prompt["current"]:
+                raise ValueError("上游版本或审核状态已变，请重新审核并生成提示词")
+            prompt["package"] = prompt_workflow.current_package(c, state, prompt)
+        except ValueError as err:
+            prompt["package"] = dict(prompt["package"], ready=False)
+            prompt["package"]["checks"] = [*prompt["package"].get("checks", []),
+                {"field":"version", "ok":False, "message":str(err), "fix":"请核对当前分镜、模型与素材版本后重新生成。"}]
     state["failures"] = [dict(row) for row in c.execute(
         "SELECT action,message,at,target_id FROM dashboard_action_failure WHERE event_id=? ORDER BY id DESC LIMIT 10",(event,))]
     return state
@@ -84,6 +98,11 @@ def read(c,path,query):
     if path == "/api/dashboard/production":
         return _queue(c)
     bits = path.strip("/").split("/")
+    if (len(bits)==7 and bits[:3]==["api","dashboard","events"] and bits[4]=="prompts" and bits[6]=="export"):
+        from . import prompt_workflow
+        if set(query)!={"version"} or len(query["version"])!=1 or not query["version"][0].isdigit():
+            raise ValueError("请指定一个有效的提示词版本")
+        return prompt_workflow.export(c,bits[3],bits[5],int(query["version"][0]))
     if bits[:3] == ["api","dashboard","events"] and len(bits) in (4,5):
         event = bits[3]
         if len(bits)==4:

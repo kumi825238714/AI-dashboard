@@ -232,13 +232,13 @@ try {
     await set('#ops-window','all');await until('全时窗',()=>run(()=>document.querySelector('#ops-window')?.value==='all'));
     await click('[data-ops=tab][data-id=score]');await ready('#ops-detail .ops-detail-scroll');return {};
   });
-  let eventId, planId;
+  let eventId, promptId;
   const prod=(action)=>'[data-prod-action="'+action+'"]';
   const controls=async(action,next)=>{
     await until('制作操作就绪 '+action,()=>run(s=>{let b=document.querySelector(s);return b&&!b.disabled&&document.querySelector('#prod-panel')?.getAttribute('aria-busy')!=='true'},prod(action)));
     await click(prod(action));if(next)await ready(prod(next));
   };
-  await stage('实际选题、脚本、审核、分镜、提示词及排期',async()=>{
+  await stage('实际选题、口播实测、两次审核与提示词可行性',async()=>{
     eventId=selected.id;
     await click('[data-ops="produce"]');
     await ready('#prod-panel');
@@ -260,25 +260,21 @@ try {
     await set('#prod-duration','15',false);await controls('generate_script','submit_script');
     const script=await run(()=>document.querySelector('#prod-text')?.value||'');
     assert(script.trim().length>10,'生成的口播脚本为空');
-    await controls('submit_script','approve');
-    await controls('approve','generate_storyboard');await controls('generate_storyboard','generate_prompt');
-    const shots=await run(()=>Array.from(document.querySelectorAll('.prod-seconds'),x=>Number(x.value)));
-    assert(shots.length>0 && shots.reduce((a,b)=>a+b,0)===15,'分镜时长与脚本不一致');
-    await controls('generate_prompt','plan');
-    assert((await run(()=>document.querySelector('#prod-text')?.value||'')).trim().length>10);
-    await set('#prod-owner','Codex 验收',false);
-    const due=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now()+86400000);
-    await set('#prod-due',due,false);await controls('plan');
-    await until('计划写入',()=>run(()=>document.querySelector('#prod-panel')?.textContent.includes('负责人 Codex 验收')));
-    planId=await run(()=>document.querySelector('#prod-select').value);
-    return {event:eventId,duration:15,shots:shots.length,due,scriptCharacters:script.length};
+    assert(await run(()=>document.querySelector('[data-prod-action="submit_script"]').disabled));
+    await controls('measure_script');await controls('submit_script','approve');
+    await controls('approve','generate_storyboard');await controls('generate_storyboard','approve_board');
+    const count=await run(()=>document.querySelectorAll('[data-board-shot]').length);
+    assert(count>0,'分镜没有列出审核过的镜头');
+    await controls('approve_board','generate_prompt');await controls('generate_prompt');await ready('[data-prompt-check]');
+    promptId=await run(()=>document.querySelector('#prod-select').value);
+    const canCopy=await run(()=>!!document.querySelector('[data-prod-action="copy_prompt"]'));
+    if(!canCopy)assert(!await run(()=>!!document.querySelector('[data-prod-action="plan"]')));
+    return {event:eventId,duration:15,shots:count,scriptCharacters:script.length,canCopy};
   });
-  await stage('刷新后核对持久化计划与方案',async()=>{
-    await click('#close');await nav('production');await reload();await nav('production');
-    await until('已保存制作计划',()=>run((event,plan)=>Array.from(document.querySelectorAll('[data-prod-open]')).some(b=>
-      b.dataset.prodOpen===event&&b.dataset.item===plan),eventId,planId));
-    await click('[data-prod-open="'+eventId+'"][data-item="'+planId+'"]');await ready('#prod-panel');
-    assert((await textOf('#prod-panel')).includes('负责人 Codex 验收'));
+  await stage('刷新后核对提示词版本与筛选方案',async()=>{
+    await click('#close');await nav('seedance');await reload();await nav('seedance');
+    const record='[data-prod-open="'+eventId+'"][data-item="'+promptId+'"]';
+    await click(record);await ready('[data-prompt-check]');
     await click('#close');await nav('all');await ready('#ops-filters [name=preset]');
     assert(await run((id,n)=>Array.from(document.querySelectorAll('[name=preset] option')).some(o=>o.value===id&&o.textContent===n),presetId,presetName));
     return {};
