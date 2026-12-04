@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from intelligence import catalog, short_script
+from intelligence import catalog, entities, short_script
+from intelligence.store import task_row
 from tests import test_dashboard_production as flow
 
 
@@ -101,6 +102,29 @@ class ShortScriptTests(unittest.TestCase):
         for i, text in enumerate(["大家好，今天我们来聊聊。", "点赞并关注我。"]):
             changed = self.apply("edit_script", script_id=sid, shot_index=i, patch={"narration": text})["scripts"][0]
         self.assertTrue({"opening_hook", "cta"} <= {r["field"] for r in changed["validation"]["issues"]})
+
+    def test_recording_frame_integrity_and_immutable_reading_ledger(self):
+        row = self.create()
+        self.flow.sid = row["id"]
+        row = self.flow.measure()["scripts"][0]
+        reading, shot = row["timings"][0], row["shots"][0]
+        self.assertTrue(short_script.valid_observation(reading, shot))
+        for damaged in (dict(reading, method="estimate"), dict(reading, duration_ms=1),
+                        dict(reading, evidence={}), dict(reading, narration_sha256="b"*64),
+                        dict(reading, shot_id="wrong")):
+            self.assertFalse(short_script.valid_observation(damaged, shot))
+        self.apply("edit_script", script_id=row["id"], shot_index=0, patch={"sound":"翻页声"})
+        with self.flow.store.connect() as c:
+            records = entities.list_records(c, "script_reading_evidence")
+            self.assertEqual([r["script_version"] for r in records], [2,1])
+            self.assertEqual(records[0]["origin"], "retained_unchanged_lines")
+            detail = task_row(c, c.execute("SELECT * FROM tasks WHERE id=?", (row["id"],)).fetchone(), True)
+            self.assertEqual(detail["output"]["speech_reading"]["measurement_id"], records[0]["measurement_id"])
+            self.assertEqual(detail["output"]["draft"]["reading_log"]["script_version"], 2)
+            v1 = json.loads(c.execute("SELECT draft FROM production_draft_version WHERE task_id=? AND version=1",
+                                      (row["id"],)).fetchone()[0])
+            self.assertEqual(v1["timings"], [])
+            self.assertTrue(records[-1]["validation"]["can_submit"])
 
     def test_regeneration_resize_and_rule_evidence(self):
         row = self.create(15)

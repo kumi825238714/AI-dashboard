@@ -43,7 +43,8 @@ class ProductionTest(unittest.TestCase):
         # Workflow fixture. Real WAV and on-device voice are exercised by the local acceptance check.
         def observations(shots, recordings=None):
             return [dict(shot_id=s["shot_id"], narration_sha256=s["narration_sha256"], duration_ms=700,
-                         method="fixture", evidence={"scope": "unit-test"}) for s in shots if s["narration"]]
+                         method="human_recording", evidence={"scope": "unit-test", "sample_rate": 8000,
+                         "frames": 5600, "audio_sha256": "a" * 64}) for s in shots if s["narration"]]
         with patch("intelligence.speech_timing.measure", side_effect=observations):
             return self.apply("measure_script", script_id=self.sid)
 

@@ -179,6 +179,7 @@ def _draft(c, item, source, *, manual=False):
         if key in item:
             data[key] = item[key]
     if item.get("format_version") == short_script.VERSION:
+        data["reading_log"] = dict(entity="script_reading_evidence", script_id=item["id"], script_version=item["version"])
         for key in (*short_script.GENESIS, "hotspot_id", "script_id", "shots", "cta", "opening_hook", "asset_ids",
                     "validation", "timings"):
             data[key] = item[key]
@@ -285,6 +286,14 @@ def _topic_action(c, state, card, action, b, role):
     return
 
 
+def _record_reading(c, script, origin):
+    frozen = json.dumps(script["timings"], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    identity = hashlib.sha256(pack([script["id"], script["version"], frozen]).encode()).hexdigest()
+    c.execute("""INSERT INTO script_reading_evidence VALUES(?,?,?,?,?,?,?)
+                 ON CONFLICT(measurement_id) DO NOTHING""",
+              (identity, script["id"], script["version"], stamp(), origin, frozen, pack(script["validation"])))
+
+
 def _revise_script(c, script, topic, action, b):
     if script.get("format_version") != short_script.VERSION:
         if action != "edit_script" or "text" not in b:
@@ -301,6 +310,7 @@ def _revise_script(c, script, topic, action, b):
         from . import speech_timing
         readings = speech_timing.measure(script["shots"], b.get("recordings"))
         _history(script, **short_script.derived(script, script["shots"], readings))
+        _record_reading(c, script, "measured")
         log(c, script["id"], script["state"], "逐镜实际口播时长已保存")
         return
     seconds = script["duration_seconds"]
@@ -330,6 +340,8 @@ def _revise_script(c, script, topic, action, b):
     _history(script, **changed, duration_seconds=seconds, version=script["version"] + 1, variant=variant,
              state="draft", note=None, reviewer_role=None)
     _draft(c, script, topic["source"], manual=action == "edit_script")
+    if script["timings"]:
+        _record_reading(c, script, "retained_unchanged_lines")
 
 
 def _script_action(c, state, card, action, b, role):

@@ -255,6 +255,25 @@ def edit(shots, body, clean, asset_exists):
     return shots
 
 
+def valid_observation(row, shot):
+    """A read references this spoken line and the actual sample count of the measured recording."""
+    line = shot.get("narration")
+    if not isinstance(row, dict) or not isinstance(line, str):
+        return False
+    if (row.get("shot_id") != shot.get("shot_id") or row.get("narration_sha256") != signature(line)
+            or row.get("method") not in ("local_tts", "human_recording")):
+        return False
+    evidence = row.get("evidence")
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("audio_sha256"), str):
+        return False
+    if not re.fullmatch(r"[0-9a-f]{64}", evidence["audio_sha256"]):
+        return False
+    frames, rate, duration = evidence.get("frames"), evidence.get("sample_rate"), row.get("duration_ms")
+    return (type(frames) is int and type(rate) is int and 8000 <= rate <= 192000
+            and 0 < frames <= 60 * rate and type(duration) is int
+            and duration == (frames * 1000 + rate - 1) // rate)
+
+
 def evaluate(script, shots, timings):
     policy = script["timing_policy"]
     issues = []
@@ -267,7 +286,14 @@ def evaluate(script, shots, timings):
     total = 0
     timeline_ok = True
     measured_ok = True
-    timings_by_id = {row["shot_id"]: row for row in timings}
+    timings_by_id = {}
+    for row in timings:
+        sid = row.get("shot_id") if isinstance(row, dict) else None
+        if not isinstance(sid, str) or sid in timings_by_id:
+            issue("timings", "口播实测记录缺少镜头标识或出现重复记录，请重新试读")
+            measured_ok = False
+            continue
+        timings_by_id[sid] = row
     for i, shot in enumerate(shots):
         field = f"shots[{i}]"
         start, end = shot["start_ms"], shot["end_ms"]
@@ -288,8 +314,8 @@ def evaluate(script, shots, timings):
         if not narration:
             continue
         row = timings_by_id.get(shot["shot_id"], {})
-        if row.get("narration_sha256") != shot["narration_sha256"] or type(row.get("duration_ms")) is not int or row["duration_ms"] <= 0:
-            issue(field + ".narration", f"第 {i + 1} 镜需要本版台词的真实试读时长")
+        if not valid_observation(row, shot):
+            issue(field + ".narration", f"第 {i + 1} 镜需要本版台词的真实试读记录、音频指纹与采样帧数")
             measured_ok = False
         elif row["duration_ms"] + policy["reserve_ms"] > duration:
             issue(field + ".narration", f"第 {i + 1} 镜实测 {row['duration_ms']} 毫秒，加 {policy['reserve_ms']} 毫秒停顿超出镜头")

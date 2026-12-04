@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS production_draft_version (
     saved_at REAL, provider TEXT, model TEXT, draft TEXT NOT NULL,
     PRIMARY KEY(task_id, version)
 );
+CREATE TABLE IF NOT EXISTS script_reading_evidence (
+    measurement_id TEXT PRIMARY KEY, script_id TEXT NOT NULL, script_version INTEGER NOT NULL,
+    measured_at REAL NOT NULL, origin TEXT NOT NULL, timings TEXT NOT NULL, validation TEXT NOT NULL,
+    FOREIGN KEY(script_id,script_version) REFERENCES production_draft_version(task_id,version)
+);
+CREATE INDEX IF NOT EXISTS script_reading_version ON script_reading_evidence(script_id,script_version,measured_at);
 CREATE TRIGGER IF NOT EXISTS save_production_draft AFTER UPDATE OF output ON tasks
 WHEN NEW.kind IN ('script','seedance_prompt') AND NEW.output IS NOT OLD.output
      AND json_type(NEW.output, '$.draft')='object' AND json_type(NEW.output, '$.version')='integer'
@@ -108,12 +114,13 @@ CREATE TABLE IF NOT EXISTS publish_metric (
 """
 
 READ_KINDS = ("content_item", "metric_snapshot", "production_task", "topic", "script", "prompt",
-              "storyboard", "publish_metric")
+              "storyboard", "publish_metric", "script_reading_evidence")
 WRITE_KINDS = ("storyboard", "publish_metric")
-_JSON_COLUMNS = {"metrics", "platform_tags", "keyword_tags", "industry_categories", "shots", "dependencies"}
+_JSON_COLUMNS = {"metrics", "platform_tags", "keyword_tags", "industry_categories", "shots", "dependencies", "timings", "validation"}
 _ORDER = {"content_item": "last_seen DESC, id", "metric_snapshot": "s.at DESC, s.id",
           "production_task": "created DESC, id", "topic": "saved_at DESC, id",
           "script": "saved_at DESC, id, version DESC", "prompt": "saved_at DESC, id, version DESC",
+          "script_reading_evidence": "measured_at DESC, measurement_id",
           "storyboard": "s.saved_at DESC, s.id, s.version DESC", "publish_metric": "observed_at DESC, id"}
 _STORYBOARD = """SELECT s.*, d.content_id, d.source_url FROM storyboard s
                  JOIN script d ON d.id=s.script_id AND d.version=s.script_version"""

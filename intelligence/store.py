@@ -172,6 +172,12 @@ def task_row(c,r,detail=False):
     d.pop("token",None)
     d["dependencies"] = [v[0] for v in c.execute("select parent from deps where task=?",(d["id"],))]
     if detail:
+        output = d["output"]
+        if isinstance(output, dict) and d["kind"] == "script" and (output.get("draft") or {}).get("format_version") == "short-script-v1":
+            from . import entities
+            row = c.execute("""SELECT * FROM script_reading_evidence WHERE script_id=? AND script_version=?
+                               ORDER BY measured_at DESC, measurement_id DESC LIMIT 1""", (d["id"], output["version"])).fetchone()
+            output["speech_reading"] = entities._row(row) if row else None
         d["prior_attempts"]=[{"id":a["id"],"at":a["at"],"output":json.loads(a["output"] or "{}")} for a in c.execute("select id,at,output from attempts where task=? order by at",(d["id"],))]
         d["logs"] = [dict(v) for v in c.execute("select at,state,message from logs where task=? order by seq",(d["id"],))]
     return d
