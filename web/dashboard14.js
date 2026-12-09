@@ -16,8 +16,8 @@ const sections=[
     ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"]]],
   ["AI 视频搜索与拆解",[
     ["videoSearch","智能寻找视频","videoStructures","高表现候选","candidates"],
-    [null,"动效分析"],[null,"光影分析"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
-    ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],[null,"配音分析"],[null,"热门音乐分析"]]],
+    ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
+    ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"]]],
   ["短视频脚本库",[
     ["structureTemplates","爆款结构模板","videoStructures","结构库","reports"],
     ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],[null,"优质脚本收藏"]]],

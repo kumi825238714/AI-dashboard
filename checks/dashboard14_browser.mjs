@@ -41,6 +41,8 @@ try {
       const msg=JSON.parse(buffer.slice(0,pos));buffer=buffer.slice(pos+1);
       const job=pending.get(msg.id);
       if(job){pending.delete(msg.id);clearTimeout(job.timer);msg.error?job.reject(new Error(msg.error.message)):job.resolve(msg.result)}
+      if(opsTest && msg.method==='Network.loadingFailed'&&msg.params.type==='Script')exceptions.push('脚本加载失败 '+msg.params.errorText);
+      if(opsTest && msg.method==='Network.responseReceived'&&msg.params.type==='Script'&&msg.params.response.status>=400)exceptions.push(msg.params.response.url+' '+msg.params.response.status);
       if(msg.method==='Runtime.exceptionThrown') exceptions.push((msg.params.exceptionDetails.exception?.description||msg.params.exceptionDetails.text).split('\n')[0].slice(0,140));
     }
   });
@@ -136,6 +138,7 @@ try {
   }
   if(opsTest){
     active='隔离业务页验收';
+    await tab('Network.enable');
     await tab('Emulation.setDeviceMetricsOverride',{width:412,height:890,deviceScaleFactor:1,mobile:true});
     await tab('Page.navigate',{url:origin.href+'#videoCost'});
     await until('业务页面',async()=>{

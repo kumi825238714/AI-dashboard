@@ -101,6 +101,8 @@ def history(c,cid):
     return result
 
 class LocalServer(ThreadingHTTPServer):
+    # Accept browser bursts for the independent module assets on loopback.
+    request_queue_size=64
     daemon_threads=True
     def __init__(self,address,store,keys):
         from . import dashboard_workspace, production_courses, video_structures
@@ -128,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         for k,v in (extra or {}).items():
             self.send_header(k,v)
         self.end_headers()

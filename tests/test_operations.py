@@ -64,6 +64,28 @@ class OperationsTest(unittest.TestCase):
         """)
         self.assertTrue(all("source" not in r for r in self.call("roi",role="viewer")["items"]))
 
+    def seed_video(self):
+        from intelligence import jobs
+        with self.db.tx() as c:
+            payload = {"platform":"douyin","scope":"hot"}
+            tid = jobs.create(c,"collect",payload)
+            row = {"external_id":"100","title":"隔离样本","url":"https://www.douyin.com/video/100",
+                   "content_type":"video","duration_seconds":15,"metrics":{},"raw":{"id":"100"}}
+            result = dict(status="success",items=[row],observed_at=store.stamp()-100,
+                          source_url="https://example.org/feed",response={"test":True})
+            jobs.record_collection(c,tid,payload,result,store.config(c))
+            return c.execute("SELECT id FROM content_item").fetchone()[0]
+
+    def test_03_local_metadata(self):
+        self.seed_video()
+        self.browser("""
+          await go("musicAnalysis");click("add");
+          await submit({track:"隔离样本曲名",artist:"隔离样本署名",source:"测试清单"});
+          check(text().includes("隔离样本曲名"),"登记曲目元数据");
+          await go("motion");
+          check(!!$('[data-local="measure"]'),"有来源可供抽样");
+        """)
+
     def test_navigation(self):
         self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
 
