@@ -120,3 +120,12 @@
 .ref-grid > .ref-result:only-child { grid-column:1/-1; }
 .ref-analysis .ref-evidence { padding-inline-start:18px; margin:6px 0; line-height:1.65; font-variant-numeric:tabular-nums; }
 .ref-analysis .ref-evidence li + li { margin-top:3px; }
+.ref-analysis :is(.ref-sound,.ref-sound-evidence){margin-top:12px;padding:10px 0;border-top:1px solid var(--ops-line);overflow-wrap:anywhere}
+.ref-analysis :is(.ref-sound,.ref-sound-evidence) summary{cursor:pointer;color:var(--ops-accent);font-weight:600}
+.ref-sound form,.ref-sound form>label:first-of-type{display:grid;gap:7px;min-width:0}
+.ref-sound form,.ref-sound-evidence .ref-timeline{margin-top:8px}
+.ref-sound input[type=file]{width:100%;max-width:100%;min-width:0;font-size:13px}
+.ref-sound .ref-check{display:flex;gap:7px;align-items:flex-start;font-size:12px}
+.ref-sound button{justify-self:start}
+.ref-sound button:disabled{opacity:.55;cursor:not-allowed}
+.ref-sound-evidence .ref-timeline{max-height:300px;overflow:auto}

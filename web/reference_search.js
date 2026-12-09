@@ -300,6 +300,99 @@ function consent(s){
     <button class="primary" type="submit" data-ref="watch" disabled>确认授权并拆解本片</button>
   </form>`;
 }
+const soundExtensions=["mp4","mov","m4v","m4a","wav","aif","aiff","mp3","caf"];
+function soundEndpoint(){
+  const url=new URL("/api/references/sound",location.href);
+  return url.protocol==="http:"&&["127.0.0.1","localhost"].includes(url.hostname)?url.href:null;
+}
+function soundEvidence(sound){
+  if(!sound)return "";
+  const rows=Array.isArray(sound.observations)?sound.observations:[];
+  const seconds=n=>Number.isFinite(n)?esc(Number(n.toFixed(3)))+" 秒":"—";
+  return `<details class="ref-sound-evidence"><summary>本机声音时窗证据 · ${esc(sound.windows)} 个时窗</summary>
+    <div class="ref-muted">${esc(sound.model)} · 原件 ${seconds(sound.duration)} · 覆盖 ${seconds(sound.first)} 至 ${seconds(sound.last)}</div>
+    <div class="ref-muted">百分比表示分类器对该时窗标签的置信度。一个时窗可能同时出现多类声音。</div>
+    <ol class="ref-timeline">${rows.map(o=>{
+      const score=Number.isFinite(o.confidence)&&o.confidence>=0&&o.confidence<=1?Math.round(o.confidence*1000)/10+"%":"—";
+      return `<li><span>${seconds(o.start)}–${seconds(o.end)}</span><div>${esc(o.label)} · ${score}</div></li>`;
+    }).join("")}</ol>${rows.length?"":'<div class="ref-muted">没有达到记录条件的声音标签。</div>'}</details>`;
+}
+function soundForm(v){
+  if(!canWrite()||!soundEndpoint()||v.id==null||v.id==="")return "";
+  return `<details class="ref-sound"><summary>${v.local_sound?"重新核验本机原件":"用本机原件核验声音"}</summary>
+    <form autocomplete="off">
+      <div class="ref-muted">请选择与本片画面一致的原件，报告时长约 ${esc(v.duration)} 秒。提交后由这台 Mac 自带的声音分类器分析，不发送到外部服务，也不播放或导出音轨。</div>
+      <label>选择本机文件 · 最大 40 MiB<input name="file" type="file" accept="${soundExtensions.map(x=>"."+x).join(",")}" required></label>
+      <div class="ref-muted">${soundExtensions.join("、").toUpperCase()}</div>
+      <label class="ref-check"><input type="checkbox" name="same_edition" required disabled><span>我有权分析此原件，已核对它与本片是同一版本。</span></label>
+      <button class="primary" type="submit" data-ref="sound" disabled>在本机分析声音</button>
+      <div role="status" class="ref-message"></div>
+    </form></details>`;
+}
+function bindSound(s,row,v){
+  const body=row.querySelector(".ref-analysis"),form=body.querySelector(".ref-sound form");
+  if(!form)return;
+  const item=s.items[row.dataset.index],input=form.elements.file,check=form.elements.same_edition;
+  const submit=form.querySelector("button"),note=form.querySelector('[role="status"]');
+  const current=()=>active(s)&&canWrite()&&form.isConnected&&s.items[row.dataset.index]===item;
+  const extension=file=>file?.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+  function valid(file){
+    if(!file)return false;
+    if(!soundExtensions.includes(extension(file)))note.textContent="请选择列出的本机文件格式。";
+    else if(!file.size||file.size>40*1024*1024)note.textContent="文件为空或超过 40 MiB，请重新选择。";
+    else return true;
+    return false;
+  }
+  input.onchange=()=>{
+    note.textContent="";check.checked=false;submit.disabled=true;
+    check.disabled=!valid(input.files[0]);
+  };
+  check.onchange=()=>{submit.disabled=check.disabled||!check.checked;};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const file=input.files[0],url=soundEndpoint();
+    if(!current()||!url||body.hidden||s.sending.has(item.content_id)||submit.disabled||
+       check.disabled||!check.checked||!valid(file))return;
+    if(s.searching){note.textContent="请在搜索更新完成后再提交。";return;}
+    input.disabled=check.disabled=submit.disabled=true;
+    s.sending.add(item.content_id);body.dataset.sending="";
+    note.textContent="正在读取本机文件…";
+    try{
+      const encoded=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(",")[1]);
+        reader.onabort=reader.onerror=()=>reject(Error());
+        reader.readAsDataURL(file);
+      });
+      if(!current()||body.hidden||!check.checked||file!==input.files[0])return;
+      note.textContent="正在本机分类声音，首次启动可能需要约一分钟，请保留此页面…";
+      const response=await fetch(url,{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({content_id:item.content_id,
+          snapshot_id:item.snapshot_id,watch_id:v.id,same_edition:true,extension:extension(file),file:encoded})});
+      if(!current())return;
+      if(!response.ok){
+        note.textContent=({401:"登录已过期，请重新登录。",403:"当前账号无权核验原件。",409:"观片记录已变更，请刷新报告。",
+          413:"文件过大，请选择 40 MiB 以内的原件。",400:"无法核验原件，请检查格式、时长及作品版本。",503:"本机声音分类器暂不可用。"})[response.status]||"分析未完成，请核对原件与本机服务后重试。";
+        return;
+      }
+      const data=await response.json();
+      if(!current())return;
+      if(data.vision?.id!==v.id||data.vision.state!=="success"||!data.vision.local_sound||
+         !(data.vision.duration>0&&data.vision.frame_count>0)||!Array.isArray(data.vision.segments)||
+         !data.vision.segments.length||!Array.isArray(data.dimensions)||data.dimensions.length!==7)throw Error();
+      paintVision(s,row,data);
+      const evidence=body.querySelector(".ref-sound-evidence");
+      if(evidence)evidence.open=true;
+    }catch{
+      if(current())note.textContent="未能确认分析结果。请重新打开报告核对记录后再试。";
+    }finally{
+      s.sending.delete(item.content_id);delete body.dataset.sending;
+      if(form.isConnected){
+        form.reset();input.disabled=false;check.disabled=submit.disabled=true;
+      }
+    }
+  };
+}
 function paintVision(s,row,data){
   const body=row.querySelector(".ref-analysis"),item=s.items[row.dataset.index];
   if(data.content_id!==item.content_id||data.snapshot_id!==item.snapshot_id)throw Error("视频快照已更新，请刷新数据");
@@ -326,7 +419,7 @@ function paintVision(s,row,data){
   }
   item.vision_state="success";paintOptions(s,row);
   const levels={verified:badge("画面证据","accent"),inferred:badge("推断","warn"),missing:badge("暂无数据")};
-  body.insertAdjacentHTML("beforeend",`<div class="ref-muted">视觉模型只接收无声画面。配音和音乐另查字幕时码、平台标注与核验资料，不读取音轨。</div>
+  body.insertAdjacentHTML("beforeend",`<div class="ref-muted">平台观片全程静音，视觉模型只接收无声画面。配音与音乐另查字幕、平台标注及核验资料。${v.local_sound?"本报告另含本机原件的声音分类证据。":"尚无本机原件的声音分类证据。"}</div>
     ${v.annotations?.clock==="player"?'<div class="ref-muted">按作品页进度条和整秒片长估算时码，复核时请对照原片。</div>':""}
     ${v.summary?`<h3>全片概览</h3><div>${esc(v.summary)}</div>`:""}
     <a class="ref-report-link" href="?reference=${encodeURIComponent(item.content_id)}#videoSearch">单独查看本片拆解</a>
@@ -334,6 +427,7 @@ function paintVision(s,row,data){
     <ol class="ref-timeline">${timeline.map(seg=>`<li>
       <span>${timecode(seg.start)}–${timecode(seg.end)}</span><div>${esc(seg.summary)}
       ${seg.readings?.length?`<details><summary>查看 ${seg.readings.length} 帧依据</summary>${seg.readings.map(x=>`<p>${esc(x.at)} 秒 · ${esc(x.note)}</p>`).join("")}</details>`:""}</div></li>`).join("")}</ol>
+    ${soundEvidence(v.local_sound)}${soundForm(v)}
     <h3>七维拆解</h3>`+data.dimensions.map(d=>`<section>
       <div class="ref-line"><strong>${esc(d.label)}</strong>${d.basis?badge(d.basis,d.status==="verified"?"accent":"warn"):levels[d.status]||levels.missing}</div>
       <div>${esc(d.summary||"暂无数据")}</div>
@@ -342,6 +436,7 @@ function paintVision(s,row,data){
       ${canWrite()&&["voice","music"].includes(d.key)?button("observation",d.key==="voice"?"登记本片配音":"登记本片曲目",'data-page="'+d.key+'Analysis"'):""}
       ${d.advice?`<div class="ref-tip">建议 · ${esc(d.advice)}</div>`:""}
     </section>`).join(""));
+  bindSound(s,row,v);
 }
 function stopPoll(s,body){
   clearTimeout(s.polls.get(body));s.polls.delete(body);
@@ -377,7 +472,12 @@ function toggleAnalysis(s,row,b){
   const body=row.querySelector(".ref-analysis");
   body.hidden=!body.hidden;b.setAttribute("aria-expanded",String(!body.hidden));
   b.textContent=body.hidden?"全片拆解":"收起拆解";
-  if(body.hidden){stopPoll(s,body);body.querySelector(".ref-consent")?.reset();return;}
+  if(body.hidden){
+    stopPoll(s,body);body.querySelector(".ref-consent")?.reset();
+    const file=body.querySelector(".ref-sound input[type=file]");
+    if(file&&!file.disabled){file.value="";file.dispatchEvent(new Event("change"));}
+    return;
+  }
   readVision(s,row);
 }
 function billing(provider){
