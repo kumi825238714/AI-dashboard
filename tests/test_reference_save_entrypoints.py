@@ -168,9 +168,9 @@ window.addEventListener('load',async()=>{
     const failed=await ReferenceShelves.openSaveModal({content_id:cfg.cid,carrier_type:'video',duration_seconds:20});f=failed.querySelector('form');
     f.querySelector('[value="project"]').click();f.elements.project_id.options[1].value='missing-project';f.elements.project_id.value='missing-project';f.requestSubmit();
     await until(()=>f.querySelector('[role="alert"]').textContent.includes('保存失败'),'绑定失败原子回滚');close();
-    role='viewer';await refresh();await ReferenceShelves.openSaveModal({content_id:cfg.cid});assert(document.querySelector('.ref-login-dialog [name="token"]'),'只读角色打开登录衔接');
-    assert([...document.querySelectorAll('#workspace [data-reference-save]')].every(b=>!b.disabled),'只读入口可点击引导');
-    document.querySelector('.ref-login-dialog [data-cancel]').click();
+    role='viewer';await refresh();await ReferenceShelves.openSaveModal({content_id:cfg.cid});
+    assert(!document.querySelector('.ref-login-dialog,.ref-save-dialog')&&document.querySelector('#toast').textContent.includes('只读'),'只读角色仅显示权限提示');
+    assert([...document.querySelectorAll('#workspace [data-reference-save]')].every(b=>!b.disabled),'只读入口可点击反馈');
     document.body.dataset.referenceEntrypoints='passed';
   }catch(e){document.body.dataset.referenceEntrypoints='failed';document.body.append('UI 测试失败 '+e.stack);}
 });

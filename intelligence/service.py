@@ -108,7 +108,9 @@ class LocalServer(ThreadingHTTPServer):
     # Accept browser bursts for the independent module assets on loopback.
     request_queue_size=64
     daemon_threads=True
-    def __init__(self,address,store,keys):
+    def __init__(self,address,store,keys,*,local_role="viewer"):
+        if local_role not in ROLES:
+            raise ValueError("无效的本机工作台默认角色")
         from . import dashboard_workspace, production_courses, video_structures, reference_schedule
         with store.connect() as c:
             dashboard_workspace.initialize(c)
@@ -116,6 +118,7 @@ class LocalServer(ThreadingHTTPServer):
             c.executescript(production_courses.SCHEMA + video_structures.SCHEMA + reference_schedule.SCHEMA)
         self.store=store
         self.keys=keys
+        self.local_role=local_role
         self.sessions={}
         self.lock=threading.Lock()
         super().__init__(address,Handler)
@@ -144,8 +147,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def role(self):
         auth=self.headers.get("Authorization","")
-        if auth.startswith("Bearer "):
-            return self.key_role(auth[7:])
+        if "Authorization" in self.headers:
+            return self.key_role(auth[7:]) if auth.startswith("Bearer ") else None
         cookies=SimpleCookie()
         cookies.load(self.headers.get("Cookie",""))
         sid=cookies.get("session")
@@ -154,13 +157,20 @@ class Handler(BaseHTTPRequestHandler):
         return session[0] if session and session[1]>stamp() else None
 
     def local_view_request(self):
-        """Allow direct browser reads of the loopback workbench, without granting a session."""
-        return (self.command == "GET"
-                and self.server.server_address[0] == "127.0.0.1"
+        """Automatic local access never replaces an explicit key or a valid session.
+
+        The constructor's viewer mode retains its original GET-only, marked-read
+        contract. An opted-in operator role also permits explicitly same-origin writes.
+        """
+        origins={f"http://127.0.0.1:{self.server.server_port}",f"http://localhost:{self.server.server_port}"}
+        marked=self.headers.get("X-Local-Dashboard")=="view"
+        if self.server.local_role=="viewer" and (self.command!="GET" or not marked):
+            return False
+        return (self.server.server_address[0] == "127.0.0.1"
                 and self.client_address[0] == "127.0.0.1"
-                and self.headers.get("X-Local-Dashboard") == "view"
                 and "Authorization" not in self.headers
-                and self.headers.get("Origin") in (None, "http://" + self.headers["Host"])
+                and self.headers.get("Origin") in (None,*origins)
+                and (self.command=="GET" or marked or self.headers.get("Origin") in origins)
                 and self.headers.get("Sec-Fetch-Site") in (None, "same-origin")
                 and not any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded", "x-real-ip")
                             for k in self.headers))
@@ -176,11 +186,24 @@ class Handler(BaseHTTPRequestHandler):
         parts=urlsplit(self.path)
         path=parts.path.rstrip("/") or "/"
         method=self.command
+        origins={"http://"+h for h in allowed}
+        forwarded=any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip") for k in self.headers)
+        duplicate=any(len(self.headers.get_all(k,[]))>1 for k in ('Host','Origin','Sec-Fetch-Site','Authorization','X-Local-Dashboard'))
+        site=self.headers.get("Sec-Fetch-Site")
+        # Top-level address-bar navigation uses "none"; API access must still be same-origin.
+        if (forwarded or duplicate or self.headers.get("Origin") not in (None,*origins)
+                or site not in (None,'same-origin',*(() if path.startswith('/api/') else ('none',)))):
+            return self.send(401 if method=='GET' and not self.role() else 403,{"error":"仅允许本机同源直连请求"})
         if not path.startswith("/api/"):
             if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js","/reference_search.js","/reference_search.css","/reference_shelves.js"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
+        role=self.role()
+        self.local_workbench=False
+        if not role and self.local_view_request():
+            role=self.server.local_role
+            self.local_workbench=role=='admin'
         data={}
         browser_client=None
         if method!="GET":
@@ -196,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
             if method=="POST" and path=="/api/references/sound":
                 if (self.server.server_address[0]!="127.0.0.1" or self.client_address[0]!="127.0.0.1"
                         or any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip")
-                               for k in self.headers) or self.role() not in ("editor","admin")):
+                               for k in self.headers) or role not in ("editor","admin")):
                     return self.send(403,{"error":"仅限本机已登录的编辑或管理员核对原件"})
                 maximum=54  # 40 MiB encoded as base64 plus the JSON envelope.
             if not 0<=n<=maximum*1024*1024:
@@ -218,11 +241,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.sessions={k:v for k,v in self.server.sessions.items() if v[1]>stamp()}
                 self.server.sessions[sid]=(role,stamp()+8*3600)
             return self.send(200,{"role":role},extra={"Set-Cookie":f"session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"})
-        role="browser" if browser_client else self.role()
+        role="browser" if browser_client else role
         if browser_client:
             data["client"]=browser_client
-        if not role and self.local_view_request():
-            role="viewer"
         if not role:
             return self.send(401,{"error":"请使用本机访问密钥登录"})
         if path=="/api/logout" and method=="POST":
@@ -360,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
                         record.update(data_quality_status=state["status"],last_success_at=state["last_success_at"])
                 return records
         if path=="/api/overview":
-            return dict(overview(c),role=role)
+            return dict(overview(c),role=role,local_workbench=getattr(self,'local_workbench',False))
         if path=="/api/content":
             return content(c,query.get("platform",[None])[0])
         if path=="/api/web-intelligence":

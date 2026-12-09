@@ -2,6 +2,8 @@
 
 本次开发覆盖 01 各平台热点榜与 04 热点转原创。采集、付款和正式数据库升级仍须遵循项目审批；开发验收没有发起新的 DataX 实付请求，没有向正式数据库写入测试记录。
 
+后续本机权限行为已按最新指令更新：`app.py serve` 默认免登录工作台，不再弹出角色切换拦截；详见 [本机工作台权限验收](local-workbench-access-acceptance.md)。下方原批次测试与截图保留为历史交付记录。
+
 ## 行为与接口
 
 - 保留 `video_collection.collect(store, view, platform, sort)` 与 `POST /api/dashboard/collect-videos`，普通教培搜索仍使用原有 `AI 教程` 语义。
@@ -14,7 +16,7 @@
 - `GET /api/references/manual`（也可 `GET /api/ops/manualLibrary`）：免密本机只读；筛选 `batch/platform/tag/q`，排序 `saved_at/heat/likes/comments/favorites/shares`；返回 `items/summary/total` 及参考框和项目关系。
 - `POST /api/references/manual`（也可 `POST /api/ops/manualLibrary`），仅 editor/admin 并记录 audit：`save`（content_id 或 event_id、manual、boxes、project_id、tags、note）、`register_existing`（target）、`update`（标签/备注及可选 sync=true）、`remove`。保存到手动库、四框及原创项目绑定使用同一事务；失败整体回滚。
 - 未采集的抖音 / 小红书链接创建待审批单作品快照；B站规范长链接免费直接采集。完成后用同一链接入库，可从任务证据反查短链接对应内容。
-- `#manualLibrary` 独立导航已接通；只读保存按钮保持可点击，角色弹窗登录成功后恢复原目标。手动库默认勾选，可单独保存；四项指标、人工标签、借鉴备注、分配参考框、原创项目、同步和移除均已接通。
+- `#manualLibrary` 独立导航已接通；保存按钮保持可点击，本机默认直接进入业务弹窗，显式只读模式显示权限 toast。手动库默认勾选，可单独保存；四项指标、人工标签、借鉴备注、分配参考框、原创项目、同步和移除均已接通。
 
 ## SQLite 增量结构
 

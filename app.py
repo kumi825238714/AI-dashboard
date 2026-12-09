@@ -36,6 +36,7 @@ def main():
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
+    server.add_argument("--require-role-login",action="store_true",help="本机默认只读，编辑和审批须使用角色密钥登录")
     server.add_argument("--reference-worker",action="store_true",help="停用通用队列时仍运行免费的参考视频调度")
     en=sub.add_parser("enqueue")
     en.add_argument("kind",choices=jobs.KINDS)
@@ -63,7 +64,7 @@ def main():
     elif args.command=="serve":
         base=Path(store.path).parent
         keys=load_keys(base/"access.json")
-        http=LocalServer(("127.0.0.1",args.port),store,keys)
+        http=LocalServer(("127.0.0.1",args.port),store,keys,local_role="viewer" if args.require_role_login else "admin")
         event=threading.Event()
         def loop():
             last=0

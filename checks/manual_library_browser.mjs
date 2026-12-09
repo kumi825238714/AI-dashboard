@@ -43,15 +43,21 @@ try{
   assert(await run(()=>['likes','comments','favorites','shares'].every(k=>document.querySelector('.hot-video [data-metric="'+k+'"]'))));
   assert(await run(()=>!!document.querySelector('[data-ops="collect-three-way"]')));
   await shot('hotspots-four-metrics-light');checks.push('四指标、收藏排序与三路入口可见');
-  await click('[data-ops="collect-three-way"]');await ready('.ref-login-dialog');await shot('three-way-role-guide');
-  await click('.ref-login-dialog [data-cancel]');
+  const localWorkbench=await run(()=>S.overview.local_workbench===true&&S.overview.role==='admin');
+  if(localWorkbench){
+    assert.equal(await run(()=>document.querySelector('#session').textContent),'本机工作台');
+    assert(await run(()=>!document.querySelector('#session [data-action="logout"]')));
+  }else{
+    await click('[data-reference-save]');
+    assert(await run(()=>!document.querySelector('.ref-login-dialog,.ref-save-dialog')));
+    assert(await run(()=>document.querySelector('#toast').textContent.includes('只读')));
+    // Explicit opt-in role login remains available in --require-role-login mode.
+    await run(async token=>{await api('login','POST',{token});await refresh();},keys.editor);
+    checks.push('显式只读模式点击仅显示 toast，无强制角色弹窗');
+  }
   const targetId=await run(()=>JSON.parse(document.querySelector('[data-reference-save]').dataset.referenceSave).content_id);
-  await click('[data-reference-save]');await ready('.ref-login-dialog');await shot('save-role-guide');
-  await set('.ref-login-dialog [name="token"]','invalid-qa-key');
-  await click('.ref-login-dialog [type="submit"]');await until(()=>run(()=>document.querySelector('.ref-login-dialog [role="alert"]')?.textContent.includes('无效')),'invalid role key');
-  assert(await run(()=>!document.querySelector('#layout').hidden));
-  await set('.ref-login-dialog [name="token"]',keys.editor);await click('.ref-login-dialog [type="submit"]');
-  await ready('.ref-save-dialog:not(.ref-login-dialog) [name="manual"]');
+  await click('[data-reference-save]');await ready('.ref-save-dialog [name="manual"]');
+  assert(await run(()=>!document.querySelector('.ref-login-dialog,[name="token"]')));
   assert(await run(()=>document.querySelector('.ref-save-dialog [name="manual"]').checked));
   await shot('save-dialog');
   await run(()=>document.querySelectorAll('.ref-save-dialog [name="boxes"]').forEach(c=>c.checked=false));
@@ -59,8 +65,12 @@ try{
   await click('.ref-save-dialog [type="submit"]');
   await until(()=>run(()=>!document.querySelector('.ref-save-dialog')),'saved and closed');
   await until(()=>run(id=>document.querySelector('.hot-video[data-video="'+id+'"]')?.textContent.includes('已入手动库'),targetId),'manual badge refresh');
-  checks.push('viewer 点击保存 → 密钥错误反馈 → editor 登录自动衔接 → 仅存手动库 → 榜单徽章刷新');
+  checks.push(localWorkbench?'本机免登录直接打开保存弹窗 → 保存成功 → 榜单徽章刷新':'显式编辑会话保存与徽章刷新');
   await navigate('manualLibrary');await ready('.manual-card');
+  await click('[data-local="add"]');await ready('#modal [name="target"]');
+  assert(await run(()=>!document.querySelector('.ref-login-dialog')));
+  await shot('add-by-link-dialog');await click('#close');
+  checks.push('通过链接 / ID 添加视频直接打开业务弹窗');
   for(const theme of ['light','dark']){
     await run(t=>{document.documentElement.dataset.theme=t;localStorage.setItem('edu-dashboard-theme',t);},theme);
     await shot('manual-1440-'+theme);
@@ -77,6 +87,9 @@ try{
   checks.push('手动库备注编辑、四框原子分配与最新指标同步');
   await click(card+' [data-local="project"]');await ready('#modal [name="title"]');await set('#modal [name="title"]','浏览器隔离原创项目');
   await click('#modal [type="submit"]');await until(()=>run(()=>location.hash==='#fusion'&&document.querySelector('#workspace')?.textContent.includes('浏览器隔离原创项目')),'project bound');
+  await click('[data-local="project-new"]');await ready('#modal [name="title"]');
+  assert(await run(()=>!document.querySelector('.ref-login-dialog')));
+  await shot('new-project-dialog');await click('#close');
   await navigate('manualLibrary');await ready(card);assert(await run(s=>document.querySelector(s+' .manual-projects')?.textContent.includes('浏览器隔离原创项目'),card));
   checks.push('创建原创项目、冻结参考并显示绑定关系');
   await width(390);
@@ -94,10 +107,17 @@ try{
   checks.push('移除手动库条目');
   await width(1440);await navigate('centerAll');await click('[data-ops="collect-three-way"]');await ready('#three-way-run');
   assert(await run(()=>document.querySelector('#modal').textContent.includes('$0.166')));
-  await shot('datax-batch-approval');await click('#three-way-run');await ready('.ref-login-dialog');
-  assert(await run(()=>document.querySelector('.ref-login-dialog').textContent.includes('管理员')));
-  await click('.ref-login-dialog [data-cancel]');await click('#close');
-  checks.push('三路结构化批次和费用上限可见，editor 批准操作须切换 admin；未提交付费调用');
+  await shot('datax-batch-approval');
+  if(!localWorkbench){
+    await click('#three-way-run');
+    assert(await run(()=>!document.querySelector('.ref-login-dialog')&&document.querySelector('#toast').textContent.includes('管理员权限')));
+  }
+  await click('#close');
+  checks.push('三路入口直达费用预估，仍须另行批准执行；验收未点击管理员批准按钮');
+  if(localWorkbench){
+    assert.deepEqual(await tab('Network.getCookies'),{cookies:[]});
+    checks.push('全程无登录 cookie、无密钥输入与角色拦截弹窗');
+  }
   assert.deepEqual(errors,[]);
   await writeFile(path.join(output,'browser-manual-report.json'),JSON.stringify({origin,checks,errors,paid_calls:0},null,2));
   console.log(JSON.stringify({checks,errors},null,2));

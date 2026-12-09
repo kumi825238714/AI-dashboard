@@ -1,4 +1,5 @@
-// Node 20+. The full production workflow writes to a disposable local acceptance database.
+// Node 20+. Full workflows write to a disposable local acceptance database.
+// Reader checks accept the default local workbench or --require-role-login viewer service.
 // node checks/dashboard14_browser.mjs http://127.0.0.1:PORT --reader-only
 // node checks/dashboard14_browser.mjs http://127.0.0.1:PORT /path/to/acceptance/access.json [overview.png]
 import assert from 'node:assert/strict';
@@ -139,11 +140,13 @@ try {
     await ready('.ops-nav-group a');
   };
   const switchRole='#session [data-action="logout"]';
+  const localWorkbench=()=>run(()=>S.overview?.local_workbench===true&&S.overview.role==='admin');
   async function expectReader(){
     await ready('#layout:not([hidden]) #ops-filters');
-    await until('只读查看',async()=>(await textOf('#session')).includes('只读查看'));
+    await until('本机访问状态',async()=>/只读查看|本机工作台/.test(await textOf('#session')));
     assert(await run(()=>document.querySelector('#login').hidden),'游客看到密钥输入页');
-    assert(!await run(()=>Boolean(document.querySelector('[data-ops="preset-save"]'))),'游客看到写入操作');
+    if(await localWorkbench())assert(!await run(s=>Boolean(document.querySelector(s)),switchRole),'本机工作台仍提示切换角色');
+    else assert(!await run(()=>Boolean(document.querySelector('[data-ops="preset-save"]'))),'游客看到写入操作');
   }
   async function chooseRole(){
     await click(switchRole);
@@ -161,11 +164,11 @@ try {
       return result[0]==='yes';
     },25000);
   }else{
-  await stage('首次打开与刷新均可免密只读查看',async()=>{
+  await stage('首次打开与刷新均可免密进入本机看板',async()=>{
     const navigation=await tab('Page.navigate',{url:origin.href});if(navigation.errorText)throw new Error('导航失败 '+navigation.errorText);
     await expectReader();
     await reload();await expectReader();
-    await chooseRole();await click('#guest-return');await expectReader();
+    if(!await localWorkbench()){await chooseRole();await click('#guest-return');await expectReader();}
     return {page:await textOf('#workspace h1'),visibleRows:(await rows()).length};
   },{reader:true});
   await stage('侧栏分组、二级菜单顺序与折叠',async()=>{
@@ -244,7 +247,7 @@ try {
     const topicCount=await run(()=>document.querySelectorAll('#workspace [data-prod-open]').length);
     if(topicCount){
       await click('#workspace [data-prod-open]');await ready('.agent-card');
-      assert(!await run(()=>!!document.querySelector('[data-prod-action="edit_topic"]')));
+      if(!await localWorkbench())assert(!await run(()=>!!document.querySelector('[data-prod-action="edit_topic"]')));
       await click('#close');
     }
     await nav('videoStructures');await click('[data-agent-action="tab"][data-id="reports"]');
@@ -391,6 +394,7 @@ try {
     return {pages:originalPages.length};
   },{reader:true});
   await stage('主动切换并使用专用角色文件登录',async()=>{
+    if(await localWorkbench())return {mode:'local-workbench'};
     await chooseRole();
     await set('#keyrole','admin');
     const dom=await tab('DOM.getDocument');
@@ -562,8 +566,8 @@ try {
     assert.equal(await textOf('.agent-report h3'),reportTitle);
     await click('#close');return {content_id:contentId,report_id:reportButton,title:reportTitle};
   });
-  await stage('管理员结束操作后返回只读看板',async()=>{
-    await nav('overview');await chooseRole();await click('#guest-return');
+  await stage('管理员结束操作后返回本机看板',async()=>{
+    await nav('overview');if(!await localWorkbench()){await chooseRole();await click('#guest-return');}
     await expectReader();await reload();await expectReader();
     return {};
   });

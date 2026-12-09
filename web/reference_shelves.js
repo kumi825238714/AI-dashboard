@@ -6,28 +6,11 @@ window.ReferenceShelves=(()=>{
   function button(target){
     const compact={};
     for(const k of ["event_id","content_id","snapshot_id","script_id","script_version","report_id","carrier_type","duration_seconds","title","clip_start_sec","clip_end_sec","reason","query","boxes"])if(target[k]!=null)compact[k]=target[k];
-    return `<button type="button" data-reference-save="${esc(JSON.stringify(compact))}" ${canWrite()?"":'title="切换至内容运营或管理员角色以继续操作"'}>保存到热点转原创</button>`;
+    return `<button type="button" data-reference-save="${esc(JSON.stringify(compact))}">保存到热点转原创</button>`;
   }
   async function requireRole(continueAction,required="editor"){
     if(required==="admin"?admin():canWrite())return continueAction();
-    document.querySelector(".ref-login-dialog")?.remove();
-    const dialog=document.createElement("dialog");dialog.className="ref-save-dialog ref-login-dialog";
-    dialog.innerHTML=`<form class="ref-save-form"><div class="ref-line"><h2>切换角色以继续操作</h2><button type="button" data-cancel aria-label="关闭">×</button></div><p>当前为${esc(roles[S.overview?.role]||"只读查看")}。请切换至${required==="admin"?"管理员":"内容运营 / 管理员"}角色。</p><p>使用本机密钥文件 <code>data/module-14/workspace/access.json</code> 中对应角色的密钥。登录后将继续刚才的操作。</p><label>角色密钥<input name="token" type="password" autocomplete="current-password" required></label><p role="alert" class="ref-error"></p><div class="ref-line"><button type="submit" class="primary">登录并继续</button><button type="button" data-cancel>取消</button></div></form>`;
-    document.body.append(dialog);dialog.showModal();
-    dialog.onclose=()=>dialog.remove();
-    dialog.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>dialog.close());
-    dialog.querySelector("form").onsubmit=async e=>{
-      e.preventDefault();const submit=e.target.querySelector('[type="submit"]');submit.disabled=true;
-      try{
-        const response=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:e.target.elements.token.value.trim()})});
-        const result=await response.json();if(!response.ok)throw Error(result.error||"登录失败");
-        await refresh();
-        if(required==="admin"?!admin():!canWrite())throw Error("此密钥权限不足，请使用"+(required==="admin"?"管理员":"内容运营或管理员")+"密钥");
-        dialog.close();await continueAction();
-      }catch(err){dialog.querySelector('[role="alert"]').textContent=err.message;}
-      finally{submit.disabled=false;}
-    };
-    return dialog;
+    toast(required==="admin"?"此操作需要管理员权限":"当前工作台为只读模式");
   }
   async function resolve(target){
     const t={...target};

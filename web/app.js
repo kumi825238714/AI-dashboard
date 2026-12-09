@@ -23,10 +23,10 @@ const list=v=>v.split(/[\n，,]/).map(s=>s.trim()).filter(Boolean);
 const canWrite=()=>["editor","admin"].includes(S.overview?.role);
 const admin=()=>S.overview?.role==="admin";
 async function api(path,method="GET",body){
- const opt={method,headers:method==="GET"?{"X-Local-Dashboard":"view"}:{}};
+ const opt={method,headers:{"X-Local-Dashboard":"view"}};
  if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
  const r=await fetch("/api/"+path,opt);const result=await r.json();
- if(!r.ok){if(r.status===401){$("#layout").hidden=true;$("#login").hidden=false}throw new Error(result.error||String(r.status))}
+ if(!r.ok){if(r.status===401||r.status===403)toast("当前工作台没有此操作权限");throw new Error(result.error||String(r.status))}
  return result;
 }
 function toast(s){$("#toast").textContent=s;$("#toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").hidden=true,4200)}
@@ -493,7 +493,7 @@ async function refresh(){
  if(S.page==="competitors")await loadPeers();
  if(S.page==="hotspots")S.cards=await api("hotspots");
  if(S.page==="valueScores" && !valueView.run)await loadValueScores();
- $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=esc(roles[S.overview.role])+" "+btn("切换角色","logout");return render();
+ $("#login").hidden=true;$("#layout").hidden=false;$("#session").innerHTML=S.overview.local_workbench&&S.overview.role==="admin"?"本机工作台":esc(roles[S.overview.role])+" "+btn("切换角色","logout");return render();
 }
 async function login(key){
  try{await api("login","POST",{token:key});$("#key").value="";$("#loginerr").textContent="";await refresh();return true}

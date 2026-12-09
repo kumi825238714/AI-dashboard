@@ -142,7 +142,7 @@
      <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}">${v}</button>`).join("")}</div>
      <div class="original-stage" role="tabpanel">${stageBody(p,stage)}</div></section>`:
      `<div class="original-empty"><h2>每条视频，一个独立项目</h2><p>同一热点可同时尝试不同受众、时长和创作方式。选择项目查看配方、脚本、分镜、交付与发布回执。</p></div>`;
-   return (!canWrite()?hint("当前为「只读查看」角色，新建和编辑按钮已隐藏。请点击右上角「切换角色」并选择本机 data/access.json（内容运营或管理员）登录。"): "")+
+   return (!canWrite()?hint("当前工作台为只读模式。"): "")+
      filters(pick("项目状态","status",{"":"全部状态",...states},q.status||""))+
      `<div class="original-workspace"><aside class="original-projects" aria-label="原创项目看板"><h2>原创视频项目 · ${filtered.length}</h2>${cards||hint("还没有匹配的项目。新建项目，或从四维参考框开始。")}</aside>${detail}</div>`+
      panel("脚本库结构套用",'<a href="#structureTemplates">从冻结母版生成热点原创脚本</a> · <a href="#scripts">查看脚本与账号结构推荐</a>');
