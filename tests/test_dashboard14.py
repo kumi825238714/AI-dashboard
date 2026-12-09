@@ -117,8 +117,9 @@ class DashboardTests(unittest.TestCase):
         self.observe([training,industry,sport,topic], self.at-5)
         def rows(view, **kwargs):
             return dashboard.list_view(self.c,dict(view=view,**kwargs),export=True)["items"]
-        self.assertEqual(len(rows("all")),4)
-        self.assertEqual(len(rows("ai_all")),3)
+        self.assertEqual(len(rows("overview")),4)
+        self.assertEqual(len(rows("all")),3)
+        self.assertEqual(len(rows("ai_all")),2)
         self.assertEqual(len(rows("ai_all",content_type="video")),2)
         education, = rows("education")
         video, = education["videos"]
@@ -148,6 +149,15 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([v["metrics"]["impressions"] for v in both],[None,90])
         self.assertEqual(videos(platform="bilibili",q="天气预报"),both[1:])
         self.assertEqual(videos(view="ai_all"),both[:1])
+        self.assertEqual(videos(view="education"),both[:1])
+        self.assertEqual(dashboard.list_view(self.c,{"view":"all"})["video_total"],2)
+        selected = dashboard.list_view(self.c,{"view":"education"})
+        self.assertEqual(selected["video_total"],1)
+        detail = dashboard.detail(self.c,selected["items"][0]["id"],view="education")
+        self.assertEqual(detail["card"]["videos"],both[:1])
+        self.assertEqual([x["platform"] for x in detail["sources"]],["douyin"])
+        self.assertEqual(dashboard.list_view(self.c,dict(view="education",q="天气预报"))["total"],0)
+        self.assertEqual(dashboard.list_view(self.c,dict(view="all",platform="bilibili"))["items"][0]["title"],other["title"])
         self.assertEqual(dashboard.list_view(self.c,dict(view="ai_all",platform="bilibili"))["total"],0)
 
     def test_refresh_keeps_supplied_share_link_but_never_copies_old_counts(self):

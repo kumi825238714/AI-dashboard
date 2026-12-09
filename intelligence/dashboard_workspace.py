@@ -106,8 +106,10 @@ def read(c,path,query):
     if bits[:3] == ["api","dashboard","events"] and len(bits) in (4,5):
         event = bits[3]
         if len(bits)==4:
-            window = _filters(query).get("window","7d")
-            result = dashboard14.detail(c,event,window)
+            if set(query) - {"view","window","platform","listing_window"} or any(len(v)!=1 for v in query.values()):
+                raise ValueError("详情筛选条件重复或不受支持")
+            filters = {k:v[0] for k,v in query.items()}
+            result = dashboard14.detail(c,event,**filters)
             _decorate([result["card"]],_queue(c))
             return dict(result,meta=_meta(c,event),production=_state(c,event))
         if bits[4]=="production":
@@ -152,6 +154,11 @@ def write(store,method,path,data,role):
     bits = path.strip("/").split("/")
     if role not in ("editor","admin"):
         raise PermissionError("此操作需要内容运营权限")
+    if method == "POST" and path == "/api/dashboard/collect-videos":
+        from . import jobs, video_scope
+        if set(data) != {"view"} or data["view"] not in video_scope.SCOPES:
+            raise ValueError("请选择视频采集范围")
+        return jobs.run_free(store, "collect", {"platform":"bilibili","scope":"hot","video_scope":data["view"]})
     try:
         with store.tx() as c:
             if bits[2:3] == ["presets"]:

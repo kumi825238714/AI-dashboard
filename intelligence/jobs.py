@@ -46,6 +46,21 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind in ("collect","import"):
         if data.get("platform") not in (*catalog.PLATFORMS, "webintel"):
             raise ValueError("请选择支持的平台")
+        if "video_scope" in data:
+            from .video_scope import SCOPES
+            if (kind != "collect" or data.get("scope") not in ("hot","keyword")
+                    or data["video_scope"] not in SCOPES or data.get("public_ai_only")):
+                raise ValueError("请为视频榜单或关键词任务选择全网、AI全网或AI教培")
+            if data.get("scope") == "hot":
+                if data["platform"] == "xiaohongshu":
+                    raise ValueError("小红书热榜只提供话题，请使用关键词采集热门视频")
+                if data["platform"] == "douyin":
+                    from .douyin import VIDEO_BOARDS
+                    if data.get("board", "high_like") not in VIDEO_BOARDS:
+                        raise ValueError("请选择抖音视频榜单")
+                    data = {"board":"high_like", **data}
+            elif data["platform"] == "xiaohongshu":
+                data = {"sort":"popular", **data}
         if kind=="collect":
             if "records" in data or "source_response" in data or "observed_at" in data:
                 raise ValueError("导入证据须使用 import 任务")
@@ -294,9 +309,16 @@ def record_collection(c,task,data,result,cfg):
     c.execute("insert into source_evidence values(?,?,?,?,?,?,?)",(eid,task,p,src,at,pack(response),digest(response)))
     count=0
     skipped=0
+    filtered=0
+    scope_filter=data.get("video_scope")
+    if scope_filter:
+        from .video_scope import classify_video, matches
     for obj in result.get("items",[]):
         if not obj:
             skipped+=1
+            continue
+        if scope_filter and (obj.get("content_type") != "video" or not matches(scope_filter, classify_video(obj))):
+            filtered+=1
             continue
         try:
             content_url=url(obj.get("url"))
@@ -374,20 +396,33 @@ def record_collection(c,task,data,result,cfg):
             track(c,row,cfg)
         count+=1
     message=result.get("message","")
+    if scope_filter and status in ("success","partial"):
+        message+=f"；范围外 {filtered} 条，新增 {count} 条视频快照"
     if skipped:
-        status="partial" if len(result.get("items",[]))>skipped else "failed"
+        status="partial" if len(result.get("items",[]))>skipped+filtered else "failed"
         message+=f"；字段校验拒绝 {skipped} 条"
     scope = "feed/" + data["source"] if p == "webintel" and data.get("source") else data.get("scope","import")
     c.execute("insert into collection_status values(?,?,?,?,?,?,?,?)",(task,p,scope,status,message,count,at,eid))
     if count:
         from . import events
         events.rebuild(c, cfg)
-    return status,{"snapshots_added":count,"received":len(result.get("items",[])),"message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
+    return status,{"snapshots_added":count,"received":len(result.get("items",[])),"filtered":filtered,
+                   "message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
 
 def collect(store,task,kind,data,cfg,terms,fetch):
     mod=importlib.import_module("intelligence."+data["platform"])
     if kind=="import":
         from .articles import authorized
+        # Replaying an intact ranking must retain its original positions and
+        # evidence. Never substitute other records or make a new network call.
+        response = data.get("source_response")
+        if (data["platform"] == "bilibili" and data["source_url"] == mod._endpoint({"scope":"hot"})
+                and isinstance(response,dict) and isinstance(response.get("data"),dict)
+                and response["data"].get("list") == data["records"]):
+            settings = {**cfg, **cfg["platforms"]["bilibili"], "keywords":terms}
+            result = mod.collect({"scope":"hot"}, settings, lambda _: response)
+            result["message"] = data["provenance"] + "；" + result["message"]
+            return result
         normalize = authorized if data["platform"] == "webintel" else mod.normalize_record
         items=[]
         for rec in data["records"]:
@@ -464,6 +499,29 @@ def settle_model(store,task,gen,cfg):
         c.execute("update cost_ledger set input_tokens=?,output_tokens=?,actual_usd=?,provider=?,state=? where task=?",
                   (inp,out,actual,gen.get("provider"),"measured" if actual is not None else "unconfirmed",task))
     return actual
+
+def run_free(store, kind, inputs, parents=(), fetch=None):
+    if kind not in ("collect", "classify", "score") or is_paid(kind, inputs):
+        raise ValueError("仅允许免费采集、分类及评分")
+    # Only claim the ID just created. A normal worker may have approved paid jobs
+    # or overdue snapshots in its queue.
+    with store.tx() as db:
+        if inputs.get("video_scope") and db.execute(
+                "SELECT 1 FROM tasks WHERE kind='collect' AND state='running' AND input=? AND started>=?",
+                (pack(inputs), stamp()-600)).fetchone():
+            raise ValueError("该范围正在采集，请稍后刷新")
+        task_id = create(db, kind, inputs, parents)
+        job = claim_created(db, task_id)
+        if job is None:
+            raise ValueError("免费任务无法领取，请检查状态与依赖")
+    run_claimed(store, job, fetch=fetch)
+    with store.connect() as db:
+        row = db.execute("select state, output from tasks where id=?", (task_id,)).fetchone()
+    output = json.loads(row["output"] or "{}")
+    return {"task": task_id, "input": inputs, "state": row["state"],
+            "count": output.get("snapshots_added", output.get("count", 0)),
+            "message": output.get("message")}
+
 
 def run_one(store,fetch=None,generate=None):
     job=claim(store)

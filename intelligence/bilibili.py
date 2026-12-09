@@ -237,7 +237,10 @@ def _endpoint(job):
     scope = job.get("scope")
     target = str(job.get("target") or "").strip()
     if scope == "hot":
-        return API + "/x/web-interface/ranking/v2?rid=188&type=all"
+        # The public AI feed keeps its technology source. Local all-industry
+        # collection uses the cross-category ranking, without AI keywords.
+        rid = 188 if job.get("public_ai_only") else 0
+        return API + f"/x/web-interface/ranking/v2?rid={rid}&type=all"
     if scope == "keyword":
         query = str(job.get("query") or "").strip()
         if not query or len(query) > 256:
@@ -289,7 +292,7 @@ def collect(job, config, fetch):
         skipped = 0
         off_topic = 0
         other_types = 0
-        for record in records:
+        for position, record in enumerate(records, 1):
             if scope == "keyword" and isinstance(record, dict) and record.get("type", "video") != "video":
                 other_types += 1
                 continue
@@ -311,6 +314,8 @@ def collect(job, config, fetch):
             metadata = " ".join([item["title"] or "", item["description"] or "", *item["tags"]])
             terms = match(metadata, config.get("keywords", []))
             analysis = item["analysis"]
+            if scope == "hot":
+                analysis["ranking_position"] = position
             analysis["matched_terms"] = [k["term"] for k in terms]
             favorites = item["metrics"]["favorites"]
             threshold = config.get("track_min_favorites", 100)

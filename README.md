@@ -217,9 +217,21 @@ readlink /srv/edu-dashboard-public/current
 
 本地运营端从“数据总览”进入。顶部七项筛选可组合、保存或导出，主榜每页 25 条。点击标题可核对原文、快照、平台内增长分位、评分项与审核门槛。首页的热点指标随筛选变化，制作待办显示团队工作区的记录。筛选方案、收藏和运营备注由这个工作区的账号共享。
 
-在「热点中心」选择「全网」「AI全网」或「AI加配」。全网包含所有已采集的热点，AI全网包括归为 A、B、C 类或原文命中 AI 主题规则的来源，AI加配沿用原 AI 教培热榜的 A 类范围。勾选「仅看视频」后应用筛选，可按热点分页浏览视频。一个热点下的多条作品各自保留封面、标题、账号、平台、发布时间及六项计数。点击「查看原视频」在新标签页打开平台作品，点击「历史快照」逐次核对实际采集值。
+「热点中心」的三个榜单只展示视频，标题下分别显示筛选后的视频数和热点数。同一热点可以包含多条作品。点击「查看原视频」在新标签页打开平台作品，点击「历史快照」核对历次实际采集值。
 
-本地 `GET /api/dashboard` 和 `/api/dashboard/export` 支持 `view=all|ai_all|education` 和可选的 `content_type=video`。列表的 `items[].videos[]` 和详情的 `card.videos[]` 按作品返回 `content_id`、`original_url`、`cover`、`title`、`author`、`platform`、`published_at`、观测证据及 `metrics`。曝光、播放、点赞、转发、评论、收藏分别使用 `impressions`、`views`、`likes`、`shares`、`comments`、`favorites`。实际零值显示为 0，未提供或被标为近似的值返回 null，显示「暂无数据」。小红书视频不会把笔记浏览数当作播放次数。
+| 榜单 | 采集和展示范围 |
+|---|---|
+| 全网 | 已接入来源中所有行业的热点视频，包含下列两个范围 |
+| AI全网 | 以 AI 技术、产品、应用或教学为主题的视频，包含 AI教培 |
+| AI教培 | 明确讲授 AI 知识、工具用法或技能的教学、实操和培训视频 |
+
+分类依据作品自身的标题和简介。仅有账号名、标签、推广语或制作声明提到 AI，不能作为入榜依据。普通教程不进入 AI教培。教培评分仍用于选题评估，独立于视频的入榜判断。历史视频在读取时适用相同规则。全网和 AI全网默认按最近观测排序，同次采集的榜单作品按平台名次排序。
+
+编辑或管理员可点击「采集 B 站全站榜」执行一次免费采集，按当前榜单的范围保存视频。「刷新数据」只刷新已入库的记录。可用性和覆盖范围取决于平台公开的榜单。若没有符合条件的视频则保留原记录，若请求被拒绝则在任务中保留失败原因。后台采集设置和付费审批保持不变。抖音的分类热榜任务默认使用高赞视频榜，小红书的热榜只提供话题，需通过关键词任务查询热门视频。
+
+`POST /api/dashboard/collect-videos` 仅接受 `{"view":"all"}`、`{"view":"ai_all"}` 或 `{"view":"education"}`，只执行本次 B 站任务。创建热点榜单或关键词采集任务时也可提供同值的 `input.video_scope`，不匹配的内容只保留在来源响应中。旧任务未指定范围时沿用各自的内容类型。
+
+本地 `GET /api/dashboard` 和 `/api/dashboard/export` 支持 `view=all|ai_all|education`，返回 `video_total` 和热点数 `total`。其他内容可在 `view=overview` 查看。详情 `/api/dashboard/events/{id}` 支持 `view`、`platform` 和 `listing_window`，趋势图的时间窗口单独使用 `window`。每条视频的 `scope` 表示最具体的所属范围。列表的 `items[].videos[]` 和详情的 `card.videos[]` 按作品返回 `content_id`、`original_url`、`cover`、`title`、`author`、`platform`、`published_at`、观测证据及 `metrics`。曝光、播放、点赞、转发、评论、收藏分别使用 `impressions`、`views`、`likes`、`shares`、`comments`、`favorites`。实际零值显示为 0，未提供或被标为近似的值返回 null，显示「暂无数据」。小红书视频不会把笔记浏览数当作播放次数。
 
 原链接和地址来源沿用 `raw_content.body`，仅有平台 ID 时可生成规范作品页，按 ID 补拍时保留之前的原始分享链接。新指标沿用 `metric_snapshot.metrics`，无需迁移或回写旧快照。仅加载受信平台图片域名的 HTTPS 封面，地址失效、被平台限制或缺失时显示「封面暂无数据」。当前视频采集范围为抖音、小红书和哔哩哔哩。
 

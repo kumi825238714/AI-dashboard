@@ -76,7 +76,7 @@ async function topicPage(){
       label(c.direction),c.legacy?"历史业务记录":label({accepted:"已采纳",pending:"待确认",rejected:"已驳回"}[c.state]||c.state),
       c.favorite==null?"—":c.favorite?"已收藏":"未收藏",numeric(c.version),at(c.saved_at)]),"暂无符合条件的已保存选题。")+pagination(list.page,list.total,list.pages));
  }else{
-    const {items}=await api("dashboard/export?view=all&sort=score");
+    const {items}=await api("dashboard/export?view=overview&sort=score");
     const found=items.filter(r=>poolMatch(r,topicState.pool)&&String(r.title||"").toLowerCase().includes(topicState.q.toLowerCase()));
     const list=localPage(found,topicState);
     const selector=`<label>选题范围<select name="pool">${select({eligible:"优先选题与观察池",priority:"优先选题",observe:"观察池","":"全部热点"},topicState.pool)}</select></label>`;

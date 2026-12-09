@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 
-from . import ai_scope, hotspot_video, hotspots, quality, value_scoring, value_signals
+from . import hotspot_video, hotspots, quality, value_scoring, value_signals, video_scope
 from .store import config, keywords, stamp
 
 
@@ -138,18 +138,18 @@ def _item(card, score, history, rates, terms, meta, bodies):
     tags, groups = set(), set()
     low_follower = False
     last_success = []
-    videos, ai_platforms = [], set()
+    videos = []
     for ref in sources:
         cid = ref["content_id"]
         body = bodies[cid]
-        is_ai = ref["category"] in ("A","B","C") or ai_scope.is_ai_content(body)
-        if is_ai:
-            ai_platforms.add(ref["platform"])
         points = history.get(cid)
         if body.get("content_type") == "video":
             last = points[-1] if points else {}
             video = hotspot_video.card(cid, ref["platform"], ref["external_id"], body, last.get("metrics", {}))
-            videos.append(dict(video, is_ai=is_ai, observed_at=last.get("at"), snapshot_id=last.get("snapshot_id"),
+            scope = video_scope.classify_video(body)
+            videos.append(dict(video, scope=scope, is_ai=scope!="all", first_seen=ref["first_seen"],
+                               ranking_position=last.get("analysis",{}).get("ranking_position"),
+                               observed_at=last.get("at"), snapshot_id=last.get("snapshot_id"),
                                evidence_id=last.get("evidence_id")))
         if not points:
             continue
@@ -179,7 +179,7 @@ def _item(card, score, history, rates, terms, meta, bodies):
                 acquisition=factors["acquisition"]["value"], question_count=len(questions), confidence=score["confidence"],
                 growth_percentile=best["percentile"] if best else None, growth=best, owner=None, production_state=None,
                 keywords=sorted(tags), industry_categories=sorted(groups), low_follower_high_engagement=low_follower,
-                videos=videos, ai_platforms=sorted(ai_platforms),
+                videos=videos,
                 favorite=bool(stored.get("favorite")), note=stored.get("note") or "")
     for key in ("verified_at","verified_content_id","verified_snapshot_id","verified_evidence_id"):
         item[key] = stored.get(key)
@@ -222,13 +222,23 @@ def _potential(row):
             and bool(row["growth"] and row["growth"]["change"] > 0))
 
 
+def _select_videos(row, view, platform, since=None):
+    # A manually merged event may contain unrelated works and even articles.
+    # Apply the same boundary to the list, its counts, exports and the drawer.
+    selected = [v for v in row["videos"] if video_scope.matches(view, v["scope"])
+                and platform in (None, "", "all", v["platform"])
+                and (since is None or (v["observed_at"] is not None and v["observed_at"] >= since))]
+    if not selected:
+        return False
+    row.update(videos=selected, title=selected[0]["title"], platforms=sorted({v["platform"] for v in selected}),
+               first_seen=min(v["first_seen"] for v in selected),
+               last_seen=max((v["observed_at"] for v in selected if v["observed_at"] is not None), default=None))
+    return True
+
+
 def _view(row, view):
-    if view in ("all","overview"):
+    if view == "overview" or view in video_scope.SCOPES:
         return True
-    if view == "ai_all":
-        return bool(row["ai_platforms"])
-    if view == "education":
-        return row["category"] == "A"
     if view == "models":
         return "AI 模型与产品" in row["industry_categories"] or (
             row["category"] == "B" and "模型" in (row["title"] or ""))
@@ -263,7 +273,7 @@ def _positive_page(value):
 def list_view(c, filters, *, export=False):
     filters = dict(filters)
     view, window = filters.get("view") or "overview", filters.get("window") or "all"
-    sort = filters.get("sort") or ("growth" if view=="rising" else "score")
+    sort = filters.get("sort") or {"rising":"growth", "all":"newest", "ai_all":"newest", "education":"relevance"}.get(view,"score")
     if view not in VIEWS or sort not in SORTS or window not in WINDOWS:
         raise ValueError("未知视图、排序或时间范围")
     for field, choices in (("category", tuple("ABCDE")), ("quality",QUALITIES), ("lifecycle",LIFECYCLES),
@@ -288,16 +298,16 @@ def list_view(c, filters, *, export=False):
                "qualities":list(QUALITIES), "windows":list(WINDOWS), "sorts":list(SORTS)}
     q = str(filters.get("q") or "").strip().casefold()
     rows = []
+    platform = filters.get("platform")
     for row in all_rows:
+        if view in video_scope.SCOPES and not _select_videos(row,view,platform,since if window!="all" else None):
+            continue
         if not _view(row,view) or (window != "all" and (row["last_seen"] is None or row["last_seen"] < since)):
             continue
-        platform = filters.get("platform")
-        if view == "ai_all":
-            row["platforms"] = row["ai_platforms"]
         if platform not in (None,"","all",*row["platforms"]):
             continue
-        row["videos"] = [v for v in row["videos"] if (view != "ai_all" or v["is_ai"])
-                         and platform in (None, "", "all", v["platform"])]
+        if view not in video_scope.SCOPES:
+            row["videos"] = [v for v in row["videos"] if platform in (None, "", "all", v["platform"])]
         if filters.get("content_type") == "video" and not row["videos"]:
             continue
         if any(filters.get(k) not in (None,"","all",row[k]) for k in ("category","lifecycle","quality")):
@@ -309,7 +319,11 @@ def list_view(c, filters, *, export=False):
             continue
         rows.append(row)
     key = SORTS[sort]
-    rows.sort(key=lambda r:(r[key] is None,-(r[key] or 0),-(r["last_seen"] or 0),r["id"]))
+    def ordering(row):
+        rank = min((v["ranking_position"] for v in row["videos"] if type(v["ranking_position"]) is int),
+                   default=math.inf) if view in video_scope.SCOPES else math.inf
+        return row[key] is None, -(row[key] or 0), -(row["last_seen"] or 0), rank, row["id"]
+    rows.sort(key=ordering)
     today = _start("today",now)
     kpis = {"total":len(rows), "today":sum(r["first_seen"] >= today for r in rows),
             "today_education":sum(r["category"]=="A" and r["first_seen"] >= today for r in rows),
@@ -323,17 +337,28 @@ def list_view(c, filters, *, export=False):
     pages = max(1, (len(rows)+PAGE_SIZE-1)//PAGE_SIZE)
     page = min(page,pages)
     return {"items":rows if export else rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE], "total":len(rows),"page":page,
+            "video_total":sum(len(row["videos"]) for row in rows),
             "pages":pages, "page_size":PAGE_SIZE, "kpis":kpis, "distribution":distribution,
             "trend":[{"date":d,"count":v} for d,v in sorted(days.items())], "options":options,
             "growth_version":GROWTH_VERSION}
 
 
-def detail(c,event_id,window="7d"):
+def detail(c,event_id,window="7d",*,view="overview",platform=None,listing_window="all"):
+    if view not in VIEWS or platform not in (None,"","all",*PLATFORMS) or listing_window not in WINDOWS:
+        raise ValueError("未知视图、平台或时间范围")
     now, since, history, rates, dataset = _dataset(c,window,event_id)
     row, card, score = dataset[0]
+    selected = None
+    if view in video_scope.SCOPES:
+        cutoff = _start(listing_window, now) if listing_window != "all" else None
+        if not _select_videos(row, view, platform, cutoff):
+            raise LookupError()
+        selected = {v["content_id"] for v in row["videos"]}
     sources, trend = [], []
     for ref in card["sources"]:
         cid = ref["content_id"]
+        if selected is not None and cid not in selected:
+            continue
         observed = history.get(cid,[])
         ranks = quality.percentiles(c,cid,as_of=now)
         rate = rates.get(cid)
@@ -349,5 +374,10 @@ def detail(c,event_id,window="7d"):
                           "points":points, "native_percentile":info["percentile"], "native_sample_size":info["sample_size"],
                           "growth_percentile":item_rate["percentile"] if item_rate else None,
                           "sample_size":item_rate["sample_size"] if item_rate else None, "growth":item_rate})
+    if selected is not None:
+        card["real_questions"] = [q for q in card["real_questions"] if q["content_id"] in selected]
+        row["question_count"] = len(card["real_questions"])
+        if card["summary_source"] and card["summary_source"]["content_id"] not in selected:
+            card.update(summary=None, summary_source=None)
     return {"card":dict(card, **row, sources=sources), "score":score, "sources":sources, "trend":trend,
             "real_questions":card["real_questions"], "window":window}

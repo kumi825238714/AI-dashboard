@@ -13,7 +13,7 @@ import textwrap
 ROOT = Path(__file__).resolve().parents[2]
 MODULES = """__init__ ai_scope articles bilibili catalog china_models classifier competitors competitor_seed competitor_insights competitor_jobs free_peer_refresh dataxapi douyin
 entities evaluation events government_feeds hotspots hourly_publish insights jobs model
-public_competitors public_continuity public_export public_refresh public_release quality store taxonomy value_scoring value_signals video_metrics webintel xiaohongshu""".split()
+public_competitors public_continuity public_export public_refresh public_release quality store taxonomy value_scoring value_signals video_metrics video_scope webintel xiaohongshu""".split()
 FILES = sorted([f"intelligence/{name}.py" for name in MODULES] + [
     "public_web/index.html", "public_web/public.js", "web/style.css", "deploy/hourly/install.sh",
     "deploy/hourly/competitor_seed.json", "deploy/hourly/baseline-scores.json.gz",

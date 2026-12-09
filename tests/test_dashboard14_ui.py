@@ -66,13 +66,13 @@ window.fetch=async(url,opts={})=>{
     if(k==='dashboard/events/ev/favorite')favorite=body.enabled;
     if(k==='dashboard/events/ev/note')note=body.note;
     if(k==='dashboard/presets')presets=[{id:'pv',name:body.name,filters:body.filters}];
-    result={};
+    result=k==='dashboard/collect-videos'?{state:'success',message:'完成测试采集'}:{};
   } else if(k==='overview')result={role,budget:{},settings:{},sources:[]};
   else if(k==='tasks')result=[{id:'cost-model',kind:'script',input:{},state:'success'}, {id:'no-model',kind:'script',input:{workflow:'dashboard_production'},state:'success'}];
   else if(k==='tasks/cost-model')result={id:'cost-model',kind:'script',input:{},state:'success',dependencies:[],logs:[],
     cost:{provider:'隔离测试',input_tokens:0,output_tokens:null,actual_usd:null,reserved_usd:0.002}};
   else if(k==='dashboard')result={items:p.get('q')==='空列表'?[]:[{...record,favorite,note}],total:p.get('q')==='空列表'?0:26,
-    page:Number(p.get('page')||1),pages:2,options,kpis:{today:0,today_education:0,potential:1,total:26},
+    video_total:52,page:Number(p.get('page')||1),pages:2,options,kpis:{today:0,today_education:0,potential:1,total:26},
     distribution:{platform:[{label:'bilibili',count:2}]},trend:[{date:'2026-12-01',count:2},{date:'2026-12-02',count:4}]};
   else if(k==='dashboard/presets')result={items:presets};
   else if(k==='dashboard/events/ev')result={card:record,meta:{favorite,note},score:{mode:'preview',algorithm_version:'test-v1',policy_id:'policy-1',card_version:'card-1',missing:['growth'],
@@ -138,7 +138,7 @@ window.addEventListener('load',async()=>{
     await action('nav','centerAll');
     check(location.hash==='#centerAll'&&S.page==='all'&&one('#nav [aria-current="page"]').closest('details')===groups[2]&&groups[2].open,'全网快捷入口');
     await refresh();check(location.hash==='#centerAll'&&one('#workspace h1').textContent==='全网','刷新保留子菜单');
-    for(const [key,view,label] of [['centerAll','all','全网'],['centerAIAll','ai_all','AI全网'],['centerAI','education','AI加配']]){
+    for(const [key,view,label] of [['centerAll','all','全网'],['centerAIAll','ai_all','AI全网'],['centerAI','education','AI教培']]){
       await action('nav',key);
       check(S.page===view&&one('#workspace h1').textContent===label&&location.hash==='#'+key,'热点分类 '+key);
       const cards=document.querySelectorAll('.hot-list .hot-video'), first=cards[0], second=cards[1];
@@ -150,9 +150,13 @@ window.addEventListener('load',async()=>{
       check([...first.querySelectorAll('dd')].map(x=>x.textContent).join()==='暂无数据,0,81,7,3,4'&&
         second.querySelector('[data-metric=impressions]').textContent==='123'&&second.querySelector('[data-metric=views]').textContent==='暂无数据','独立计数');
       check(first.scrollWidth<=first.clientWidth+1&&one('.hot-list').scrollWidth<=one('.hot-list').clientWidth+1,'视频卡片无横向溢出');
+      const collect=btn('collect-videos');
+      collect.click();
+      await wait(()=>!collect.isConnected&&one('#ops-detail h3'));
+      check(writes.some(([path,method,body])=>path==='dashboard/collect-videos'&&method==='POST'&&body.view===view),'按当前范围采集 '+key);
+      check(calls.some(([path,q])=>path==='dashboard/events/ev'&&new URLSearchParams(q).get('view')===view),'详情范围 '+key);
     }
-    one('[name=content_type]').click();one('#ops-filters').requestSubmit();
-    await wait(()=>calls.some(x=>x[0]==='dashboard'&&new URLSearchParams(x[1]).get('content_type')==='video'));
+    check(!document.querySelector('[name=content_type]')&&one('[data-video-total]').textContent.includes('52 条视频'),'视频范围及统计');
     await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网','原有地址与快捷入口切换');
     await action('nav','tokenUsage');
     check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');
@@ -166,6 +170,7 @@ window.addEventListener('load',async()=>{
     await action('nav','collectionOverview');check(one('#workspace').textContent.includes('平台采集状态')&&one('#workspace').textContent.includes('每日行动'),'既有采集总览');
     role='viewer';await action('nav','overview');await refresh();
     check(!btn('note')&&!btn('preset-save')&&btn('produce')&&!btn('merge'),'只读权限');
+    await action('nav','centerAIAll');check(!btn('collect-videos'),'游客看榜不触发采集');
     check(document.documentElement.scrollWidth<=innerWidth,'手机横向溢出');
     document.body.dataset.dashboardTest='passed';
   }catch(e){document.body.append('失败 '+e.message+' '+e.stack);}

@@ -157,7 +157,7 @@ try {
   await stage('侧栏分组、二级菜单顺序与折叠',async()=>{
     const sections=[
       ['经营总览',['Token 消耗','AI 使用成本','视频生成成本','投流成本','投入产出分析']],
-      ['热点中心',['全网','AI全网','AI加配','其他行业分类','热点视频详情']],
+      ['热点中心',['全网','AI全网','AI教培','其他行业分类','热点视频详情']],
       ['AI 视频搜索与拆解',['智能寻找视频','动效分析','光影分析','画面分析','脚本分析','配音分析','热门音乐分析']],
       ['短视频脚本库',['爆款结构模板','原创脚本','历史脚本','优质脚本收藏']],
       ['热点转原创',['热点参考','动效参考','视频结构参考','视觉风格参考','AI 融合创作']],
@@ -281,19 +281,17 @@ try {
     for(const [key,view] of [['centerAll','all'],['centerAIAll','ai_all'],['centerAI','education']]){
       await nav(key);
       await ready('.hot-list, .ops-grid .ops-empty');
-      if(!await run(()=>document.querySelector('[name=content_type]').checked)){
-        await click('[name=content_type]');
-        await run(()=>document.querySelector('#ops-filters').requestSubmit());
-      }
       await until('视频结果 '+view,()=>run(v=>document.querySelector('#workspace').dataset.dashboardView===v&&
-        document.querySelector('[name=content_type]').checked&&
+        document.querySelector('[data-video-total]')&&
         ([...document.querySelectorAll('.hot-list tbody tr')].every(row=>row.querySelector('[data-video]'))),view));
       const result=await run(async v=>{
-        const response=await fetch('/api/dashboard?view='+v+'&content_type=video&sort='+(v==='education'?'relevance':'score'),
+        const response=await fetch('/api/dashboard?view='+v,
           {headers:{'X-Local-Dashboard':'view'}});
-        const expected=(await response.json()).items.flatMap(row=>row.videos);
+        const data=await response.json(),expected=data.items.flatMap(row=>row.videos);
         const cards=[...document.querySelectorAll('.hot-list [data-video]')];
-        return {count:cards.length,ok:cards.length===expected.length&&cards.every((card,i)=>{
+        return {count:data.video_total,ok:document.querySelector('[data-video-total]').dataset.videoTotal===data.video_total.toLocaleString('zh-CN')&&
+          expected.every(video=>v==='all'||video.scope===v||(v==='ai_all'&&video.scope==='education'))&&
+          cards.length===expected.length&&cards.every((card,i)=>{
           const video=expected[i],link=card.querySelector('a'),metrics=card.querySelectorAll('[data-metric]');
           return card.dataset.video===video.content_id&&link?.href===new URL(video.original_url).href&&
             link.target==='_blank'&&link.rel.includes('noopener')&&metrics.length===6&&[...metrics].every(cell=>{
@@ -308,8 +306,7 @@ try {
         await writeFile(screenshotPath+'.hotspots.png',Buffer.from(image.data,'base64'),{mode:0o600});
       }
     }
-    await click('[data-ops=reset]');
-    await until('清除仅看视频',()=>run(()=>!document.querySelector('[name=content_type]')?.checked));
+    assert(counts.all>=counts.ai_all&&counts.ai_all>=counts.education,'视频范围应逐级包含');
     await nav('overview');return counts;
   },{reader:true});
   if(readerOnly)await stage('游客访问原有 20 个页面',async()=>{

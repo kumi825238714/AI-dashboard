@@ -1,26 +1,7 @@
 """Run one public AI refresh without advancing unrelated or paid tasks."""
-import json
-
-from . import jobs
+from .jobs import run_free as _execute
 from .public_release import write_release
 from .webintel import SOURCES
-
-
-def _execute(store, kind, inputs, parents=(), fetch=None):
-    # Only claim the ID just created. A normal worker may have approved paid jobs
-    # or overdue snapshots in its queue.
-    with store.tx() as db:
-        task_id = jobs.create(db, kind, inputs, parents)
-        job = jobs.claim_created(db, task_id)
-        if job is None:
-            raise ValueError("免费任务无法领取，请检查状态与依赖")
-    jobs.run_claimed(store, job, fetch=fetch)
-    with store.connect() as db:
-        row = db.execute("select state, output from tasks where id=?", (task_id,)).fetchone()
-    output = json.loads(row["output"] or "{}")
-    return {"task": task_id, "input": inputs, "state": row["state"],
-            "count": output.get("snapshots_added", output.get("count", 0)),
-            "message": output.get("message")}
 
 
 def run(store, archive, query, *, fetch=None, baseline=None):

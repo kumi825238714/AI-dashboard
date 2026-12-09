@@ -399,7 +399,7 @@ node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
 
 全量套件 246 项通过。第二条命令需要新的目标文件路径，并使用本机可用的中文语音。需要复测写入型浏览器流程时，对独立副本启动 `serve --no-worker`，把它的地址和同目录 `access.json` 路径传给 `checks/dashboard14_browser.mjs`。本轮运行日志与复测数据保存在本机忽略目录 `data/modules-18-20`。 [全量测试输出](data/modules-18-20/final-tests.txt)
 
-## 2026-12-09 · 热点中心原视频与分类
+## 2026-12-09 · 热点中心原视频与分类（初版，分类口径已更新）
 
 以本机 `data/module-14/workspace/intelligence.sqlite` 的独立备份验收。工作库共 180 条内容、198 个快照，归入 179 个热点。全网、AI全网、AI加配分别有 179、171、51 个热点，包含 49、49、37 条视频。此次库中全部视频均已命中 AI 范围。隔离用例另验证了非 AI 视频的排除及跨平台合并后逐条保留视频数据。
 
@@ -422,3 +422,30 @@ node checks/dashboard14_browser.mjs http://127.0.0.1:18796 --reader-only
 ```
 
 在整合至 `fb86e73` 的独立分支上，283 项测试全部通过，Chrome 只读验收 8 组通过。HTTP 验收前后原始内容、指标快照、来源证据与费用记录数一致。小时采集包已本地构建并在解包目录验证可导入新增的指标模块。
+
+## 2026-12-09 · 热点中心全行业采集和逐条视频分类
+
+旧的 49 条视频来自 AI 关键词、定向导入及 B 站单个分区。旧查询还将教培分类 A、B、C 整体视作 AI，导致全网和 AI全网的作品集合相同。仅复查原库时，新规则识别出 42 条 AI 视频，其中 34 条有教学内容。视频按标题和简介匹配，不依赖作者名、采集词或热点的教培分级。
+
+| 本机全部时间 | 抖音 | 小红书 | 哔哩哔哩 | 作品及有效格式的原链接 | 其中本次全站榜 |
+|---|---:|---:|---:|---:|---:|
+| 全网 | 7 | 10 | 132 | 149 | 100 |
+| AI全网 | 7 | 9 | 31 | 47 | 5 |
+| AI教培 | 7 | 8 | 19 | 34 | 0 |
+
+2026-12-09 23:52:04（上海时间）在本地独立副本使用公开全站榜 `/x/web-interface/ranking/v2?rid=0&type=all`，成功取得 100 条视频，涉及 38 个分区。后续向工作库直接采集返回 `-352`，受限任务 `c50e95c2d5864b68904a70ba9b7237f0` 已保留。通过导入任务 `141c9cfdac304ef9b3d5b90500a07cc7` 保存副本中首次成功的完整响应，100 个观测时间、排名和响应 SHA-256 校验通过。工作库由 180 条内容和 198 个快照增至 280 条内容和 298 个快照。DataXAPI 调用记录保持 4 条，模型费用账本保持 0 条。没有修改原有快照或数据库表结构，也没有开启自动采集、在线模型或生产部署。
+
+`intelligence/video_scope.py` 统一判定视频主题。`jobs.py`、平台适配器及 `dashboard_workspace.py` 负责按范围采集、授权和证据。抖音复用现有高赞视频榜适配器。列表、导出和详情由 `dashboard14.py` 及 `web/dashboard14.js` 同步筛选。编辑可调用 `POST /api/dashboard/collect-videos`，请求和响应约定见 README。热点详情的选题评分仍以整个热点为单位。
+
+本次运行的命令如下。
+
+```sh
+INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg python3 -B -m unittest discover -s tests -v
+python3 -B checks/dashboard14_acceptance.py /private/tmp/video-center-hvu1348f/trial.sqlite /private/tmp/video-center-hvu1348f/acceptance-new.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
+python3 -B -m unittest tests.test_dashboard14_ui -v
+```
+
+301 项测试通过。隔离副本通过 HTTP 验收，重跑时需要指定新的目标文件。实际工作库通过 Chrome 只读验收 8 组，包括三个入口、首屏作品和指标、全量数量以及跳转地址。补充编辑角色的采集按钮与游客权限测试，桌面和移动视口均通过。全量接口核对了作品 ID 逐级包含、149 条原链接存在和每条视频的六个独立指标。证据保存在本机 `data/hotspot-scope-20261209/` 下的 `collection.json`、`import.json`、`live-api.json`、`browser.json`、`acceptance.json`、`tests-final.log` 和 `roles.log`。
+
+B 站关键词搜索返回 HTTP 412，科技榜和知识榜返回 `-352`。本次新增均来自实际可用的全站榜。未调用付费平台，也未逐条打开第三方播放页。仅从标题和简介判断主题可能漏掉缺少文字说明的作品。建议在来源恢复后补采 AI 教程关键词，并抽查新增作品，继续验证分类边界。

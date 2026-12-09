@@ -251,6 +251,8 @@ def datax_request(job):
         params["board"] = "inspiration"
     elif scope == "keyword":
         params["query"] = text(job.get("query"))
+        if job.get("video_scope"):
+            params["type"] = "video"
         if not params["query"]:
             raise ValueError("缺少搜索关键词")
         if job.get("sort") is not None:
