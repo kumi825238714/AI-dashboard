@@ -13,7 +13,7 @@ const sections=[
     ["videoCost","视频生成成本","localOps"],["adCost","投流成本","localOps"],["roi","投入产出分析","localOps"]]],
   ["热点中心",[
     ["centerAll","全网","all"],["centerAI","AI","education","教培热榜"],
-    [null,"其他行业分类"],["videoDetails","热点视频详情","content"]]],
+    ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"]]],
   ["AI 视频搜索与拆解",[
     ["videoSearch","智能寻找视频","videoStructures","高表现候选","candidates"],
     [null,"动效分析"],[null,"光影分析"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],

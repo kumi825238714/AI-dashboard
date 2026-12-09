@@ -1,8 +1,9 @@
 """Local-only workbench routes. Each module uses the caller's database transaction."""
-from . import ops_costs
+from . import ops_costs, ops_industry
 from .store import stamp
 
 MODULES = {
+    ops_industry: ('industries',),
     ops_costs: ("videoCost", "adCost", "roi"),
 }
 ROUTES = {key: module for module, keys in MODULES.items() for key in keys}
