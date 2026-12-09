@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import NAMESPACE_OID, uuid5
 
-from intelligence import dashboard14 as dashboard, jobs, store
+from intelligence import dashboard14 as dashboard, events, hotspot_video, jobs, service, store
 
 
 class DashboardTests(unittest.TestCase):
@@ -102,6 +102,74 @@ class DashboardTests(unittest.TestCase):
 
     def test_sorts_and_filters_are_validated(self):
         for options in ({"view":"invented"},{"sort":"temperature"},{"window":"1year"},{"page":0},
+                        {"content_type":"anything"},
                         {"min_score":"nan"},{"quality":"unknown"},{"platform":"private_site"}):
             with self.assertRaises(ValueError):
                 dashboard.list_view(self.c,options)
+
+    def test_hotspot_video_views_preserve_zero_missing_and_each_permalink(self):
+        training = dict(self.post("110","AI 实战课程入门",impressions=801,views=0,likes=55,comments=7,shares=9,favorites=0),
+                        author="实战课堂",published_at="2026-06-02T08:00:00+08:00",
+                        cover="http://p3-sign.douyinpic.com/frame.jpg")
+        industry = dict(self.post("120","智能工厂改造",likes=0,hot_level=600),description="采用人工智能预测设备故障")
+        sport = dict(self.post("130","球赛比分通报",views=40),author="AI 热点账号")
+        topic = dict(self.post("140","AI 行业融资盘点",hot_level=500),content_type="hot_topic")
+        self.observe([training,industry,sport,topic], self.at-5)
+        def rows(view, **kwargs):
+            return dashboard.list_view(self.c,dict(view=view,**kwargs),export=True)["items"]
+        self.assertEqual(len(rows("all")),4)
+        self.assertEqual(len(rows("ai_all")),3)
+        self.assertEqual(len(rows("ai_all",content_type="video")),2)
+        education, = rows("education")
+        video, = education["videos"]
+        self.assertEqual(video["metrics"],{k:training["metrics"][k] for k in hotspot_video.COUNTERS})
+        self.assertEqual(video["cover"],"https://p3-sign.douyinpic.com/frame.jpg")
+        self.assertEqual((video["original_url"],video["title"],video["author"],video["published_at"],video["platform"]),
+                         (training["url"],training["title"],training["author"],training["published_at"],"douyin"))
+        self.assertEqual(dashboard.detail(self.c,education["id"])["card"]["videos"],[video])
+        self.assertEqual(service.history(self.c,video["content_id"])["video"]["metrics"],video["metrics"])
+        unknown, = rows("ai_all",q="智能工厂")[0]["videos"]
+        self.assertIsNone(unknown["metrics"]["impressions"])
+        self.assertIsNone(unknown["metrics"]["views"])
+        self.assertEqual(unknown["metrics"]["likes"],0)
+
+    def test_merged_event_retains_separate_videos_and_platform_filters(self):
+        self.observe([self.post("150","AI 视频生成与剪辑教程",views=23)],self.at-4)
+        other = dict(self.post("av166","南方城市天气预报",impressions=90),url="https://www.bilibili.com/video/av166/")
+        self.observe([other],self.at-3,"bilibili")
+        ids = [r[0] for r in self.c.execute("select id from raw_content")]
+        events.decision(self.c,"merge",*ids)
+        events.rebuild(self.c,store.config(self.c))
+        def videos(**filters):
+            return dashboard.list_view(self.c,filters)["items"][0]["videos"]
+        both = videos(view="all")
+        self.assertEqual([v["platform"] for v in both],["douyin","bilibili"])
+        self.assertEqual([v["metrics"]["views"] for v in both],[23,None])
+        self.assertEqual([v["metrics"]["impressions"] for v in both],[None,90])
+        self.assertEqual(videos(platform="bilibili",q="天气预报"),both[1:])
+        self.assertEqual(videos(view="ai_all"),both[:1])
+        self.assertEqual(dashboard.list_view(self.c,dict(view="ai_all",platform="bilibili"))["total"],0)
+
+    def test_refresh_keeps_supplied_share_link_but_never_copies_old_counts(self):
+        original = "https://v.douyin.com/abcd1234/"
+        first = dict(self.post("160","AI 工具实战课",views=12,impressions=101),original_url=original,url_kind="original")
+        self.observe([first],self.at-100)
+        refresh = dict(self.post("160",first["title"],likes=3),url_kind="canonical_from_id")
+        self.observe([refresh],self.at-1)
+        video = dashboard.list_view(self.c,{"view":"all"})["items"][0]["videos"][0]
+        self.assertEqual(video["original_url"],original)
+        self.assertIsNone(video["metrics"]["impressions"])
+        self.assertIsNone(video["metrics"]["views"])
+        self.assertEqual(video["metrics"]["likes"],3)
+        self.assertEqual(service.content(self.c)[0]["video"]["original_url"],original)
+        self.assertEqual(video["observed_at"],self.at-1)
+
+    def test_video_links_only_use_the_correct_platform_work(self):
+        url = "https://www.bilibili.com/video/av42/?p=2"
+        self.assertEqual(hotspot_video.permalink("bilibili","BV1aa411V7hB",
+                         dict(original_url=url,video_id_alias="av42")),url)
+        for bad in ("javascript:alert(1)", "https://www.douyin.com@evil.test/video/200",
+                    "https://www.douyin.com/video/201", "https://www.douyin.com/share/billboard"):
+            info = hotspot_video.card("c","douyin","200",dict(original_url=bad,cover="https://127.0.0.1/a"),{})
+            self.assertEqual(info["original_url"],"https://www.douyin.com/video/200")
+            self.assertIsNone(info["cover"])

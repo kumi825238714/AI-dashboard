@@ -90,3 +90,48 @@ class DouyinTests(unittest.TestCase):
         for rows, status in (([], 'success'), ([None, {'id': '1', 'title': '测试'}], 'partial'), ([None], 'failed')):
             env = {'code': 'ok', 'meta': {'capability': 'douyin.users.videos.list', 'result_status': 'complete'}, 'data': {'items': rows}}
             self.assertEqual(douyin.datax_result(job, env)['status'], status)
+
+    def test_video_link_cover_and_separate_exact_counters(self):
+        link = 'https://www.iesdouyin.com/share/video/42/?from=test'
+        source = {'aweme_id': '42', 'share_url': link, 'author': {'name': '发布账号'},
+                  'video': {'cover': {'url_list': ['invalid', 'https://cdn.example/42.jpg']}},
+                  'statistics': {'exposure_count': '501', 'play_count': 0, 'digg_count': 4,
+                                 'comment_count': 5, 'share_count': 6, 'collect_count': 7}}
+        item = douyin.normalize_record(source)
+        self.assertEqual((item['url_kind'], item['original_url'], item['cover'], item['author']),
+                         ('original', link, 'https://cdn.example/42.jpg', '发布账号'))
+        self.assertEqual([item['metrics'][key] for key in ('impressions','views','likes','comments','shares','favorites')],
+                         [501, 0, 4, 5, 6, 7])
+        derived = douyin.normalize_record({'aweme_id': '42', 'play_count': 15})
+        self.assertEqual((derived['url'], derived['url_kind']), ('https://www.douyin.com/video/42', 'canonical_from_id'))
+        self.assertIsNone(derived['metrics']['impressions'])
+        for invalid in ('https://www.douyin.com/user/42', 'https://www.douyin.com/video/12',
+                        'https://bad.example\\@www.douyin.com/video/42'):
+            with self.subTest(url=invalid), self.assertRaises(ValueError):
+                douyin.normalize_record(dict(source, original_url=invalid))
+
+    def test_datax_video_masks_approximate_and_unavailable_duplicates(self):
+        row = {'id': '42', 'type': 'video', 'url': 'https://www.douyin.com/video/42', 'author': {'name': '作者'},
+               'ext': {'cover_url': 'https://cdn.example/42.jpg'}, 'approximate': [{'field': 'metrics.impressions'}],
+               'metrics': {'exposure_count': 22, 'views': 5, 'shares': 0}}
+        env = {'code': 'ok', 'data': {'items': [row]}, 'meta': {'capability': 'douyin.videos.search',
+               'unavailable': {'ext.cover_url': 'capability', 'author.name': 'platform', 'metrics.views': 'platform'}}}
+        item, = douyin.datax_result({'scope': 'keyword', 'query': '测试'}, env)['items']
+        self.assertIs(item['raw'], row)
+        self.assertIsNone(item['author'])
+        self.assertIsNone(item['cover'])
+        self.assertIsNone(item['metrics']['impressions'])
+        self.assertIsNone(item['metrics']['views'])
+        self.assertEqual(item['metrics']['shares'], 0)
+
+    def test_import_respects_native_metadata_flags_across_aliases(self):
+        raw = {'aweme_id': '35', 'title': '受限', 'desc': '受限', 'share_url': 'https://www.douyin.com/video/35?from=share',
+               'author': {'nickname': '受限', 'name': '受限'}, 'create_time': 1700000000,
+               'video': {'cover': {'url_list': ['https://cdn.example/35.jpg']}},
+               'unavailable': {'title': 'source', 'author.nickname': 'source', 'share_url': 'source'},
+               'approximate': [{'field': 'create_time'}, {'field': 'video.cover'}]}
+        item = douyin.normalize_record(raw)
+        self.assertEqual((item['url_kind'], item['original_url']), ('canonical_from_id', 'https://www.douyin.com/video/35'))
+        self.assertIs(item['raw'], raw)
+        for key in ('title', 'author', 'cover', 'published_at'):
+            self.assertIsNone(item[key])

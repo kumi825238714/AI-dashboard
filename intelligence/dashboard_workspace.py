@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS dashboard_action_failure(
  id INTEGER PRIMARY KEY, event_id TEXT NOT NULL, action TEXT NOT NULL, message TEXT NOT NULL, at REAL NOT NULL, target_id TEXT);
 CREATE INDEX IF NOT EXISTS dashboard_failure_event ON dashboard_action_failure(event_id,id);
 """
-FILTERS = {"view","window","platform","q","category","lifecycle","min_score","quality","sort","page"}
+FILTERS = {"view","window","platform","content_type","q","category","lifecycle","min_score","quality","sort","page"}
 
 
 def initialize(c):

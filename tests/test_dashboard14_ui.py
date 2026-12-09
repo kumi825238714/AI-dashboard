@@ -1,6 +1,5 @@
 """Exercise the module 14 operator interface and its HTTP contract in an isolated Chrome profile."""
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +7,7 @@ import tempfile
 import threading
 import unittest
 
-from tests.test_guest_lists import CHROME, ROOT, QuietHandler
+from tests.test_guest_lists import BrowserFixtureServer, CHROME, ROOT, QuietHandler
 
 
 @unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
@@ -34,7 +33,7 @@ class Dashboard14UITest(unittest.TestCase):
                 "open:id=>{document.body.dataset.production=id;},"
                 "section:kind=>{document.querySelector('#workspace').textContent=kind;}};")
             handler = partial(QuietHandler, directory=folder)
-            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            with BrowserFixtureServer(("127.0.0.1", 0), handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
@@ -54,6 +53,9 @@ const record={id:'ev',title:'测试 <img> 人工智能课堂',platforms:['bilibi
   lifecycle:'首次观测',last_success_at:20,risks:[],action:'人工核实',audience:['零基础学习者'],knowledge_points:[]};
 const source={content_id:'bilibili:one',snapshot_id:2,evidence_id:'test-e',platform:'bilibili',
   original_url:'https://www.bilibili.com/video/av123',title:'隔离证据',observed_at:22,quality:'fresh'};
+record.videos=[{...source,author:'原发布者 <img>',published_at:'2026-07-01T18:00:00Z',cover:'javascript:alert(1)',
+  metrics:{impressions:null,views:0,likes:81,shares:7,comments:3,favorites:4}},
+  {...source,content_id:'bilibili:two',title:'另一条原视频',original_url:'javascript:alert(1)',metrics:{impressions:123}}];
 const options={platforms:['bilibili'],categories:['A','B','C','D','E'],windows:['all','today','1d','7d','30d'],
   lifecycles:['首次观测'],qualities:['fresh','partial'],sorts:['score','growth']};
 window.fetch=async(url,opts={})=>{
@@ -88,7 +90,7 @@ window.addEventListener('load',async()=>{
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
     const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
-    check(groups.length===12 && groups.slice(1,9).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===38,'分组和子菜单');
+    check(groups.length===12 && groups.slice(1,9).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===39,'分组和子菜单');
     check(groups[0].open && groups[11].querySelector('a[href="#valueScores"]') && groups[11].querySelector('a[href="#collectionOverview"]'),'工作台和系统运营');
     check(document.querySelectorAll('#nav [aria-current="page"]').length===1,'唯一选中项');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
@@ -136,7 +138,22 @@ window.addEventListener('load',async()=>{
     await action('nav','centerAll');
     check(location.hash==='#centerAll'&&S.page==='all'&&one('#nav [aria-current="page"]').closest('details')===groups[2]&&groups[2].open,'全网快捷入口');
     await refresh();check(location.hash==='#centerAll'&&one('#workspace h1').textContent==='全网','刷新保留子菜单');
-    await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网热点','原有地址与快捷入口切换');
+    for(const [key,view,label] of [['centerAll','all','全网'],['centerAIAll','ai_all','AI全网'],['centerAI','education','AI加配']]){
+      await action('nav',key);
+      check(S.page===view&&one('#workspace h1').textContent===label&&location.hash==='#'+key,'热点分类 '+key);
+      const cards=document.querySelectorAll('.hot-list .hot-video'), first=cards[0], second=cards[1];
+      check(cards.length===2&&first.querySelector('a').href===source.original_url&&first.querySelector('a').target==='_blank'&&
+        first.querySelector('a').rel.includes('noopener')&&!second.querySelector('a')&&!first.querySelector('img'),'原始链接和安全回退');
+      check(first.textContent.includes('原发布者 <img>')&&first.textContent.includes('哔哩哔哩')&&first.textContent.includes('2026/7/2')&&
+        first.textContent.includes('隔离证据')&&second.textContent.includes('另一条原视频'),'视频发布信息及上海时间');
+      check([...first.querySelectorAll('dt')].map(x=>x.textContent).join()==='曝光量,播放量,点赞量,转发量,评论量,收藏量','视频指标');
+      check([...first.querySelectorAll('dd')].map(x=>x.textContent).join()==='暂无数据,0,81,7,3,4'&&
+        second.querySelector('[data-metric=impressions]').textContent==='123'&&second.querySelector('[data-metric=views]').textContent==='暂无数据','独立计数');
+      check(first.scrollWidth<=first.clientWidth+1&&one('.hot-list').scrollWidth<=one('.hot-list').clientWidth+1,'视频卡片无横向溢出');
+    }
+    one('[name=content_type]').click();one('#ops-filters').requestSubmit();
+    await wait(()=>calls.some(x=>x[0]==='dashboard'&&new URLSearchParams(x[1]).get('content_type')==='video'));
+    await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网','原有地址与快捷入口切换');
     await action('nav','tokenUsage');
     check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');
     await action('task','cost-model');

@@ -104,3 +104,35 @@ class XiaohongshuTests(unittest.TestCase):
         self.assertEqual(item["analysis"]["demand_signals"][0]["source"],LINK)
         misattributed = dict(rec, post_id="f"*24)
         self.assertEqual(xhs.datax_result(job,{"code":"ok","data":{"items":[misattributed]}})["status"],"failed")
+
+    def test_video_counters_are_independent_and_original_query_is_preserved(self):
+        link = LINK + "?from=share"
+        raw = {"id": NOTE, "type": "video", "original_url": link,
+               "interactInfo": {"impressionCount": "9,876", "playCount": 23, "shareCount": 0},
+               "images": ["https://example.org/sample.jpg"]}
+        item = xhs.normalize_record(raw)
+        self.assertEqual((item["original_url"], item["url_kind"]), (link, "original"))
+        self.assertEqual([item["metrics"][k] for k in ("impressions", "views", "shares")], [9876, 23, 0])
+        self.assertIsNone(item["cover"])
+        hidden = xhs.normalize_record(dict(raw, exposure_count=9876), {"metrics.impressions"})
+        self.assertIsNone(hidden["metrics"]["impressions"])
+        self.assertEqual(hidden["metrics"]["views"], 23)
+        self.assertIsNone(xhs.normalize_record({"id": NOTE, "views": 20})["metrics"]["impressions"])
+        self.assertIsNone(xhs.normalize_record({"id": NOTE, "type":"video", "view_count":20})["metrics"]["views"])
+
+    def test_nested_video_prefers_explicit_plays_and_honors_masked_aliases(self):
+        for wrapper, interaction, plays, masked in (
+                ("noteCard", "interactInfo", "playCount", "note_card.interact_info.play_count"),
+                ("note_card", "interact_info", "play_count", "noteCard.interactInfo.playCount")):
+            with self.subTest(wrapper=wrapper):
+                card = {"type": "video", "view_count": 500, "metrics": {"views": 400},
+                        interaction: {"viewCount": 300, plays: 0, "impressionCount": 900},
+                        "cover": "https://example.org/cover", "ext": {"cover_url": "https://example.org/duplicate"}}
+                raw = {"id": NOTE, wrapper: card}
+                self.assertEqual(xhs.normalize_record(raw)["metrics"]["views"], 0)
+                item = xhs.normalize_record(dict(raw, approximate=[{"field": masked}],
+                                                 unavailable={"cover": "source"}))
+                self.assertIsNone(item["metrics"]["views"])
+                self.assertIsNone(item["cover"])
+                self.assertEqual(item["metrics"]["impressions"], 900)
+                self.assertEqual(card[interaction][plays], 0)

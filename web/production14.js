@@ -236,7 +236,7 @@ window.Production14 = (() => {
           r.legacy?esc("历史任务 · v"+r.version):esc(ref(r)),...(kind==="production"?[esc(r.owner),esc(r.due_date)]:[esc(when(r.saved_at))])]),"当前没有已保存的"+labels[kind]);
       const content=archive?'<div data-script-history="'+page+'">'+tableMarkup+'</div>':tableMarkup;
       byId("workspace").innerHTML=intro(heading)+(archive?"":Studio1820.entryPanel(kind,data,studio))+panel("共 "+rows.length+" 条",content+
-        '<div class="prod-foot"><a href="#education">前往 AI 教培热榜</a>'+
+        '<div class="prod-foot"><a href="#centerAI">前往 AI加配</a>'+
         (page>1?'<button data-prod-page="'+(page-1)+'">上一页</button>':'')+'<span>'+page+' / '+pages+'</span>'+
         (page<pages?'<button data-prod-page="'+(page+1)+'">下一页</button>':'')+'</div>');
       if(!archive)Studio1820.bindEntry(kind,data,open);

@@ -102,3 +102,46 @@ class BilibiliCollectorTests(unittest.TestCase):
         wrong_video = {"scope": "snapshot", "target": "BV1PwxK64E8s"}
         result = collect(wrong_video, {}, lambda url: {"code": 0, "data": self.raw})
         self.assertEqual((result["status"], result["items"]), ("failed", []))
+
+    def test_preserve_source_link_and_never_use_plays_as_impressions(self):
+        link = f"https://m.bilibili.com/video/{self.vid}?p=2"
+        raw = dict(self.raw, arcurl=link, metrics={"impressions": 70, "shares": 5})
+        row = normalize_record(raw)
+        self.assertEqual((row["original_url"], row["url"], row["url_kind"]), (link, self.source, "original"))
+        self.assertEqual([row["metrics"][k] for k in ("impressions", "views", "shares")], [70, 0, 5])
+        self.assertIsNone(normalize_record(self.raw)["metrics"]["impressions"])
+        self.assertEqual(normalize_record(self.raw)["url_kind"], "canonical_from_id")
+        hidden = normalize_record(dict(raw, approximate=[{"field": "metrics.impressions"}], exposure_count=70))
+        self.assertIsNone(hidden["metrics"]["impressions"])
+        self.assertEqual(hidden["metrics"]["views"], 0)
+        with self.assertRaises(ValueError):
+            normalize_record(dict(self.raw, url=f"https://user@www.bilibili.com/video/{self.vid}"))
+        with self.assertRaises(ValueError):
+            normalize_record({"external_id": "av5", "aid": 5, "url": "https://www.bilibili.com/video/av6", "title": "测试"})
+
+    def test_dual_ids_keep_original_page_and_reject_unconfirmed_aliases(self):
+        original = "https://www.bilibili.com/video/av123?p=2"
+        raw = dict(self.raw, aid=123, arcurl=original)
+        item = normalize_record(raw)
+        self.assertEqual((item["external_id"], item["video_id_alias"], item["original_url"]),
+                         (self.vid, "av123", original))
+        reversed_ids = normalize_record(dict(raw, external_id="av123", arcurl=self.source + "?p=2"))
+        self.assertEqual(reversed_ids["video_id_alias"], self.vid)
+        self.assertIsNone(normalize_record(self.raw)["video_id_alias"])
+        for changed in (dict(raw, aid=456), dict(raw, unavailable={"aid": "source"}),
+                        dict(raw, external_id="BV1PwxK64E8s")):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                normalize_record(changed)
+
+    def test_missing_video_metadata_is_not_restored_through_aliases(self):
+        raw = dict(self.raw, arcurl=self.source + "?p=2", created=1700000000,
+                   unavailable={"title": "source", "owner.name": "source", "url": "source"},
+                   approximate=[{"field": "pubdate"}])
+        item = normalize_record(raw)
+        self.assertEqual((item["url_kind"], item["original_url"]), ("canonical_from_id", self.source))
+        for key in ("title", "author", "published_at"):
+            self.assertIsNone(item[key])
+        self.assertIs(item["raw"], raw)
+        self.assertEqual(item["analysis"]["topic_ideas"], [])
+        result = collect({"scope": "hot"}, {}, lambda url: {"code": 0, "data": {"list": [raw]}})
+        self.assertEqual((result["status"], result["items"][0]["title"]), ("success", None))

@@ -5,11 +5,15 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from .video_metrics import OPTIONAL_METRICS, metric_withheld, withheld_fields
+
 BILLBOARD = 'https://www.douyin.com/share/billboard'
 PUBLIC = 'https://www.douyin.com'
-FIELDS = {'views': 'play_count', 'likes': 'digg_count', 'comments': 'comment_count',
-          'favorites': 'collect_count', 'shares': 'share_count', 'followers': 'follower_count',
-          'hot_level': 'hot_level'}
+FIELDS = {'views': ('play_count', 'plays'), 'likes': ('digg_count', 'like_count'), 'comments': ('comment_count',),
+          'favorites': ('collect_count', 'favorite_count'), 'shares': ('share_count', 'reposts'),
+          'followers': ('follower_count',), 'hot_level': ()}
+OBSERVED_METRICS = {**FIELDS, **OPTIONAL_METRICS}
+WORK_PATH = re.compile(r'/(?:share/)?(?:video|note)/([1-9][0-9]{0,19})/?')
 
 
 def _string(value):
@@ -26,10 +30,13 @@ def _number(value):
 
 def _link(url, *, platform=False):
     try:
-        parts = urlsplit(url or '')
+        if not isinstance(url, str) or re.search(r'[\s\x00-\x1f\x7f\\]', url):
+            return None
+        parts = urlsplit(url)
         if parts.scheme not in ('https', 'http') or not parts.hostname or parts.username or parts.password:
             return None
-        if platform and parts.hostname not in ('douyin.com', 'www.douyin.com', 'v.douyin.com', 'www.iesdouyin.com'):
+        if platform and (parts.netloc.lower() != parts.hostname or
+                         parts.hostname not in ('douyin.com', 'www.douyin.com', 'v.douyin.com', 'www.iesdouyin.com')):
             return None
         return url
     except (TypeError, ValueError, AttributeError):
@@ -69,13 +76,19 @@ def _opening(captions):
             'contains_question': any(q in excerpts for q in ('？', '?', '怎么', '如何'))}
 
 
-def normalize_record(record):
+def normalize_record(record, withheld=()):
     if not isinstance(record, dict):
         raise ValueError('抖音记录必须是对象')
+    withheld = set(withheld) | withheld_fields(record)
     title = _string(record.get('title') or record.get('desc') or record.get('sentence'))
+    if withheld & {'title', 'desc', 'sentence'}:
+        title = None
     topic = bool(record.get('sentence')) or record.get('content_type') == 'hot_topic'
-    external = record.get('external_id') or record.get('aweme_id') or record.get('item_id') or record.get('video_id')
-    supplied_url = record.get('url') or record.get('share_url') or record.get('link')
+    external = next((record[key] for key in ('external_id', 'aweme_id', 'item_id', 'video_id')
+                     if key not in withheld and record.get(key)), None)
+    supplied_url = record.get('original_url') or record.get('url') or record.get('share_url') or record.get('link')
+    if withheld & {'original_url', 'url', 'share_url', 'link'}:
+        supplied_url = None
     url = _link(supplied_url, platform=True)
     if supplied_url and not url:
         raise ValueError('抖音原始链接须使用有效的平台域名')
@@ -85,30 +98,44 @@ def normalize_record(record):
         external = external or 'topic-' + hashlib.sha256(title.encode()).hexdigest()
         url = url or BILLBOARD
     elif not external and url:
-        match = re.fullmatch(r'/(?:share/)?(?:video|note)/(\d+)/?', urlsplit(url).path)
+        match = WORK_PATH.fullmatch(urlsplit(url).path)
         external = match.group(1) if match else None
     if not isinstance(external, (str, int)) or isinstance(external, bool) or not str(external).strip():
         raise ValueError('抖音记录缺少有效内容 ID')
     external = str(external).strip()
-    if not topic and url is None and external.isascii() and external.isdigit():
-        url = PUBLIC + '/video/' + external
-    if not url:
-        raise ValueError('抖音记录缺少有效原始链接')
     if not topic:
-        match = re.fullmatch(r'/(?:share/)?(?:video|note)/(\d+)/?', urlsplit(url).path)
-        if match and external.isdigit() and external != match.group(1):
-            raise ValueError('抖音视频链接与编号不一致')
+        if not re.fullmatch(r'[1-9][0-9]{0,19}', external):
+            raise ValueError('抖音作品 ID 无效')
+        if url:
+            parts = urlsplit(url)
+            if parts.hostname == 'v.douyin.com':
+                if not re.fullmatch(r'/[A-Za-z0-9_-]+/?', parts.path):
+                    raise ValueError('无效的抖音分享链接')
+            else:
+                match = WORK_PATH.fullmatch(parts.path)
+                if not match or external != match.group(1):
+                    raise ValueError('抖音作品链接与编号不一致')
+        else:
+            path = '/note/' if record.get('content_type') in ('image', 'note') else '/video/'
+            url = PUBLIC + path + external
     author = record.get('author')
     profile = author if isinstance(author, dict) else {}
+    byline = _string(profile.get('nickname') or profile.get('name') or record.get('nickname')) or _string(author)
+    if withheld & {'author', 'author.nickname', 'author.name', 'nickname'}:
+        byline = None
+    published = None if withheld & {'published_at', 'create_time'} else _published(
+        record.get('published_at') or record.get('create_time'))
     metrics = record.get('metrics') or {}
     stats = record.get('statistics') or {}
     if not isinstance(metrics, dict) or not isinstance(stats, dict):
         raise ValueError('抖音互动指标必须是对象')
     values = {}
-    for name, alias in FIELDS.items():
-        fallback = profile.get(alias) if name == 'followers' else None
-        value = metrics.get(name, record.get(name, stats.get(alias, record.get(alias, fallback))))
-        values[name] = _number(value)
+    for name, aliases in OBSERVED_METRICS.items():
+        groups = (metrics, stats, record, profile) if name == 'followers' else (metrics, stats, record)
+        candidates = (group[key] for group in groups for key in (name, *aliases) if key in group)
+        values[name] = None if metric_withheld(withheld, name, aliases) else _number(next(candidates, None))
+    if withheld & {'author.followers', 'author.follower_count', 'author'}:
+        values['followers'] = None
     tags = record.get('tags')
     if tags is None:
         tags = re.findall(r'#([^\s#，。！？]+)', title or '')
@@ -120,18 +147,24 @@ def normalize_record(record):
         seconds = millis / 1000 if millis is not None else None
     if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
         seconds = None
-    cover = record.get('cover')
+    video = record.get('video') if isinstance(record.get('video'), dict) else {}
+    cover = record.get('cover') or record.get('cover_url') or video.get('cover')
     if isinstance(cover, dict):
-        cover = next(iter(cover.get('url_list') or []), None)
-    description = _string(record.get('description') or record.get('high_quality_text'))
+        urls = cover.get('url_list')
+        cover = next((u for u in urls if _link(u)), None) if isinstance(urls, list) else cover.get('url')
+    if withheld & {'cover', 'cover_url', 'video', 'video.cover', 'video.cover.url_list', 'video.cover.url', 'ext.cover_url'}:
+        cover = None
+    description = None if withheld & {'description', 'high_quality_text', 'text'} else _string(
+        record.get('description') or record.get('high_quality_text'))
     visible = ' '.join([title or '', description or '', *tags])
     labels = {'教程演示': ('教程', '演示'), '口播': ('口播',), '剧情': ('剧情',),
               '课程获客': ('报名', '招生', '训练营'), 'AI 工具': ('Codex', 'ChatGPT', 'Seedance', 'AI 工具')}
     markers = {key: [word for word in terms if word.casefold() in visible.casefold()] for key, terms in labels.items()}
     return {'external_id': external, 'content_type': 'hot_topic' if topic else record.get('content_type') or 'video', 'url': url,
+            'original_url': None if topic else url,
+            'url_kind': 'billboard' if topic else 'original' if supplied_url else 'canonical_from_id',
             'source_url': _link(record.get('source_url')) or url, 'title': title, 'description': description,
-            'author': _string(profile.get('nickname') or record.get('nickname')) or _string(author),
-            'cover': _link(cover), 'metrics': values, 'published_at': _published(record.get('published_at') or record.get('create_time')),
+            'author': byline, 'cover': _link(cover), 'metrics': values, 'published_at': published,
             'duration_seconds': seconds, 'tags': tags, 'raw': record,
             'analysis': {'evidence_scope': '热点榜词条' if topic else '标题、标签及可见描述',
                          'text_signals': {k: v for k, v in markers.items() if v}, 'first_three_seconds': _opening(record.get('captions')) if not topic else None}}
@@ -179,9 +212,12 @@ def datax_request(job):
 def _datax_row(row, topic, unavailable):
     if not isinstance(row, dict):
         raise ValueError('DataXAPI 条目须为对象')
-    approx = row.get('approximate') or []
-    withheld = {a.get('field') for a in approx if isinstance(a, dict)} | set(unavailable)
-    identifier = _string(row.get('id'))
+    withheld = withheld_fields(row) | set(unavailable)
+
+    def visible(key, value):
+        return None if key in withheld or key.partition('.')[0] in withheld else value
+
+    identifier = _string(visible('id', row.get('id')))
     if topic:
         record = {'external_id': 'topic-' + identifier if identifier else None, 'sentence': row.get('name'),
                   'hot_level': None if 'heat' in withheld else row.get('heat'), 'url': BILLBOARD}
@@ -192,16 +228,21 @@ def _datax_row(row, topic, unavailable):
         source_metrics = row.get('metrics') or {}
         if any(not isinstance(d, dict) for d in (author, ext, source_metrics)):
             raise ValueError('DataXAPI 作者、平台扩展和指标须为对象')
-        metrics = {k: v for k, v in source_metrics.items() if 'metrics.' + k not in withheld}
-        metrics['followers'] = None if 'author.followers' in withheld else author.get('followers')
-        content_type = row.get('type')
+        metrics = dict(source_metrics, followers=author.get('followers'))
+        content_type = visible('type', row.get('type'))
         if content_type not in ('video', 'image', 'text', 'article', None):
             raise ValueError('未知的抖音作品类型')
-        record = {'external_id': identifier, 'url': row.get('url'), 'title': row.get('title'),
-                  'description': row.get('text'), 'metrics': metrics, 'published_at': row.get('published_at'),
-                  'content_type': content_type, 'author': author.get('name') or author.get('username'),
-                  'cover': ext.get('cover_url'), 'duration_seconds': ext.get('duration'), 'tags': row.get('hashtags')}
-        item = normalize_record(record)
+        record = {'external_id': identifier, 'url': visible('url', row.get('url')), 'title': visible('title', row.get('title')),
+                  'description': visible('text', row.get('text')), 'metrics': metrics,
+                  'published_at': visible('published_at', row.get('published_at')), 'content_type': content_type,
+                  'author': visible('author.name', author.get('name')) or visible('author.username', author.get('username')),
+                  'cover': visible('ext.cover_url', ext.get('cover_url')), 'duration_seconds': visible('ext.duration', ext.get('duration')),
+                  'tags': visible('hashtags', row.get('hashtags'))}
+        item = normalize_record(record, withheld)
+        if content_type is None and 'type' not in withheld and record['url']:
+            match = WORK_PATH.fullmatch(urlsplit(record['url']).path)
+            if match and '/video/' in match.group():
+                content_type = 'video'
         item['content_type'] = content_type
     item['raw'] = row
     return item
@@ -230,9 +271,10 @@ def datax_result(job, envelope):
     if not isinstance(rows, list):
         result['message'] = 'DataXAPI 抖音响应缺少约定的作品或列表字段'
         return result
-    unavailable = meta.get('unavailable') or {}
-    if not isinstance(unavailable, dict):
-        result['message'] = 'DataXAPI 不可用字段标记无效'
+    try:
+        unavailable = withheld_fields(meta)
+    except ValueError as exc:
+        result['message'] = str(exc)
         return result
     invalid = 0
     for row in rows:

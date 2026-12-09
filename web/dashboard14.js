@@ -1,7 +1,7 @@
 (function dashboard14(){
 "use strict";
 const groups=[
-  ["情报工作台",[["overview","数据总览"],["all","全网热点"],["education","AI 教培热榜"],["models","AI 模型动态"],["tools","AI 工具热点"]]],
+  ["情报工作台",[["overview","数据总览"],["all","全网"],["education","AI加配"],["models","AI 模型动态"],["tools","AI 工具热点"]]],
   ["趋势和研究",[["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],["competitors","同行监控"],["demand","用户需求"],["courses","课程机会"]]],
   ["内容生产",[["topicAgent","热点转原创选题 Agent"],["videoStructures","爆款视频结构拆解 Agent"],["topics","原创选题"],["scripts","短视频脚本库"],["seedance","Seedance 工作台"],["production","视频生产管理"],["retrospective","内容复盘"]]],
   ["系统运营",[["tasks","Agent 运行中心"]]]
@@ -12,7 +12,7 @@ const sections=[
     ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
     ["videoCost","视频生成成本","localOps"],["adCost","投流成本","localOps"],["roi","投入产出分析","localOps"]]],
   ["热点中心",[
-    ["centerAll","全网","all"],["centerAI","AI","education","教培热榜"],
+    ["centerAll","全网","all"],["centerAIAll","AI全网","ai_all"],["centerAI","AI加配","education"],
     ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"]]],
   ["AI 视频搜索与拆解",[
     ["videoSearch","智能寻找视频","videoStructures","高表现候选","candidates"],
@@ -33,7 +33,8 @@ const sections=[
     [null,"投流潜力分析"],[null,"投流预算预测"],[null,"投流策略生成"],[null,"投流执行"],[null,"投流效果复盘"]]]
 ];
 const shortcuts=new Map(sections.flatMap(([,items])=>items.filter(([id])=>id).map(([id,label,target,,tab])=>[id,{label,target,tab}])));
-const titles=Object.fromEntries(groups.flatMap(([,routes])=>routes));
+const titles={...Object.fromEntries(groups.flatMap(([,routes])=>routes)),ai_all:"AI全网"};
+const videoViews=new Set(["all","ai_all","education"]);
 const agentPages=new Set(["topicAgent","videoStructures"]);
 const productionPages=new Set(["topics","scripts","seedance","production","retrospective"]);
 const intelligencePages=new Set(Object.keys(titles).filter(id=>!agentPages.has(id)&&!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
@@ -44,7 +45,7 @@ const periods={all:"所有时间",today:"今日", "1d":"近 24 小时","7d":"近
 const qualities={fresh:"新鲜",stale:"待更新",partial:"部分可用",failed:"失败"};
 const sortNames={score:"综合分",growth:"增长百分位",relevance:"教培相关度",demand:"学习需求",newest:"最近观测",confidence:"置信度"};
 const metricNames={views:"播放",likes:"点赞",favorites:"收藏",shares:"分享",comments:"评论",coins:"投币",danmaku:"弹幕",followers:"粉丝",reposts:"转发"};
-const defaultFilters={platform:"",window:"all",q:"",category:"",lifecycle:"",min_score:"",quality:"",sort:"score"};
+const defaultFilters={platform:"",window:"all",q:"",category:"",lifecycle:"",min_score:"",quality:"",sort:"score",content_type:""};
 const preferredSort={rising:"growth",education:"relevance",demand:"demand"};
 const state={filters:{...defaultFilters},page:1,view:"",active:"",tab:"detail",data:null,detail:null,presets:[],epoch:0,detailEpoch:0,drawerWindow:"7d"};
 let chartObserver;
@@ -65,7 +66,7 @@ function safeLink(url,title){
   }catch{return "—";}
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
-function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page;}
+function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page==="ai_all"?"centerAIAll":page;}
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
 function handles(id){return id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
@@ -149,7 +150,8 @@ function filterForm(data){
   const f=state.filters,o=data.options||{};
   const field=(label,key,values,map,all)=>`<label>${label}<select name="${key}">${optionTags(values,map,f[key],all)}</select></label>`;
   const saved=state.presets.length?`<label class="ops-inline-label">已存筛选<select name="preset"><option value="">选择方案</option>${state.presets.map(x=>`<option value="${html(x.id)}">${html(x.name)}</option>`).join("")}</select></label>`:"";
-  return `<form class="ops-filter-box" id="ops-filters"><div class="ops-filter-head"><h2>筛选条件</h2><div class="ops-actions">${saved}${canWrite()?button("保存筛选","preset-save"):""}${button("重置","reset")}${button("导出结果","export")}</div></div><div class="ops-fields">
+  const videoOnly=videoViews.has(state.view)||f.content_type?`<label class="ops-inline-label"><input type="checkbox" name="content_type" value="video" ${f.content_type==="video"?"checked":""}>仅看视频</label>`:"";
+  return `<form class="ops-filter-box" id="ops-filters"><div class="ops-filter-head"><h2>筛选条件</h2><div class="ops-actions">${videoOnly}${saved}${canWrite()?button("保存筛选","preset-save"):""}${button("重置","reset")}${button("导出结果","export")}</div></div><div class="ops-fields">
   ${field("平台","platform",o.platforms||Object.keys(platformNames),platformNames,"全部平台")}${field("时间窗口","window",o.windows||Object.keys(periods),periods,null)}
   <label>关键词<input name="q" type="search" maxlength="200" value="${html(f.q)}" placeholder="标题或关键词"></label>
   ${field("教培分类","category",o.categories||Object.keys(categories),categories,"全部分类")}${field("生命周期","lifecycle",o.lifecycles||[],{},"全部阶段")}
@@ -200,19 +202,32 @@ function plotTrend(canvas,trend){
 
 function scoreTag(value){return Number.isFinite(value)?`<b class="ops-score">${num(value)}</b>`:"—";}
 function rowHTML(row,index){
-  const title=button(row.title||row.id,"detail",row.id,"ops-row-title");
+  const title=button(row.title||(row.videos?.length?"视频标题暂无数据":row.id),"detail",row.id,"ops-row-title");
   const platforms=[...new Set(row.platforms||[])];
   const sources=platforms.length?platforms.length+" 个平台 · "+platforms.map(p=>platformNames[p]||p).join(" · "):"平台待核实";
   const rank=(state.data.page-1)*(state.data.page_size||25)+index+1;
   const marks=[row.favorite?"已收藏":null,row.note?"有备注":null].filter(Boolean).join(" · ");
+  if(videoViews.has(state.view)){
+    const videos=(row.videos||[]).map(video=>videoCard(video,{heading:row.title})).join("");
+    return `<tr data-event="${html(row.id)}"><td class="ops-rank-number">${rank}</td><td>
+      <div class="hot-heading">${title}<span>综合分 ${scoreTag(row.total_score)}</span></div>
+      ${videos}
+      <details class="hot-event-info"><summary>${html(sources)}${marks?" · "+html(marks):""} ${quality(row.quality)}</summary>
+        <div>生命周期 ${txt(row.lifecycle)}</div>
+        <div>增长百分位 ${num(row.growth_percentile)} · 教培相关度 ${num(row.relevance)} · 学习需求 ${num(row.demand)} · 置信度 ${num(row.confidence)}</div>
+        <div>制作状态 ${txt(row.production_state)} · 负责人 ${txt(row.owner)} · 风险 ${listText(row.risks)}</div>
+        <div>首次发现 ${clockTime(row.first_seen)} · 最近观测 ${clockTime(row.last_seen)}</div>
+      </details></td></tr>`;
+  }
   return `<tr data-event="${html(row.id)}" ${state.active===row.id?'aria-selected="true"':""}><td class="ops-rank-number">${rank}</td><td>${title}<small>${html(sources)}${marks?" · "+html(marks):""}</small></td><td>${scoreTag(row.total_score)}</td><td>${num(row.growth_percentile)}</td><td>${num(row.relevance)}</td><td>${num(row.demand)}</td><td>${txt(row.lifecycle)}</td><td>${quality(row.quality)}</td><td>${num(row.confidence)}</td><td>${txt(row.production_state)}</td><td>${txt(row.owner)}</td><td>${clockTime(row.first_seen)}</td><td>${clockTime(row.last_seen)}</td><td>${listText(row.risks)}</td></tr>`;
 }
 function quality(q){return q?tag(qualities[q]||q,["fresh","partial","stale","failed"].includes(q)?"ops-"+q:""):"—";}
 function ranking(data){
   const rows=data.items||[];
   const sort=`<label class="ops-inline-label">排序<select id="ops-sort">${optionTags(data.options?.sorts||Object.keys(sortNames),sortNames,state.filters.sort,null)}</select></label>`;
-  const cols=["排名","热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
-  const body=rows.length?`<div class="tablewrap ops-scroller"><table class="ops-rank"><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.map(rowHTML).join("")}</tbody></table></div>`:info("当前条件下没有热点。可以调整筛选或等待下一次成功采集。");
+  const withVideos=videoViews.has(state.view);
+  const cols=withVideos?["排名","热点与原视频"]:["排名","热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
+  const body=rows.length?`<div class="tablewrap ops-scroller${withVideos?" hot-list":""}"><table class="ops-rank"><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.map(rowHTML).join("")}</tbody></table></div>`:info("当前条件下没有热点。可以调整筛选或等待下一次成功采集。");
   const pager=`<div class="ops-pages"><span>${num(data.total)} 条 · 第 ${num(data.page)} / ${num(Math.max(1,data.pages||0))} 页</span><button data-ops="prev" ${data.page<=1?"disabled":""}>上一页</button><button data-ops="next" ${data.page>=data.pages||!data.total?"disabled":""}>下一页</button></div>`;
   return section(state.view==="overview"?"热点主榜":titles[state.view],body+pager,sort);
 }
@@ -225,7 +240,9 @@ function sourceDetail(source){
   const isVerified=verified.verified_content_id===source.content_id && verified.verified_snapshot_id===source.snapshot_id && verified.verified_evidence_id===source.evidence_id;
   const canVerify=canWrite()&&source.content_id&&source.snapshot_id!=null&&source.evidence_id;
   const idx=(state.detail.sources||state.detail.card.sources||[]).indexOf(source);
-  return `<article class="ops-source"><div>${safeLink(source.original_url||source.url,source.title||"打开原文")} ${quality(source.quality)}</div>
+  const video=state.detail.card.videos?.find(v=>v.content_id===source.content_id);
+  const content=video?videoCard(video):safeLink(source.original_url||source.url,source.title||"打开原文");
+  return `<article class="ops-source"><div>${content} ${quality(source.quality)}</div>
     <small>${txt(platformNames[source.platform]||source.platform)} · 观测 ${clockTime(source.observed_at)}</small><small>上次成功 ${clockTime(source.last_success_at)}</small>
     <div class="ops-actions">${source.evidence_id?btn("查看采集证据","evidence",source.evidence_id,"link"):""}${isVerified?tag("已核验","ops-fresh"):canVerify?button("核验这次观测","verify",String(idx),"link"):""}</div></article>`;
 }
@@ -308,6 +325,9 @@ async function choose(id,changeTab=true){
  }
 }
 function applyBody(data,queue,errorQueue){
+ const oldList=root().querySelector(".hot-list");
+ const anchor=oldList?.querySelector("tr[data-event]")?.dataset.event;
+ const oldScroll=oldList?.scrollTop;
  const title=menuTitle(state.view,titles[state.view]);
  const parent=$("#nav .is-current .ops-nav-label").textContent;
  const intro=`<div class="ops-intro"><div class="ops-breadcrumb">${html(parent)} <span>/</span> ${html(titles[state.view])}</div><div class="ops-intro-line"><h1>${html(title)}</h1>${button("刷新数据","reload")}</div></div>`;
@@ -315,6 +335,10 @@ function applyBody(data,queue,errorQueue){
  const report=state.view==="overview"?trendChart(data)+ranking(data):ranking(data)+trendChart(data);
  const container=`<div class="ops-grid"><div>${report}</div><div class="ops-detail-panel">${section("热点详情",'<div id="ops-detail"></div>')}</div></div>`;
  root().innerHTML=intro+filterForm(data)+(state.view==="overview"?kpis(data):"")+container+queueHTML;
+ if(oldScroll&&anchor===data.items[0]?.id){
+   const list=root().querySelector(".hot-list");
+   if(list)list.scrollTop=oldScroll;
+ }
  if(queueHTML&&!errorQueue)window.Production14?.bind(root());
  drawDetail();
  chartObserver?.disconnect();
@@ -336,6 +360,7 @@ async function show(view){
  }
  if(state.view!==view){
     state.view=view;state.page=1;state.active="";state.tab="detail";state.detail=null;
+    if(!videoViews.has(view))state.filters.content_type="";
     state.filters.sort=preferredSort[view]||"score";
  }
  const epoch=++state.epoch;

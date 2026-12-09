@@ -398,3 +398,27 @@ node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
 ```
 
 全量套件 246 项通过。第二条命令需要新的目标文件路径，并使用本机可用的中文语音。需要复测写入型浏览器流程时，对独立副本启动 `serve --no-worker`，把它的地址和同目录 `access.json` 路径传给 `checks/dashboard14_browser.mjs`。本轮运行日志与复测数据保存在本机忽略目录 `data/modules-18-20`。 [全量测试输出](data/modules-18-20/final-tests.txt)
+
+## 2026-12-09 · 热点中心原视频与分类
+
+以本机 `data/module-14/workspace/intelligence.sqlite` 的独立备份验收。工作库共 180 条内容、198 个快照，归入 179 个热点。全网、AI全网、AI加配分别有 179、171、51 个热点，包含 49、49、37 条视频。此次库中全部视频均已命中 AI 范围。隔离用例另验证了非 AI 视频的排除及跨平台合并后逐条保留视频数据。
+
+| 平台 | 视频 | 原视频链接 | 封面地址 | 播放量有值 | 曝光量有值 |
+|---|---:|---:|---:|---:|---:|
+| 哔哩哔哩 | 32 | 32 | 32 | 32 | 0 |
+| 抖音 | 7 | 7 | 7 | 0 | 0 |
+| 小红书 | 10 | 10 | 0 | 0 | 0 |
+
+逐条对照库中作品 ID 和源地址，49 条视频均有对应链接，48 条有标题，44 条有转发数。标题、封面或计数缺失时不填估算值。抽查哔哩哔哩、抖音各一个原封面，HTTPS HEAD 均返回 200，类型分别为 JPEG 和 WebP。Chrome 在禁用外站联网的隔离环境中逐条比对三个分类的首 25 条视频、六个独立计数与跳转地址，另测新标签页、安全属性、封面失败和手机布局。未逐条验证平台登录后的播放权限。
+
+采集适配器、`video_metrics.py` 和 `jobs.py` 处理原链接及可用指标。`hotspot_video.py`、`dashboard14.py`、`dashboard_workspace.py`、`service.py` 提供本地列表、详情和导出。`web/app.js`、`web/dashboard14.js`、`web/dashboard14.css`、`web/production14.js` 负责视频卡片、快照与导航。接口参数和字段见 README 第 14 节。未变更数据库表结构，未回写历史记录。没有付费调用或生产发布。后续可用平台授权的曝光明细核对线上指标。
+
+复测命令如下。HTTP 验收使用全新目标文件，浏览器验收指向以工作库副本启动的本机服务。
+
+```sh
+INTEL_FFMPEG=/path/to/ffmpeg python3 -B -m unittest discover -s tests -v
+python3 -B checks/dashboard14_acceptance.py data/module-14/workspace/intelligence.sqlite /tmp/hotspot-acceptance-new.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18796 --reader-only
+```
+
+在整合至 `fb86e73` 的独立分支上，283 项测试全部通过，Chrome 只读验收 8 组通过。HTTP 验收前后原始内容、指标快照、来源证据与费用记录数一致。小时采集包已本地构建并在解包目录验证可导入新增的指标模块。

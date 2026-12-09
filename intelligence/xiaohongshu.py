@@ -5,12 +5,16 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlsplit
 
+from .video_metrics import OPTIONAL_METRICS, metric_withheld, withheld_fields
+
 NOTE_ID = re.compile(r"[0-9a-fA-F]{24}")
+PLAY_KEYS = ("play_count", "playCount", "plays")
 METRICS = {
-    "views": ("view_count", "viewCount"), "likes": ("liked_count", "likedCount"),
+    "views": ("view_count", "viewCount", *PLAY_KEYS), "likes": ("liked_count", "likedCount"),
     "comments": ("comment_count", "commentCount"), "favorites": ("collected_count", "collectedCount"),
-    "shares": ("share_count", "shareCount"), "followers": ("fans_count", "fansCount"),
+    "shares": ("share_count", "shareCount", "reposts"), "followers": ("fans_count", "fansCount"),
 }
+OBSERVED_METRICS = {**METRICS, **OPTIONAL_METRICS}
 QUESTION_GROUPS = {
     "学习路径与教程": ("求教程", "怎么学", "如何学"),
     "入门适配": ("适合零基础吗", "零基础可以吗"),
@@ -20,13 +24,13 @@ QUESTION_GROUPS = {
 TEXT_FIELDS = ("text", "body", "desc", "description", "content")
 COMMENT_FIELDS = ("comment_samples", "comments", "comment_list")
 FIELD_ALIASES = (
-    TEXT_FIELDS, COMMENT_FIELDS, ("title", "display_title", "displayTitle"),
+    TEXT_FIELDS, COMMENT_FIELDS, ("note_card", "noteCard"), ("title", "display_title", "displayTitle"),
     ("hashtags", "tags", "tag_list", "tagList"), ("author", "user"),
     ("name", "nickname", "nick_name"), ("published_at", "publish_time", "time"),
     ("type", "content_type", "note_type"), ("cover_url", "cover"),
     ("id", "note_id", "noteId", "external_id", "comment_id"),
-    ("url", "note_url"), ("interact_info", "interactInfo", "metrics"),
-    *((key, *aliases) for key, aliases in METRICS.items() if key != "comments"),
+    ("url", "note_url", "original_url"), ("interact_info", "interactInfo", "metrics"),
+    *((key, *aliases) for key, aliases in OBSERVED_METRICS.items() if key != "comments"),
 )
 
 
@@ -40,17 +44,6 @@ def text(value):
 
 def first(mapping, *keys):
     return next((mapping[k] for k in keys if mapping.get(k) is not None), None)
-
-
-def withheld_fields(metadata):
-    unavailable = metadata.get("unavailable", {})
-    approximate = metadata.get("approximate", [])
-    if not isinstance(unavailable, dict) or not isinstance(approximate, list):
-        raise ValueError("不可用或近似字段标记无效")
-    fields = [*unavailable, *(obj(entry).get("field") for entry in approximate)]
-    if any(not isinstance(field, str) or not field for field in fields):
-        raise ValueError("证据字段路径无效")
-    return set(fields)
 
 
 def mask_path(value, parts):
@@ -79,7 +72,7 @@ def observed_fields(record, withheld=()):
 
 
 def web_url(value):
-    if not isinstance(value, str) or any(ch.isspace() for ch in value):
+    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]", value):
         return None
     u = urlsplit(value)
     return value if u.scheme in ("https", "http") and u.hostname and not u.username and not u.password else None
@@ -162,15 +155,19 @@ def normalize_record(record, withheld=()):
     card = obj(first(record, "note_card", "noteCard"))
     if card:
         withheld.update(withheld_fields(card))
-    note = observed_fields(card, withheld) if card else record
+    # Normalize provider paths relative to the note as well as the outer record.
+    withheld.update(path.partition(".")[2] for path in tuple(withheld)
+                    if path.startswith(("note_card.", "noteCard.")))
+    note = observed_fields(card or record, withheld)
     nid = first(note, "note_id", "noteId", "external_id", "id") or first(record, "external_id", "id")
-    link = first(note, "url", "note_url") or first(record, "url", "note_url")
+    link = first(note, "original_url", "url", "note_url") or first(record, "original_url", "url", "note_url")
     original_link = link
     if link:
         if not web_url(link):
             raise ValueError("无效的笔记链接")
         u = urlsplit(link)
-        if u.hostname not in ("xiaohongshu.com", "www.xiaohongshu.com", "www.rednote.com", "rednote.com"):
+        if (u.netloc.lower() != u.hostname or
+                u.hostname not in ("xiaohongshu.com", "www.xiaohongshu.com", "www.rednote.com", "rednote.com")):
             raise ValueError("笔记链接域名无效，请使用原始笔记长链接")
         match = re.fullmatch(r"/(?:explore|discovery/item)/([0-9a-fA-F]{24})/?", u.path)
         if not match or (nid and str(nid).lower() != match[1].lower()):
@@ -188,23 +185,29 @@ def normalize_record(record, withheld=()):
     interaction = obj(first(note, "interact_info", "interactInfo"))
     user = obj(first(note, "user", "author"))
     sources = [obj(note.get("metrics")), interaction, note]
+    note_type = first(note, "content_type", "note_type", "type")
+    content_type = {"normal":"image", "image":"image", "图文":"image", "video":"video", "视频":"video"}.get(str(note_type))
     metrics = {}
-    for key, aliases in METRICS.items():
+    for key, aliases in OBSERVED_METRICS.items():
         candidates = [first(s, key, *aliases) for s in sources]
+        if key == "views" and content_type == "video":
+            # A note view can be counted before playback starts. Only use explicit plays
+            # or the normalized video metric, never a generic note view_count.
+            plays = [first(s, *PLAY_KEYS) for s in sources]
+            candidates = plays if any(value is not None for value in plays) else [s.get("views") for s in sources]
         if key == "followers":
             candidates.append(first(user, "followers", "fans_count", "fansCount"))
         metrics[key] = next((n for n in (exact_count(v) for v in candidates) if n is not None), None)
-    for k in metrics:
-        if ("metrics" in withheld or "metrics." + k in withheld or
-                (k == "followers" and withheld & {"author.followers", "author"})):
-            metrics[k] = None
+        if (metric_withheld(withheld, key, aliases) or
+                (key == "followers" and withheld & {"author.followers", "author"})):
+            metrics[key] = None
     cover = first(note, "cover", "cover_url") or obj(note.get("ext")).get("cover_url")
+    if withheld & {"cover", "cover_url", "ext.cover_url", "cover.url", "cover.urlDefault", "cover.url_default"}:
+        cover = None
     if isinstance(cover, dict):
         cover = first(cover, "url_default", "urlDefault", "url")
     tags = first(note, "tags", "tag_list", "tagList", "hashtags")
     tags = [text(v.get("name")) if isinstance(v, dict) else text(v) for v in tags] if isinstance(tags, list) else None
-    note_type = first(note, "content_type", "note_type", "type")
-    content_type = {"normal":"image", "image":"image", "图文":"image", "video":"video", "视频":"video"}.get(str(note_type))
     visibility = {"body_available": body is not None, "comments_available": bool(comments),
                   "public_comment_samples": len(comments or []), "cover_url_available": bool(web_url(cover))}
     analyses = {"visibility": visibility, "demand_signals": demands(title, body, comments, link),

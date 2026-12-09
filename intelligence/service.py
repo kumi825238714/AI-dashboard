@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import catalog, insights, jobs, taxonomy, materials, xiaohongshu, operations
+from . import catalog, hotspot_video, insights, jobs, taxonomy, materials, xiaohongshu, operations
 from .store import config, day, keywords, log, pack, stamp, task_row
 
 WEB=Path(__file__).resolve().parent.parent/"web"
@@ -64,6 +64,8 @@ def content(c,platform=None):
         d=dict(r)
         for k in ("metrics","body","analysis","derived"):
             d[k]=json.loads(d[k])
+        if d["body"].get("content_type") == "video":
+            d["video"] = hotspot_video.card(d["id"], d["platform"], d["external_id"], d["body"], d["metrics"])
         if d["platform"] == "douyin":
             d["derived"]["rapid_growth"] = insights.douyin_growth(d["body"], d["derived"], rule)
         if d["platform"] == "xiaohongshu" and d["body"].get("content_type") in ("image", "video"):
@@ -96,6 +98,8 @@ def history(c,cid):
             d["derived"]["low_follower_high_favorites"] = note_saves(d["metrics"], cfg)
         snaps.append(d)
     result = {"id":cid,"platform":r["platform"],"body":body,"snapshots":snaps,"materials":materials.history(c,cid)}
+    if body.get("content_type") == "video" and snaps:
+        result["video"] = hotspot_video.card(cid, r["platform"], r["external_id"], body, snaps[0]["metrics"])
     if r["platform"] == "xiaohongshu" and body.get("content_type") in ("image", "video"):
         result["linked_comments"] = xiaohongshu.linked_comments(c, r["external_id"])
     return result
@@ -130,7 +134,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; "
+                         f"img-src 'self' data: {hotspot_video.IMAGE_SOURCES}; media-src 'self' blob:; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         for k,v in (extra or {}).items():
             self.send_header(k,v)
         self.end_headers()

@@ -8,14 +8,15 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 
 from .catalog import match
+from .video_metrics import OPTIONAL_METRICS, metric_withheld, withheld_fields
 
 API = "https://api.bilibili.com"
 VIDEO_ID = re.compile(r"(?:BV[0-9A-Za-z]{10}|av[1-9][0-9]*)")
 DENIED = {-101, -102, -111, -352, -403, -412, -509, -799}
 METRICS = {
-    "views": ("view", "play"), "likes": ("like",), "coins": ("coin",),
+    "views": ("view", "play", "play_count", "plays"), "likes": ("like",), "coins": ("coin",),
     "favorites": ("favorite",), "danmaku": ("video_review",),
-    "comments": ("reply", "review", "comment"), "shares": ("share",),
+    "comments": ("reply", "review", "comment"), "shares": ("share", "reposts"),
     "followers": ("follower", "fans"),
 }
 
@@ -25,8 +26,11 @@ def _video_id(value):
         return None
     if VIDEO_ID.fullmatch(value):
         return value
+    if re.search(r"[\s\x00-\x1f\x7f\\]", value):
+        return None
     url = urlsplit(value)
-    if url.scheme not in ("http", "https") or url.hostname not in ("bilibili.com", "www.bilibili.com", "m.bilibili.com"):
+    if (url.netloc.lower() != url.hostname or url.scheme not in ("http", "https") or
+            url.hostname not in ("bilibili.com", "www.bilibili.com", "m.bilibili.com")):
         return None
     parts = url.path.strip("/").split("/")
     if len(parts) == 2 and parts[0] == "video" and VIDEO_ID.fullmatch(parts[1]):
@@ -164,48 +168,67 @@ def normalize_record(record):
     """Accept one native video object or a canonical authorized record."""
     if not isinstance(record, dict):
         raise ValueError("B 站视频记录必须是对象")
-    supplied_id = record.get("external_id") or record.get("bvid")
-    vid = _video_id(supplied_id)
-    if supplied_id and not vid:
+    withheld = withheld_fields(record)
+    supplied_id = None if "external_id" in withheld else record.get("external_id")
+    bvid = None if "bvid" in withheld else record.get("bvid")
+    vid = _video_id(supplied_id or bvid)
+    if (supplied_id or bvid) and not vid:
         raise ValueError("无效的 B 站视频 ID")
-    canonical_link = record.get("url") or record.get("arcurl")
+    canonical_link = record.get("original_url") or record.get("url") or record.get("arcurl")
+    if withheld & {"original_url", "url", "arcurl"}:
+        canonical_link = None
     link_id = _video_id(canonical_link) if canonical_link else None
-    if canonical_link and not link_id:
+    if canonical_link and (not link_id or not _url(canonical_link)):
         raise ValueError("无效的 B 站视频链接")
-    aid = _count(record.get("aid"))
-    if vid and link_id and vid != link_id and link_id != f"av{aid}" and vid != f"av{aid}":
+    aid = None if "aid" in withheld else _count(record.get("aid"))
+    avid = f"av{aid}" if aid else None
+    vid = vid or link_id or avid
+    if not vid:
+        raise ValueError("B 站视频缺少 ID")
+    # An av/BV pair is only usable as an alias when the native aid confirms it.
+    identifiers = {v for v in (vid, link_id, avid, _video_id(bvid)) if v}
+    if len(identifiers) > 1 and not (len(identifiers) == 2 and avid and any(v.startswith("BV") for v in identifiers)):
         raise ValueError("B 站视频 ID 与链接不一致")
-    vid = vid or link_id or (f"av{aid}" if aid else None)
-    title = _text(record.get("title"))
-    if not vid or not title:
-        raise ValueError("B 站视频缺少 ID 或标题")
+    alias = next(iter(identifiers - {vid}), None)
+    title = None if "title" in withheld else _text(record.get("title"))
     source = f"https://www.bilibili.com/video/{vid}/"
     stat = record.get("stat") if isinstance(record.get("stat"), dict) else {}
     metrics = record.get("metrics") if isinstance(record.get("metrics"), dict) else {}
     counts = {}
-    for name, aliases in METRICS.items():
+    for name, aliases in {**METRICS, **OPTIONAL_METRICS}.items():
         values = (group.get(key) for group in (metrics, stat, record) for key in (name, *aliases))
-        counts[name] = next((n for n in map(_count, values) if n is not None), None)
+        counts[name] = None if metric_withheld(withheld, name, aliases) else next(
+            (n for n in map(_count, values) if n is not None), None)
     duration = _duration(record.get("duration_seconds", record.get("duration", record.get("length"))))
     cover = _url(record.get("cover_url") or record.get("cover") or record.get("pic"))
+    if withheld & {"cover", "cover_url", "pic"}:
+        cover = None
     author = record.get("owner")
-    name = _text(author.get("name") if isinstance(author, dict) else record.get("author"))
-    description = _text(record.get("description") or record.get("desc"))
+    name = _text(author.get("name")) if isinstance(author, dict) else None
+    if not name:
+        byline = record.get("author")
+        name = _text(byline.get("name") if isinstance(byline, dict) else byline)
+    if withheld & {"author", "author.name", "owner", "owner.name"}:
+        name = None
+    published = None if withheld & {"published_at", "pubdate", "created"} else _date(
+        record.get("published_at") or record.get("pubdate") or record.get("created"))
+    description = None if withheld & {"description", "desc"} else _text(record.get("description") or record.get("desc"))
     segments = _segments(record, duration)
     series = record.get("ugc_season")
     series_title = _text(series.get("title")) if isinstance(series, dict) else None
     analysis = {
         "evidence_level": "timestamped_text" if segments else "metadata",
-        "topic_ideas": [{"idea": f"为初学者设计与「{title}」主题相关的独立演示", "basis": "标题", "source": source}],
+        "topic_ideas": [{"idea": f"为初学者设计与「{title}」主题相关的独立演示", "basis": "标题", "source": source}] if title else [],
         "segments": segments, "description_chapters": description_chapters(description, duration, source),
         "demand_signals": _signals(record, source),
         "series_evidence": {"title": series_title, "source": source, "sample_count": 1} if series_title else None,
         "cost": {"analysis_tokens": 0, "transcription_cost": 0, "method": "确定性元数据与已提供文本分析"},
     }
-    return {"external_id": vid, "url": source, "source_url": source, "title": title,
+    return {"external_id": vid, "video_id_alias": alias, "url": source, "source_url": source, "title": title,
+            "original_url": canonical_link or source, "url_kind": "original" if canonical_link else "canonical_from_id",
             "description": description, "cover": cover, "cover_url": cover, "author": name,
             "author_id": author.get("mid") if isinstance(author, dict) else record.get("mid"),
-            "published_at": _date(record.get("published_at") or record.get("pubdate") or record.get("created")),
+            "published_at": published,
             "duration": duration, "duration_seconds": duration, "tags": _tags(record),
             "metrics": counts, "raw": record, "analysis": analysis, "content_type": "video"}
 
@@ -282,10 +305,10 @@ def collect(job, config, fetch):
                     continue
             if scope == "snapshot":
                 target_vid = _video_id(str(job["target"]).strip())
-                if target_vid not in (item["external_id"], f"av{record.get('aid')}"):
+                if target_vid not in (item["external_id"], item["video_id_alias"]):
                     skipped += 1
                     continue
-            metadata = " ".join([item["title"], item["description"] or "", *item["tags"]])
+            metadata = " ".join([item["title"] or "", item["description"] or "", *item["tags"]])
             terms = match(metadata, config.get("keywords", []))
             analysis = item["analysis"]
             analysis["matched_terms"] = [k["term"] for k in terms]

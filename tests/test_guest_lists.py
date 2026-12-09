@@ -18,6 +18,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+class BrowserFixtureServer(ThreadingHTTPServer):
+    # Match the loopback workbench when Chrome requests all deferred scripts at once.
+    request_queue_size = 64
+
+
 @unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
 class GuestListsTest(unittest.TestCase):
     def test_filters_pages_and_refresh(self):
@@ -41,7 +46,7 @@ class GuestListsTest(unittest.TestCase):
             (folder / "fixture.js").write_text(fixture)
             def handler(*args, **kwargs):
                 return QuietHandler(*args, directory=tmp, **kwargs)
-            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            with BrowserFixtureServer(("127.0.0.1", 0), handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     result = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",

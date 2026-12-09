@@ -328,9 +328,20 @@ def record_collection(c,task,data,result,cfg):
         meta={k:v for k,v in obj.items() if k not in ("analysis","raw","metrics")}
         for key in ("views","likes","comments","favorites","shares","followers"):
             metrics.setdefault(key,None)
-        existing=c.execute("select id from raw_content where platform=? and external_id=?",(p,str(ext))).fetchone()
+        existing=c.execute("select id,body from raw_content where platform=? and external_id=?",(p,str(ext))).fetchone()
         if existing and c.execute("select 1 from metric_snapshot where content=? and at=?",(existing[0],item_at)).fetchone():
             continue
+        if meta.get("content_type") == "video":
+            metrics.setdefault("impressions", None)
+            if existing and meta.get("url_kind") == "canonical_from_id":
+                previous = json.loads(existing["body"])
+                # A refresh by ID must not discard a platform-issued share link.
+                if previous.get("content_type") == "video" and previous.get("url_kind") != "canonical_from_id":
+                    original = previous.get("original_url") or previous.get("url")
+                    if original:
+                        meta.update(original_url=original, url_kind="original")
+                        if previous.get("video_id_alias"):
+                            meta["video_id_alias"] = previous["video_id_alias"]
         c.execute("""insert into raw_content(id,platform,external_id,body,first_seen,last_seen,discovered) values(?,?,?,?,?,?,?)
             on conflict(platform,external_id) do update set body=case when excluded.last_seen>=last_seen then excluded.body else body end,
             first_seen=min(first_seen,excluded.first_seen), last_seen=max(last_seen,excluded.last_seen)""",(uid(),p,str(ext),pack(meta),item_at,item_at,at))

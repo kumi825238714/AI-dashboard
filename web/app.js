@@ -43,6 +43,39 @@ function growthLabel(g){
  const reasons={not_applicable:"不适用（榜单词条）",no_previous_snapshot:"未知（首次观测）",short_window:"未知（窗口过短）",missing_counts:"未知（互动数缺失）",counter_decrease:"未知（计数回落）"};
  return reasons[g.reason]||"未知";
 }
+const videoMetrics={impressions:"曝光量",views:"播放量",likes:"点赞量",shares:"转发量",comments:"评论量",favorites:"收藏量"};
+const videoValue=value=>Number.isFinite(value)&&value>=0?val(value):"暂无数据";
+function videoUrl(value,cover=false){
+ try{
+   const u=new URL(value);
+   if(u.username||u.password||!(u.protocol==="https:"||(!cover&&u.protocol==="http:")))return "";
+   return esc(u.href);
+ }catch{return "";}
+}
+function videoCard(video,{heading="",history=true}={}){
+ const url=videoUrl(video.original_url),cover=videoUrl(video.cover,true);
+ const author=video.author?.name||video.author?.nickname||video.author;
+ const date=typeof video.published_at==="string"?Date.parse(video.published_at)/1000:video.published_at;
+ const published=Number.isFinite(date)?when(date):"暂无数据";
+ const title=video.title&&video.title===heading?"":`<strong class="hot-video-title">${esc(video.title||"暂无数据")}</strong>`;
+ const image=cover?`<img src="${cover}" alt="原视频封面" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:"";
+ const original=url?`<a href="${url}" target="_blank" rel="noopener noreferrer">查看原视频<span aria-hidden="true"> ↗</span></a>`:"原视频链接 · 暂无数据";
+ const counts=Object.entries(videoMetrics).map(([key,label])=>{
+   const value=videoValue(video.metrics?.[key]);
+   return `<div><dt>${label}</dt><dd data-metric="${key}" class="${value==="暂无数据"?"is-missing":""}">${value}</dd></div>`;
+ }).join("");
+ return `<article class="hot-video" data-video="${esc(video.content_id)}">
+   <div class="hot-video-cover">${image}<span>封面暂无数据</span></div>
+   <div class="hot-video-info">${title}
+     <div class="hot-video-byline"><b>${esc(names[video.platform]||video.platform||"暂无数据")}</b>
+       <span>${esc(typeof author==="string"&&author.trim()?author:"暂无数据")}</span><span>发布于 ${published}</span></div>
+     <div class="hot-video-links">${original}${history?btn("历史快照","item",video.content_id,"link"):""}</div>
+   </div><dl class="hot-video-counts">${counts}</dl>
+ </article>`;
+}
+document.addEventListener("error",event=>{
+ if(event.target.matches?.(".hot-video-cover img"))event.target.remove();
+},true);
 function contentTable(items){
  const showGrowth=items.some(r=>r.platform==="douyin");
  return table(["平台","内容","作者","播放","收藏",...(showGrowth?["抖音快速增长"]:[]),"观测时间"],items.map(r=>[br(r.platform),btn(r.body.title||r.body.publisher_label||r.external_id,"item",r.id,"link"),esc(r.body.author?.name||r.body.author||"—"),val(r.metrics.views),val(r.metrics.favorites),...(showGrowth?[growthLabel(r.derived.rapid_growth)]:[]),when(r.last_seen)]),"当前筛选下暂无采集记录");
@@ -75,7 +108,8 @@ function contents(){
  const platforms={"":"全部平台",...names};
  if(videos)delete platforms.webintel;
  const filtered=S.items.filter(r=>(!videos||r.body.content_type==="video")&&(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
- return intro(videos?"热点视频详情":S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
+ const body=videos?filtered.map(r=>videoCard(r.video||{...r.body,platform:r.platform,content_id:r.id,metrics:r.metrics,original_url:r.body.original_url||r.body.url})).join("")||'<div class="empty">当前筛选下暂无视频</div>':contentTable(filtered);
+ return intro(videos?"热点视频详情":S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",body);
 }
 const classLabels={A:"直接教培",B:"模型与工具",C:"AI 技术与行业",D:"有教学关联的社会热点",E:"仅监控"};
 const valueFactorNames = {
@@ -522,8 +556,10 @@ function notePerformance(snapshot){
  return table(["收藏数","播放量","收藏／播放","低粉高收藏"],[[val(snapshot.metrics.favorites),val(snapshot.metrics.views),rate==null?"数据不足":(100*rate).toFixed(2)+"%",low==null?"数据不足":low?"达到阈值":"未达到阈值"]],"");
 }
 async function item(id){const [r,g]=await Promise.all([api("content/"+id),api("governance/content/"+id)]),b=r.body,ss=r.snapshots,s=ss[0],m=s.metrics;
- modal(b.title||b.publisher_label||b.external_id,`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div><p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?(r.platform==="webintel"?"":btn("加入快照追踪","track",id))+btn("调度创作","generate",id):""}</div>`+
- table(["观测时间","播放","点赞","收藏","评论","证据"],ss.map(v=>[when(v.at),val(v.metrics.views),val(v.metrics.likes),val(v.metrics.favorites),val(v.metrics.comments),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+(["image","video"].includes(b.content_type)&&r.platform==="xiaohongshu"?notePerformance(s):"")+auditWindows(g)+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.linked_comments?.length?details("已采集的笔记评论",r.linked_comments):"")+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
+ const source=r.video?videoCard(r.video,{heading:b.title,history:false}):`<div>${br(r.platform)} · ${link("查看原始内容",b.url)}</div>`;
+ const columns=r.video?videoMetrics:{views:"播放",likes:"点赞",favorites:"收藏",comments:"评论"};
+ modal(b.title||b.publisher_label||b.external_id,source+`<p>${esc(b.description||b.summary||"")}</p><div class="actions">${canWrite()?(r.platform==="webintel"?"":btn("加入快照追踪","track",id))+btn("调度创作","generate",id):""}</div>`+
+ table(["观测时间",...Object.values(columns),"证据"],ss.map(v=>[when(v.at),...Object.keys(columns).map(k=>(r.video?videoValue:val)(v.metrics[k])),btn("原始响应","evidence",v.evidence,"link")]),"")+(r.platform==="douyin"?growthHistory(ss):"")+(["image","video"].includes(b.content_type)&&r.platform==="xiaohongshu"?notePerformance(s):"")+auditWindows(g)+details("平台原始指标",m)+details("变化、分母比率及采集窗口",s.derived)+details("分析与需求信号",s.analysis)+(r.linked_comments?.length?details("已采集的笔记评论",r.linked_comments):"")+(r.materials?.length?details("授权素材分析与来源",r.materials):"")+details("内容字段",b));}
 async function task(id){const t=await api("tasks/"+id);const out=t.output||{};let actions="";
  const managed=t.input?.workflow==="dashboard_production";
  if(managed){

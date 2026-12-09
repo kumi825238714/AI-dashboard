@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 
-from . import hotspots, quality, value_scoring, value_signals
+from . import ai_scope, hotspot_video, hotspots, quality, value_scoring, value_signals
 from .store import config, keywords, stamp
 
 
@@ -16,7 +16,7 @@ SORTS = {"score":"total_score", "growth":"growth_percentile", "relevance":"relev
          "demand":"demand", "newest":"last_seen", "confidence":"confidence"}
 LIFECYCLES = ("首次观测","持续观测","待更新","暂无可核验观测")
 PLATFORMS = ("douyin","xiaohongshu","bilibili","webintel","weibo")
-VIEWS = {"overview","all","education","models","tools","rising","potential","low_followers","cross","demand","courses"}
+VIEWS = {"overview","all","ai_all","education","models","tools","rising","potential","low_followers","cross","demand","courses"}
 GROWTH_VERSION = "native-velocity-midrank-v1"
 PAGE_SIZE = 25
 
@@ -132,14 +132,25 @@ def _metadata(c):
     return {r["event_id"]:dict(r) for r in c.execute("SELECT * FROM dashboard_event_meta")}
 
 
-def _item(card, score, history, rates, terms, meta):
+def _item(card, score, history, rates, terms, meta, bodies):
     sources = card["sources"]
     members = [r["content_id"] for r in sources]
     tags, groups = set(), set()
     low_follower = False
     last_success = []
-    for cid in members:
+    videos, ai_platforms = [], set()
+    for ref in sources:
+        cid = ref["content_id"]
+        body = bodies[cid]
+        is_ai = ref["category"] in ("A","B","C") or ai_scope.is_ai_content(body)
+        if is_ai:
+            ai_platforms.add(ref["platform"])
         points = history.get(cid)
+        if body.get("content_type") == "video":
+            last = points[-1] if points else {}
+            video = hotspot_video.card(cid, ref["platform"], ref["external_id"], body, last.get("metrics", {}))
+            videos.append(dict(video, is_ai=is_ai, observed_at=last.get("at"), snapshot_id=last.get("snapshot_id"),
+                               evidence_id=last.get("evidence_id")))
         if not points:
             continue
         last = points[-1]
@@ -168,6 +179,7 @@ def _item(card, score, history, rates, terms, meta):
                 acquisition=factors["acquisition"]["value"], question_count=len(questions), confidence=score["confidence"],
                 growth_percentile=best["percentile"] if best else None, growth=best, owner=None, production_state=None,
                 keywords=sorted(tags), industry_categories=sorted(groups), low_follower_high_engagement=low_follower,
+                videos=videos, ai_platforms=sorted(ai_platforms),
                 favorite=bool(stored.get("favorite")), note=stored.get("note") or "")
     for key in ("verified_at","verified_content_id","verified_snapshot_id","verified_evidence_id"):
         item[key] = stored.get(key)
@@ -191,11 +203,15 @@ def _dataset(c, window, event_id=None):
         cards = [hotspots._card(c, hotspots._one_event(c,event_id), vocabulary,cfg,now)]
     policy = value_scoring.get_policy(c)
     scores = _scores(c,cards,policy["id"],now)
+    # Keep presentation metadata local to this dashboard, outside public exports and frozen scores.
+    ids = [source["content_id"] for card in cards for source in card["sources"]]
+    bodies = {r["id"]:json.loads(r["body"]) for r in c.execute(
+        "SELECT id,body FROM raw_content WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
     rows = []
     for card in cards:
         saved = scores.get(card["id"])
         score = _score(c,card,saved,policy,now)
-        row = _item(card,score,history,rates,terms,meta)
+        row = _item(card,score,history,rates,terms,meta,bodies)
         rows.append((row,card,score))
     return now, since, history, rates, rows
 
@@ -209,6 +225,8 @@ def _potential(row):
 def _view(row, view):
     if view in ("all","overview"):
         return True
+    if view == "ai_all":
+        return bool(row["ai_platforms"])
     if view == "education":
         return row["category"] == "A"
     if view == "models":
@@ -248,7 +266,8 @@ def list_view(c, filters, *, export=False):
     sort = filters.get("sort") or ("growth" if view=="rising" else "score")
     if view not in VIEWS or sort not in SORTS or window not in WINDOWS:
         raise ValueError("未知视图、排序或时间范围")
-    for field, choices in (("category", tuple("ABCDE")), ("quality",QUALITIES), ("lifecycle",LIFECYCLES), ("platform",PLATFORMS)):
+    for field, choices in (("category", tuple("ABCDE")), ("quality",QUALITIES), ("lifecycle",LIFECYCLES),
+                           ("platform",PLATFORMS), ("content_type",("video",))):
         if filters.get(field) not in (None,"","all",*choices):
             raise ValueError("未知筛选条件：" + field)
     page = _positive_page(filters.get("page", 1))
@@ -272,13 +291,21 @@ def list_view(c, filters, *, export=False):
     for row in all_rows:
         if not _view(row,view) or (window != "all" and (row["last_seen"] is None or row["last_seen"] < since)):
             continue
-        if filters.get("platform") not in (None,"","all",*row["platforms"]):
+        platform = filters.get("platform")
+        if view == "ai_all":
+            row["platforms"] = row["ai_platforms"]
+        if platform not in (None,"","all",*row["platforms"]):
+            continue
+        row["videos"] = [v for v in row["videos"] if (view != "ai_all" or v["is_ai"])
+                         and platform in (None, "", "all", v["platform"])]
+        if filters.get("content_type") == "video" and not row["videos"]:
             continue
         if any(filters.get(k) not in (None,"","all",row[k]) for k in ("category","lifecycle","quality")):
             continue
         if minimum is not None and (row["total_score"] is None or row["total_score"] < minimum):
             continue
-        if q and q not in " ".join([row["title"] or "", *row["keywords"],*row["industry_categories"]]).casefold():
+        if q and q not in " ".join([row["title"] or "", *row["keywords"], *row["industry_categories"],
+                                    *(v["title"] or "" for v in row["videos"])]).casefold():
             continue
         rows.append(row)
     key = SORTS[sort]

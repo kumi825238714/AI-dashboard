@@ -1,6 +1,5 @@
 """Exercise script and prompt controls in Chrome with isolated, explicitly synthetic HTTP fixtures."""
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +7,7 @@ import tempfile
 import threading
 import unittest
 
-from tests.test_guest_lists import CHROME, ROOT, QuietHandler
+from tests.test_guest_lists import BrowserFixtureServer, CHROME, ROOT, QuietHandler
 
 
 @unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
@@ -22,7 +21,7 @@ class ProductionStudioUI(unittest.TestCase):
             index.write_text(index.read_text().replace('<script defer src="/agents1516.js">',
                 '<script src="/studio-test.js"></script><script defer src="/agents1516.js">'))
             (root / "studio-test.js").write_text(FIXTURE)
-            with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)) as server:
+            with BrowserFixtureServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
