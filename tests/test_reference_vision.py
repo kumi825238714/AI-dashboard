@@ -1,4 +1,5 @@
 """Silent, original geometric fixtures. No billable calls, live accounts or site APIs."""
+import base64
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from intelligence import (jobs, ops_audio, reference_boxes, reference_codex, reference_local, reference_primary, reference_sound,
-                          reference_schedule, reference_search, reference_vision, reference_watch, store)
+                          reference_listen, reference_schedule, reference_search, reference_vision, reference_watch, store)
 
 IMAGES=json.loads((Path(__file__).parent/"fixtures/reference_silent_frames.json").read_text())
 
@@ -57,6 +58,92 @@ class VisionTest(unittest.TestCase):
             self.assertEqual(cmd["url"],"https://www.douyin.com/video/1234")
             return dict(state="success",duration=2.15,frames=images() if frames is None else frames)
         return reference_watch.start(self.db,{**self.data,**changes},send=browser,transport=submit,background=False)
+
+    def sound_fixture(self):
+        # Model output fixture only. No recording or live model involved.
+        rows=[dict(start=t,end=t+.975,scores=dict(speech=.98,music=.04))
+              for t in (0,.24,.48,.72,.96,1.175)]
+        return dict(windows=rows,duration=2.15,levels=[-15.]*43,periodic=[180.]*43)
+
+    def test_sound_only_for_current_watch_local_and_idempotent(self):
+        cid=self.data["content_id"]
+        data=dict(content_id=cid,snapshot_id=self.data["snapshot_id"],watch_id="absent",extension="mp4",
+                  file=base64.b64encode(b"0000ftyp"+b"0"*70).decode(),same_edition=True)
+        def submit(**changes):
+            return reference_schedule.write(self.db,"sound",{**data,**changes},"editor")
+        with self.assertRaises(ValueError):
+            submit()
+        data["watch_id"]=self.run_watch()["vision"]["id"]
+        raw=self.sound_fixture()
+        raw["windows"][-1]["scores"]["music"]=.9
+        with patch.object(reference_listen,"_run",return_value=raw) as mock:
+            for invalid in [dict(snapshot_id=0),dict(watch_id="wrong"),dict(same_edition=1),
+                            dict(extension="../../mp4"),dict(file="https://example.org/video"),
+                            dict(extension="wav"),dict(path="/tmp/file"),dict(file="AA==")]:
+                with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                    submit(**invalid)
+            mock.assert_not_called()
+            result=submit()
+            self.assertEqual(submit(),result)
+            mock.assert_called_once()
+            self.assertFalse(mock.call_args.args[0].parent.exists())
+        with self.db.connect() as c:
+            self.assertEqual(result,reference_watch.analysis(c,cid))
+            self.assertNotIn(data["file"],c.execute("select report from reference_watch").fetchone()[0])
+        self.assertNotIn("sound_identity",str(result))
+        sound=result["vision"]["local_sound"]
+        self.assertEqual((sound["voice_hits"],sound["music_hits"],sound["last"]),(6,1,2.15))
+        self.assertEqual(sound["speech_profile"]["pitch_hz"],[180]*3)
+        dims={d["key"]:d for d in result["dimensions"]}
+        self.assertEqual(dims["voice"]["basis"],"本机声音分类")
+        self.assertEqual(dims["music"]["status"],"inferred")
+        self.assertIn("授权范围待核实",dims["music"]["summary"])
+        with patch.object(reference_listen,"_run",return_value=dict(raw,duration=5)),self.assertRaises(ValueError):
+            submit(file=base64.b64encode(b"0000ftyp"+b"1"*70).decode())
+        with self.db.connect() as c:
+            self.assertEqual(reference_watch.analysis(c,cid),result)
+        with self.db.tx() as c:
+            c.executescript(ops_audio.SCHEMA)
+            c.execute("INSERT INTO ops_audio_observation VALUES(?,?,?,?,?,?)",
+                      ("verified",cid,"voiceAnalysis","测试",json.dumps(dict(mode="manual",duration=2,timbre="清亮")),5))
+            voice=next(d for d in reference_watch.analysis(c,cid)["dimensions"] if d["key"]=="voice")
+            self.assertEqual(voice["basis"],"人工核验")
+            self.assertIn("基频中位数",str(voice["evidence"]))
+
+    def test_sound_rejects_incomplete_or_invalid_model_evidence(self):
+        def check(raw):
+            return reference_listen.summarize(raw,2.15,.35,.65)
+        for mutation in (lambda r:r["windows"].pop(),lambda r:r["windows"].pop(1),
+                         lambda r:r["windows"][0]["scores"].update(music=True),
+                         lambda r:r["windows"][1]["scores"].update(unknown=1),
+                         lambda r:r["windows"][2]["scores"].update(speech=float("nan")),
+                         lambda r:r["periodic"].pop(),lambda r:r["levels"].clear(),
+                         lambda r:r["periodic"].__setitem__(1,999),lambda r:r.update(duration=False)):
+            raw=self.sound_fixture()
+            mutation(raw)
+            with self.assertRaises(ValueError):
+                check(raw)
+        raw=self.sound_fixture()
+        for row in raw["windows"]:
+            row["scores"].update(music=.9)
+        raw["levels"][8:15]=[-80]*7
+        sound=check(raw)
+        self.assertEqual(sound["quiet"],[[.4,.75]])
+        self.assertIsNone(sound["speech_profile"])
+        self.assertEqual(len(sound["observations"]),2)
+
+    def test_sound_late_write_cannot_replace_newer_analysis(self):
+        watch=self.run_watch()["vision"]["id"]
+        data=dict(content_id=self.data["content_id"],snapshot_id=self.data["snapshot_id"],watch_id=watch,
+                  extension="mp4",file=base64.b64encode(b"0000ftyp"+b"0"*70).decode(),same_edition=True)
+        def raced(*args):
+            with self.db.tx() as c:
+                c.execute("UPDATE reference_watch SET report=json_set(report,'$.sound_identity.digest','new') WHERE id=?",(watch,))
+            return self.sound_fixture()
+        with patch.object(reference_listen,"_run",side_effect=raced), self.assertRaisesRegex(ValueError,"更新的声音"):
+            reference_listen.analyze(self.db,data)
+        with self.db.connect() as c:
+            self.assertNotIn("local_sound",reference_watch.analysis(c,data["content_id"])["vision"])
 
     def test_watch_evidence_is_required_and_idempotent(self):
         calls=[]

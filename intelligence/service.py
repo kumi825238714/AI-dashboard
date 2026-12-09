@@ -193,6 +193,12 @@ class Handler(BaseHTTPRequestHandler):
                 from . import reference_primary
                 browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
             maximum=48 if browser_client and path.endswith("/reply") else 8
+            if method=="POST" and path=="/api/references/sound":
+                if (self.server.server_address[0]!="127.0.0.1" or self.client_address[0]!="127.0.0.1"
+                        or any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip")
+                               for k in self.headers) or self.role() not in ("editor","admin")):
+                    return self.send(403,{"error":"仅限本机已登录的编辑或管理员核对原件"})
+                maximum=54  # 40 MiB encoded as base64 plus the JSON envelope.
             if not 0<=n<=maximum*1024*1024:
                 return self.send(413,{"error":"请求过大"})
             data=json.loads(self.rfile.read(n) or b"{}")

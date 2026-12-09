@@ -311,7 +311,7 @@ function soundEvidence(sound){
   const seconds=n=>Number.isFinite(n)?esc(Number(n.toFixed(3)))+" 秒":"—";
   return `<details class="ref-sound-evidence"><summary>本机声音时窗证据 · ${esc(sound.windows)} 个时窗</summary>
     <div class="ref-muted">${esc(sound.model)} · 原件 ${seconds(sound.duration)} · 覆盖 ${seconds(sound.first)} 至 ${seconds(sound.last)}</div>
-    <div class="ref-muted">百分比表示分类器对该时窗标签的置信度。一个时窗可能同时出现多类声音。</div>
+    <div class="ref-muted">连续命中同一类别的时窗合并显示，百分比为该段最高置信度。一个时窗可能同时出现多类声音。</div>
     <ol class="ref-timeline">${rows.map(o=>{
       const score=Number.isFinite(o.confidence)&&o.confidence>=0&&o.confidence<=1?Math.round(o.confidence*1000)/10+"%":"—";
       return `<li><span>${seconds(o.start)}–${seconds(o.end)}</span><div>${esc(o.label)} · ${score}</div></li>`;
@@ -321,10 +321,10 @@ function soundForm(v){
   if(!canWrite()||!soundEndpoint()||v.id==null||v.id==="")return "";
   return `<details class="ref-sound"><summary>${v.local_sound?"重新核验本机原件":"用本机原件核验声音"}</summary>
     <form autocomplete="off">
-      <div class="ref-muted">请选择与本片画面一致的原件，报告时长约 ${esc(v.duration)} 秒。提交后由这台 Mac 自带的声音分类器分析，不发送到外部服务，也不播放或导出音轨。</div>
+      <div class="ref-muted">报告时长约 ${esc(v.duration)} 秒。系统会核对时长，无法自动区分等长的不同作品，请确认原件版本。声音只在这台 Mac 上分析，不外传、不播放、不导出。</div>
       <label>选择本机文件 · 最大 40 MiB<input name="file" type="file" accept="${soundExtensions.map(x=>"."+x).join(",")}" required></label>
       <div class="ref-muted">${soundExtensions.join("、").toUpperCase()}</div>
-      <label class="ref-check"><input type="checkbox" name="same_edition" required disabled><span>我有权分析此原件，已核对它与本片是同一版本。</span></label>
+      <label class="ref-check"><input type="checkbox" name="same_edition" required disabled><span>我已核对文件与这条视频是同一版本。</span></label>
       <button class="primary" type="submit" data-ref="sound" disabled>在本机分析声音</button>
       <div role="status" class="ref-message"></div>
     </form></details>`;

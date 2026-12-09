@@ -176,6 +176,9 @@ def write(store, path, data, role):
         raise PermissionError("仅管理员可管理模型密钥和批准单片分析")
     if path == "watch":
         return reference_watch.start(store,data)
+    if path == "sound":
+        from . import reference_listen
+        return reference_listen.analyze(store, data)
     if path == "open":
         if set(data)!={"platform"}:
             raise ValueError("请仅提交平台名称")

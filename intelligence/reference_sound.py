@@ -55,6 +55,52 @@ def visual_captions(report):
                 evidence=evidence,advice=advice)
 
 
+def _listening(result, sound):
+    from .reference_listen import VOICE, MUSIC
+    for key, labels in (("voice", VOICE), ("music", MUSIC)):
+        dim = result[key]
+        hits, total = sound[key+"_hits"], sound["windows"]
+        spans = [s for s in sound["observations"] if s["label"] in labels.values()]
+        names = "、".join(dict.fromkeys(s["label"] for s in spans))
+        notes = [f"{s['start']:g}–{s['end']:g} 秒 · {s['label']}，最高置信度 {s['confidence']:.0%}。" for s in spans[:6]]
+        noun = "人声" if key=="voice" else "音乐"
+        summary = (f"本机模型在 {total} 个重叠时窗中有 {hits} 个识别到{names}。" if hits else
+                   f"本机检查了 {total} 个时窗，未检出达到阈值的{noun}线索。混合音轨中仍可能有较弱的{noun}。")
+        if spans:
+            first, last = spans[0], spans[-1]
+            notes.append(f"首个命中窗口从 {first['start']:g} 秒开始，最后一个到 {last['end']:g} 秒。窗口边界只能粗定位声音。")
+        if key=="voice":
+            profile = sound.get("speech_profile")
+            if profile:
+                low, mid, high = profile["pitch_hz"]
+                summary += (f"说话声较清晰的片段中，估计基频中位数约 {mid} Hz，"
+                            f"中间八成落在 {low}–{high} Hz，音量起伏约 {profile['level_span_db']:g} dB。")
+                notes.append(f"只统计说话声置信度至少 85%、音乐类低于 15% 的稳定有声片段，共 {profile['blocks']} 个 50 毫秒采样块。"
+                             "音量起伏为混音电平第 90 与第 10 百分位的差。多说话人或环境声会影响结果。")
+            if sound["quiet"]:
+                summary += f"混音中有 {len(sound['quiet'])} 段低音量间隔，是否为口播停顿需核实。"
+                notes.extend(f"{a:g}–{b:g} 秒 · 混音音量较低。" for a,b in sound["quiet"][:4])
+            if dim["status"]!="verified":
+                summary += "无法仅凭分类确定音色、每分钟字数或情绪。"
+        else:
+            if spans:
+                front = any(s["start"] < 3 for s in spans)
+                tail = any(s["end"] > sound["duration"]-1 for s in spans)
+                notes.append(f"开头三秒{'有' if front else '未见'}音乐类命中，收尾一秒{'有' if tail else '未见'}音乐类命中。"
+                             "仅表示窗口相交，无法据此判断配乐是否持续。")
+            if dim["status"]!="verified":
+                summary += "是否为背景配乐、曲名、热度、情绪和授权范围待核实。"
+        notes.append(f"分类阈值 {sound['threshold']:.0%}，时窗有重叠，命中率不能当作时长占比。")
+        if dim["status"]=="verified":
+            # Preserve independently verified facts and ranking. A classifier
+            # can neither confirm a credited title nor invalidate that credit.
+            dim["evidence"].extend([summary,*notes])
+        else:
+            if dim["status"]=="inferred":
+                notes.append(dim["summary"])
+            dim.update(status="inferred",basis="本机声音分类",summary=summary,evidence=notes)
+
+
 def dimensions(c, cid, report):
     """Join late corroboration at read time, never treat visual-model prose as audio evidence."""
     result={d["key"]:dict(d) for d in report["dimensions"]}
@@ -80,4 +126,6 @@ def dimensions(c, cid, report):
         result["music"].update(status="verified",basis="网页标注",
             summary=f"作品页标注「{annotations['credit']}」。该标注不一定是正式曲名。平台热度、情绪、适用场景及授权范围暂无可靠资料。",
             evidence=["本次观片时作品页可见的曲目栏。原声标签不代表可商用。"])
+    if report.get("local_sound"):
+        _listening(result, report["local_sound"])
     return list(result.values())

@@ -571,3 +571,21 @@ python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py"
 **限制及后续**
 
 小红书这条笔记按公开进度条和整秒片长估算时码。另一候选最早可确认的进度为 0.29 秒，没有通过片头检查，未提交模型。网页停播、时钟缺失、切换作品、无权限取帧或无法确认首尾都会阻止生成完整报告。视觉采样可能遗漏短促变化。网页音轨处理启动被自动审批拒绝，最终版本不读取网页音轨。两条均没有已核实的独立人声记录或可确认的曲目标注。字幕间隔仅代表画面节奏。音色、语速、停顿、情绪和音乐资料不能据此确认。后续可按作品登记有来源的配音核验与曲目资料。未部署线上。
+
+## 2026-12-10｜本机带声原件分析
+
+**实现与接口**
+
+新增 `intelligence/reference_listen.py` 和 `intelligence/reference_listen.swift`。本机的编辑或管理员可在成功观片报告中确认同一版本，提交带声原件。服务端复核作品、快照、观片记录、文件类型、单音轨、时长与音频连续性。文件只在本机临时目录存在，正常结束或报错时清理。模型按重叠窗口分类，另补对齐片尾的窗口。说话声明确且音乐类置信度低的片段才参与基频统计。低电平间隔来自混音。
+
+`service.py` 和 `reference_schedule.py` 增加仅回环可写的 `POST /api/references/sound`。沿用 `reference_watch.report` JSON 持久化声音摘要、文件摘要与分析版本，无数据库表结构变更。`reference_watch.py`、`reference_sound.py` 经原有分析接口返回 `vision.local_sound` 和七维报告，隐藏查重标识与临时测量序列。原有人工核验和曲目登记保留。修改 `web/reference_search.js`、`web/reference_search.css`、项目技能和使用说明。
+
+**测试与证据**
+
+- `INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg python3 -B checks/reference_listen_test.py` 在临时库和回环端口测试同一段自制纯英文朗读的 MP4 和 AIFF，画面为纯色。真实 Mac 模型两次均覆盖 0–7.252 秒，27 个窗口全部命中说话声，音乐类命中 0。两种文件均测得 4.2–4.5 秒低电平，基频中位数约 178 Hz。两次 POST 与中间 GET 回读相同，视觉调用次数保持不变。原始结果见本机 `data/reference-vision-20261210/local-sound.log`。
+- `INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg python3 -B -m unittest discover -s tests -v` 通过 347 项。涉及 `tests/test_reference_vision.py`、`tests/test_reference_search.py` 和 `tests/test_reference_search_ui.py`。覆盖角色、文件与记录错配、缺失时窗、无效置信度、混合声降级、并发更新、临时文件清理、人工证据优先、移动及桌面界面。音乐类阳性仅用模拟模型输出测试。临时 ffmpeg 路径仅供本次验收记录。
+- `node checks/reference_browser_test.mjs`、`node checks/reference_primary_test.mjs`、`node --check web/reference_search.js`、技能 `quick_validate.py` 和 `git diff --check` 均通过。重启本机服务后只读检查声音入口与两条报告。每小时搜集仍开启，间隔 60 分钟。未部署线上，未调用付费服务。
+
+**待实测**
+
+抖音快照 538 的 17 帧与小红书快照 541 的 22 帧仍只提供视觉证据。未收到对应带声原件，两份报告均无 `local_sound`，没有将测试数据写入真实报告。需取得同版原件后再核验配音和背景音乐。提交人需自行核对等长异片。自动分类不能保证识别弱背景声、发音字数、情绪、曲名、热度或许可。

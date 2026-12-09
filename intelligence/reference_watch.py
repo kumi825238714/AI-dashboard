@@ -68,6 +68,8 @@ def analysis(c, cid):
             report=json.loads(item["report"])
             dims=reference_sound.dimensions(c,cid,report)
             view["annotations"]=report.get("annotations",{})
+            if "local_sound" in report:
+                view["local_sound"]=report["local_sound"]
             view.update(summary=report["summary"],segments=report["segments"],usage=report.get("usage",{}),frame_digest=item["frame_digest"])
     return dict(result,version=VERSION,vision=view,dimensions=dims)
 

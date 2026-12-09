@@ -204,6 +204,7 @@ class DiscoveryTest(unittest.TestCase):
                 ("collect",dict(query=None),"editor",400),("collect",dict(platform="douyin",query=""),"editor",400),
                 ("settings",dict(enabled=True,query="  "),"editor",400),
                 ("watch",{},"editor",403),("credential",{},"editor",403),("browser",{},"viewer",403),
+                ("sound",{},"viewer",403),("sound",{},"editor",400),
                 ("open",{"platform":"douyin","url":"https://evil.example/"},"editor",400),
                 ("settings",dict(enabled=1,query=""),"editor",400),("boxes",{},"viewer",403)):
             with self.subTest(path=path),self.assertRaises(HTTPError) as ex:

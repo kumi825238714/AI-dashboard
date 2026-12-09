@@ -286,6 +286,10 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 
 ### 配音和爆款音乐
 
+完成全片观片后，编辑或管理员可在本机报告里展开「用本机原件核验声音」。选择与画面同版、单音轨、40 MiB 以内的带声视频或音频。Mac 需装有 Swift 和 Apple SoundAnalysis。请先核对文件版本，系统可以核对作品、快照、观片记录和时长，无法自动识别等长的不同剪辑。听音只使用提交的本机原件，不读取平台网页音轨，不播放、不导出、不向外部模型发送。临时文件随请求清理，报告保留时间窗摘要、测量值和查重摘要。
+
+「本机声音时窗证据」列出从头到尾的覆盖范围和人声、音乐等分类提示。单窗约 0.975 秒，窗口有重叠，连续同类命中显示最高置信度。可用环境变量 `INTEL_SOUND_CONFIDENCE` 设置记录阈值，范围 0.5 至 1，默认 0.65。分类较明确时，报告给出说话段估计基频分布及混音电平变化。弱背景声可能漏检，低音量可能来自多种原因，不能直接当作口播停顿。识别出音乐类声音也无法确定曲名或热度。已核验的人声或曲目资料会保留，声音分类单独列入依据。
+
 「配音」区分画面字幕、网页字幕轨、人工核验与独立人声测量。画面只统计示例文字第一次出现和换句的时刻。网页字幕轨可统计字词数和字幕间隙。两者均不能证明实际发音、语速或停顿。小红书部分笔记通过网页进度条核对完整一轮的首尾和进度，报告会提示时码为估算值。无法确认连续进度的笔记不会提交模型。
 
 「爆款音乐」展示作品页的可见标注和可核实的曲目资料。曲名、署名、平台使用量、热度、情绪、场景和授权范围按来源分别登记。样本使用频次按每条视频最新登记的曲名和署名去重，不能用作平台热度。未显示标注时无法判断原片是否有音乐。
@@ -301,7 +305,8 @@ python3 -B .agents/skills/video-reference-search/scripts/find.py '近期热门�
 | 接口 | 用途与权限 |
 |---|---|
 | `GET /api/references/search?q=…&platform=…` | 省略 q 使用定时需求，显式空值查询全库。watched=1 查观片记录，work 指定作品 |
-| `GET /api/references/analysis/{content_id}` | 当前快照的观看状态和分段证据，成功前 dimensions 为空 |
+| `GET /api/references/analysis/{content_id}` | 当前快照的观看状态和分段证据，成功前 dimensions 为空。本机听音成功后可读取 vision.local_sound |
+| `POST /api/references/sound` | 仅本机编辑或管理员提交 content_id、snapshot_id、watch_id、same_edition、extension 和 file。仅接受文件内容，拒绝路径和远端链接 |
 | `GET /api/references/status` | 三站结果、开关、下次运行、浏览器状态、模型就绪状态与可用次数 |
 | `POST /api/references/open`、`collect`、`settings` | 运营或管理员打开指定官网、立即搜集或设置定时需求 |
 | `POST /api/references/browser`、`next`、`reply` | 管理员选择浏览器。扩展以专属凭据领取及交回单次任务 |
