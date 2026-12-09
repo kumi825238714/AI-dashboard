@@ -20,7 +20,7 @@ const sections=[
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"]]],
   ["短视频脚本库",[
     ["structureTemplates","爆款结构模板","videoStructures","结构库","reports"],
-    ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],[null,"优质脚本收藏"]]],
+    ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],["scriptFavorites","优质脚本收藏","localOps"]]],
   ["热点转原创",[
     ["hotspotReference","热点参考","topicAgent","","candidates"],[null,"动效参考"],
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],

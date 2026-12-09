@@ -86,6 +86,23 @@ class OperationsTest(unittest.TestCase):
           check(!!$('[data-local="measure"]'),"有来源可供抽样");
         """)
 
+    def test_04_favorite_is_versioned(self):
+        with self.db.tx() as c:
+            c.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('case','script','review','{}',1,1)")
+            for version in (1,2):
+                c.execute("INSERT INTO production_draft_version(task_id,version,saved_at,draft) VALUES(?,?,?,?)",
+                          ("case",version,version,store.pack({"text":"隔离脚本"+str(version)})))
+        entry=dict(action="star",id="case",version=1)
+        self.call("scriptFavorites",entry,"editor")
+        self.call("scriptFavorites",entry,"editor")
+        rows=self.call("scriptFavorites",role="viewer")["items"]
+        self.assertEqual([r["text"] for r in rows],["隔离脚本1"])
+        self.call("scriptFavorites",dict(entry,action="unstar"))
+        self.assertEqual(self.call("scriptFavorites")["total"],0)
+        self.assertEqual(self.call("scriptFavorites?scope=all")["total"],2)
+        with self.assertRaises(HTTPError):
+            self.call("scriptFavorites",dict(entry,version=3))
+
     def test_navigation(self):
         self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
 
