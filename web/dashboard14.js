@@ -26,7 +26,7 @@ const sections=[
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],
     ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"]]],
   ["视频生产中心",[
-    ["videoGeneration","AI 视频生成","seedance","仅提示词"],[null,"剪映制作方案"],[null,"真人拍摄方案"],[null,"音频与配音管理"]]],
+    ["videoGeneration","AI 视频生成","seedance","仅提示词"],["editPlan","剪映制作方案","localOps"],["shootPlan","真人拍摄方案","localOps"],["takes","音频与配音管理","localOps"]]],
   ["个人账号数据",[
     [null,"账号数据监测"],["videoMetrics","视频数据分析","retrospective","发布表现"],[null,"AI 趋势预测"],["review","内容复盘","retrospective"]]],
   ["智能投流",[

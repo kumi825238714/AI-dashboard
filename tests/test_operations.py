@@ -103,6 +103,38 @@ class OperationsTest(unittest.TestCase):
         with self.assertRaises(HTTPError):
             self.call("scriptFavorites",dict(entry,version=3))
 
+    def test_06_recording_rights_and_duration(self):
+        import wave, io, base64
+        raw=io.BytesIO()
+        with wave.open(raw,"wb") as wav:
+            wav.setparams((1,2,8000,0,"NONE","NONE"))
+            wav.writeframes(bytes(800)+bytes([255,127])*800+bytes(800))
+        data=dict(action="upload",kind="effect",source="隔离测试",filename="test.wav",
+                  wav=base64.b64encode(raw.getvalue()).decode())
+        with self.assertRaises(HTTPError):
+            self.call("takes",data)
+        data["authorized"]=True
+        key=self.call("takes",data,"editor")["id"]
+        self.assertFalse(self.call("takes",data,"editor")["inserted"])
+        self.assertEqual(self.call("takes?listen="+key)["wav"],data["wav"])
+        self.assertNotIn("source",self.call("takes",role="viewer")["items"][0])
+        with self.assertRaises(HTTPError) as denied:
+            self.call("takes?listen="+key,role="viewer")
+        self.assertEqual(denied.exception.code,403)
+        with self.db.tx() as c:
+            c.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('s','script','review','{}',1,1)")
+            draft=dict(shots=[dict(shot_id="a",start_ms=0,end_ms=100),dict(shot_id="b",start_ms=100,end_ms=500)])
+            c.execute("INSERT INTO production_draft_version(task_id,version,saved_at,draft) VALUES('s',1,1,?)",(store.pack(draft),))
+        binding=dict(action="bind",id=key,script_id="s",version=1,shot_id="a")
+        with self.assertRaises(HTTPError):
+            self.call("takes",binding)
+        self.call("takes",dict(binding,shot_id="b"))
+        self.assertEqual(len(self.call("takes")["items"][0]["bindings"]),1)
+        self.call("takes",dict(binding,shot_id="b",action="unbind"))
+        self.call("takes",dict(action="revoke",id=key))
+        with self.assertRaises(HTTPError):
+            self.call("takes?listen="+key)
+
     def test_navigation(self):
         self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
 
