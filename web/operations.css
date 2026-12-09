@@ -18,3 +18,5 @@
 .local-page article{padding:16px;border-top:1px solid var(--ops-line);overflow-wrap:anywhere}
 .local-page h3{margin:0 0 8px}
 @media(max-width:700px){.local-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.local-fields label{flex:1 1 42%}.local-page .intro{flex-wrap:wrap}.local-page .actions{flex-wrap:wrap}}
+
+.library-links,.library-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}.library-card{border:1px solid var(--line,#dbe2ed);border-radius:12px;padding:18px;min-width:0}.library-card-title h3{margin-top:0}.library-hook{font-size:1.1rem;font-weight:600}.library-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}.library-shot{min-width:0}.library-detail{max-width:100%}.library-detail small{overflow-wrap:anywhere}.library-card p{overflow-wrap:anywhere}@media(max-width:600px){.library-grid{grid-template-columns:1fr}.library-actions button{flex:1 1 130px}.library-detail fieldset{min-width:0}}

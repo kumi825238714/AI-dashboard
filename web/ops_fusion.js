@@ -39,7 +39,7 @@
     panel("已保存的参考视频",boxes.map(([box,label,path])=>
       `<a href="#${path}">${label}（${d.boxes[box].length}）</a>`).join(" · ")+
       ' · <a href="#videoSearch">寻找视频</a>'+hint("融合时每类可选一条。只保存来源和观察依据，素材使用权需另行核对。"))+
-    panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
+    panel("脚本库结构套用","<a href=\"#structureTemplates\">从冻结母版生成热点原创脚本</a> · <a href=\"#scripts\">查看脚本与账号结构推荐</a>")+panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
  }
  function act({key,data:d},action,id){
    if(action==="apply")return dialog("确认应用到选题",hint("将创作方案保存为新的原创表达，原版保留，已有关联脚本不自动重做。")+hint(d.items[id].brief)+selectedSources(d.items[id].references),

@@ -19,8 +19,11 @@ COLUMNS=("followers","views","likes","leads")
 
 
 def accounts(c):
-    return [dict(row,url=competitors.PROFILES[row["platform"]]+row["external_id"]) for row in
-            c.execute("SELECT * FROM ops_own_account ORDER BY created_at DESC")]
+    rows=[]
+    for row in c.execute("SELECT * FROM ops_own_account ORDER BY created_at DESC"):
+        prefix=competitors.PROFILES.get(row['platform']) or {'weibo':'https://weibo.com/u/'}.get(row['platform'])
+        rows.append(dict(row,url=prefix+row['external_id'] if prefix else None))
+    return rows
 
 
 def history(c,aid):

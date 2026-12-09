@@ -19,8 +19,8 @@ const sections=[
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"]]],
   ["短视频脚本库",[
-    ["structureTemplates","爆款结构模板","videoStructures","结构库","reports"],
-    ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],["scriptFavorites","优质脚本收藏","localOps"]]],
+    ["structureTemplates","爆款结构模板","localOps"],
+    ["originalScripts","原创脚本","localOps"],["scriptHistory","历史脚本","localOps"],["scriptFavorites","优质脚本收藏","localOps"]]],
   ["热点转原创",[
     ["hotspotReference","热点参考","topicAgent","","candidates"],["motionRef","动效参考","localOps"],
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],
@@ -33,6 +33,8 @@ const sections=[
     ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]]]
 ];
 const shortcuts=new Map(sections.flatMap(([,items])=>items.filter(([id])=>id).map(([id,label,target,,tab])=>[id,{label,target,tab}])));
+shortcuts.set("scripts",{label:"短视频脚本库",target:"localOps"});
+shortcuts.set("retrospective",{label:"内容复盘",target:"localOps"});
 const titles={...Object.fromEntries(groups.flatMap(([,routes])=>routes)),ai_all:"AI全网"};
 const videoDescriptions={all:"所有行业的热点视频",ai_all:"AI 技术、产品、应用与教学视频",education:"AI 课程、教程与培训视频"};
 const videoViews=new Set(Object.keys(videoDescriptions));
@@ -68,7 +70,7 @@ function safeLink(url,title){
   }catch{return "—";}
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
-function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page==="ai_all"?"centerAIAll":page;}
+function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page||(page==="scripts"&&window.LocalOps?.legacy(id))?id:page==="ai_all"?"centerAIAll":page;}
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
 function handles(id){return id==="referenceSearch"||id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}

@@ -37,6 +37,9 @@ def write(c,page,data,role):
     if role not in ("admin","editor") or page!="fusion":
         raise PermissionError("仅运营人员可保存融合方案")
     action=data.get("action")
+    if action=="apply_script_template":
+        from . import ops_script_library
+        return ops_script_library.write(c,'scriptLibrary',dict(data,action='apply'),role)
     if action=="apply":
         bid=text(data.get("id"),"方案")
         row=c.execute("SELECT * FROM ops_brief WHERE id=?",(bid,)).fetchone()
