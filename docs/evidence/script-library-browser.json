@@ -1,0 +1,140 @@
+{
+  "date": "2026-12-10",
+  "server": "http://127.0.0.1:18764",
+  "database": "/tmp/script-library-acceptance-2qmgsj8x/intelligence.sqlite",
+  "console_errors": [],
+  "checks": {
+    "desktop": [
+      {
+        "route": "#scripts",
+        "title": "短视频脚本库",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#structureTemplates",
+        "title": "爆款结构模板",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#originalScripts",
+        "title": "原创脚本",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#scriptHistory",
+        "title": "历史脚本",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#scriptFavorites",
+        "title": "优质脚本收藏",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#retrospective",
+        "title": "内容复盘",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      },
+      {
+        "route": "#fusion",
+        "title": "AI 融合创作",
+        "width": 1440,
+        "scrollWidth": 1440,
+        "error": null
+      }
+    ],
+    "mobile": [
+      {
+        "route": "#scripts",
+        "title": "短视频脚本库",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#structureTemplates",
+        "title": "爆款结构模板",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#originalScripts",
+        "title": "原创脚本",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#scriptHistory",
+        "title": "历史脚本",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#scriptFavorites",
+        "title": "优质脚本收藏",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#retrospective",
+        "title": "内容复盘",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      },
+      {
+        "route": "#fusion",
+        "title": "AI 融合创作",
+        "width": 390,
+        "scrollWidth": 390,
+        "error": null
+      }
+    ]
+  },
+  "final_counts": {
+    "raw_content": 548,
+    "video_structure_report": 7,
+    "library_asset": 3,
+    "cost_ledger": 5,
+    "datax_calls": 8
+  },
+  "imported_reports": [
+    {
+      "script_id": "fe8639c9ae43480eb2b6acbd07db67a5",
+      "title": "结构提炼 · AI小白必看！5分钟弄懂Skill！",
+      "report_id": "08a8ef1ac5484ab3aab1eea345a6736c",
+      "snapshot_id": 29
+    }
+  ],
+  "original_database_library_tables": [],
+  "tests": {
+    "command": "python3 -B -m unittest discover -s tests -v",
+    "passed": 365,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 57.916
+  },
+  "node_check": {
+    "web/ops_script_library.js": "passed",
+    "web/operations.js": "passed",
+    "web/dashboard14.js": "passed",
+    "web/ops_fusion.js": "passed",
+    "checks/dashboard14_browser.mjs": "passed"
+  }
+}

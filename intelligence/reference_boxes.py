@@ -142,8 +142,8 @@ def _template(c, data):
             raise ValueError("没有对应的已保存脚本版本")
         draft = json.loads(c.execute("SELECT draft FROM production_draft_version WHERE task_id=? AND version=?",
                                     (script_id, version)).fetchone()[0])
-        cid = row["content_id"]
         source = draft.get("source") or {}
+        cid = row["content_id"] or ((source.get("source_ids") or [None])[0])
         sid = source.get("snapshot_id")
         template = {"carrier_type":"script", "script_id":script_id, "script_version":version,
                     "source_template":dict(row), "script_plan":draft}

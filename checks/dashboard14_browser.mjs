@@ -139,7 +139,8 @@ try {
   if(opsTest){
     active='隔离业务页验收';
     await tab('Network.enable');
-    await tab('Emulation.setDeviceMetricsOverride',{width:412,height:890,deviceScaleFactor:1,mobile:true});
+    const opsWidth=Number(process.env.OPS_TEST_WIDTH||412);
+    await tab('Emulation.setDeviceMetricsOverride',{width:opsWidth,height:890,deviceScaleFactor:1,mobile:opsWidth<700});
     await tab('Page.navigate',{url:origin.href+'#videoCost'});
     await until('业务页面',async()=>{
       const result=await run(()=>[document.body?.dataset.passed,document.body?.dataset.problem]);

@@ -1,5 +1,5 @@
 """Local-only workbench routes. Each module uses the caller's database transaction."""
-from . import ops_costs, ops_ads, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry
+from . import ops_costs, ops_ads, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry, ops_script_library
 from .store import stamp
 
 MODULES = {
@@ -13,6 +13,7 @@ MODULES = {
     ops_optics: ('motion', 'lighting'),
     ops_industry: ('industries',),
     ops_costs: ("videoCost", "adCost", "roi"),
+    ops_script_library: ('scripts',),
 }
 ROUTES = {key: module for module, keys in MODULES.items() for key in keys}
 ASSETS = {"/operations.js", "/operations.css"} | {"/"+m.__name__.split(".")[-1]+".js" for m in MODULES}
@@ -25,6 +26,8 @@ def initialize(c):
 
 def handle(store, method, path, query, data, role):
     page = path.removeprefix("/api/ops/")
+    if page == 'scriptLibrary':
+        page = 'scripts'
     module = ROUTES.get(page)
     if module is None or method not in ("GET", "POST"):
         raise LookupError()

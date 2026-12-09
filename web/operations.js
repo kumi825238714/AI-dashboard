@@ -2,6 +2,7 @@
 window.LocalOps=(()=>{
   const pages=new Map();
   let current,seq=0;
+  const legacyLibraries=new Set();
   const path=key=>"ops/"+key;
   const button=(title,action,id="",cls="")=>`<button type="button" class="${cls}" data-local="${action}" data-key="${esc(id)}">${esc(title)}</button>`;
   const field=(title,name,value="",attrs="")=>`<label>${esc(title)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
@@ -16,6 +17,10 @@ window.LocalOps=(()=>{
     bindForm(f=>save(Object.fromEntries(new FormData(f)),f));
   }
   async function show(key,title){
+    if(legacyLibraries.has(key)){
+      S.page=key==="retrospective"?"retrospective":"scripts";
+      return Production14.section(S.page);
+    }
     const ticket=++seq,root=$("#workspace");
     if(!current||current.key!==key||current.role!==S.overview.role||!root.querySelector(".local-page")){
       current={key,title,query:{},role:S.overview.role};
@@ -23,11 +28,18 @@ window.LocalOps=(()=>{
     }
     const state=current;
     try{
-      const data=await api(path(key)+"?"+new URLSearchParams(state.query));
+      const library=window.ScriptLibrary?.pages.includes(key);
+      const data=await api(path(library?"scriptLibrary":key)+"?"+new URLSearchParams(library?{...state.query,view:key}:state.query));
+      if(library&&!data.taxonomy){
+        legacyLibraries.add(key);
+        S.page=key==="retrospective"?"retrospective":"scripts";
+        return Production14.section(S.page);
+      }
       if(ticket!==seq||S.page!=="localOps"||location.hash!=="#"+key)return;
       state.data=data;
       const [actions,body]=pages.get(key).render(state);
       root.innerHTML='<div class="local-page">'+intro(title,actions||"")+body+'</div>';
+      if(library&&key!=="scriptHistory")Studio1820.bindEntry("scripts",data.production,Production14.open);
       await window.ReferenceShelves?.render(root.firstElementChild,key);
     }catch(e){
       if(ticket===seq&&S.page==="localOps")root.innerHTML=intro(title)+`<p role="alert" class="error">读取失败 · ${esc(e.message)}</p>`+button("重试","refresh");
@@ -66,5 +78,5 @@ window.LocalOps=(()=>{
        !current.data||!document.querySelector("#workspace .local-page")||$("#modal").open)return;
     return pages.get(key).act(current,key==="voiceAnalysis"?"annotate":"add",id);
   }
-  return {define,show,editing,update,openObservation,button,field,pick,hint,filters,stats,pager,dialog,post};
+  return {define,show,editing,update,openObservation,button,field,pick,hint,filters,stats,pager,dialog,post,legacy:key=>legacyLibraries.has(key)};
 })();

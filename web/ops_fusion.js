@@ -39,7 +39,7 @@
     panel("已保存的参考视频",boxes.map(([box,label,path])=>
       `<a href="#${path}">${label}（${d.boxes[box].length}）</a>`).join(" · ")+
       ' · <a href="#videoSearch">寻找视频</a>'+hint("融合时每类可选一条。只保存来源和观察依据，素材使用权需另行核对。"))+
-    panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
+    panel("脚本库结构套用","<a href=\"#structureTemplates\">从冻结母版生成热点原创脚本</a> · <a href=\"#scripts\">查看脚本与账号结构推荐</a>")+panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
  }
  function legacyAct({key,data:d},action,id){
    if(action==="apply")return dialog("确认应用到选题",hint("将创作方案保存为新的原创表达，原版保留，已有关联脚本不自动重做。")+hint(d.items[id].brief)+selectedSources(d.items[id].references),
@@ -143,8 +143,10 @@
      <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}">${v}</button>`).join("")}</div>
      <div class="original-stage" role="tabpanel">${stageBody(p,stage)}</div></section>`:
      `<div class="original-empty"><h2>每条视频，一个独立项目</h2><p>同一热点可同时尝试不同受众、时长和创作方式。选择项目查看配方、脚本、分镜、交付与发布回执。</p></div>`;
-   return filters(pick("项目状态","status",{"":"全部状态",...states},q.status||""))+
-     `<div class="original-workspace"><aside class="original-projects" aria-label="原创项目看板"><h2>原创视频项目 · ${filtered.length}</h2>${cards||hint("还没有匹配的项目。新建项目，或从四维参考框开始。")}</aside>${detail}</div>`;
+   return (!canWrite()?hint("当前为「只读查看」角色，新建和编辑按钮已隐藏。请点击右上角「切换角色」并选择本机 data/access.json（内容运营或管理员）登录。"): "")+
+     filters(pick("项目状态","status",{"":"全部状态",...states},q.status||""))+
+     `<div class="original-workspace"><aside class="original-projects" aria-label="原创项目看板"><h2>原创视频项目 · ${filtered.length}</h2>${cards||hint("还没有匹配的项目。新建项目，或从四维参考框开始。")}</aside>${detail}</div>`+
+     panel("脚本库结构套用",'<a href="#structureTemplates">从冻结母版生成热点原创脚本</a> · <a href="#scripts">查看脚本与账号结构推荐</a>');
  }
  function render(state){
    if(state.key==="motionRef")return legacyRender(state);

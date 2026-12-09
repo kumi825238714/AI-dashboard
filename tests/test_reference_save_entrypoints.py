@@ -134,7 +134,7 @@ window.addEventListener('load',async()=>{
     document.querySelector('#modal .agent-report [data-reference-save]').click();await until(()=>document.querySelector('.ref-save-form'),'报告弹窗');
     assert(document.querySelector('.ref-save-form [value="structure"]').checked&&document.querySelector('.ref-save-form [value="motion"]').disabled,'报告仅允许结构');close();document.querySelector('#modal').close();
     for(const key of ['scripts','scriptHistory','scriptFavorites']){
-      await nav(key,'#workspace table');await until(()=>document.querySelector('#workspace [data-reference-save]'),key+' 无侵入入口');
+      await nav(key,'#workspace table, #workspace .library-grid');await until(()=>document.querySelector('#workspace [data-reference-save]'),key+' 无侵入入口');
       document.querySelector('#workspace [data-reference-save]').click();await until(()=>document.querySelector('.ref-save-form'),key+' 弹窗');
       assert(document.querySelector('.ref-save-form [value="structure"]').checked,'脚本预选结构');close();
     }
