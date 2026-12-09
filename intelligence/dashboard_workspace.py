@@ -106,7 +106,7 @@ def read(c,path,query):
     if bits[:3] == ["api","dashboard","events"] and len(bits) in (4,5):
         event = bits[3]
         if len(bits)==4:
-            if set(query) - {"view","window","platform","listing_window"} or any(len(v)!=1 for v in query.values()):
+            if set(query) - {"view","window","platform","listing_window","video_id"} or any(len(v)!=1 for v in query.values()):
                 raise ValueError("详情筛选条件重复或不受支持")
             filters = {k:v[0] for k,v in query.items()}
             result = dashboard14.detail(c,event,**filters)
@@ -154,11 +154,20 @@ def write(store,method,path,data,role):
     bits = path.strip("/").split("/")
     if role not in ("editor","admin"):
         raise PermissionError("此操作需要内容运营权限")
+    if method=="POST" and len(bits)==5 and bits[2]=="video-tasks" and bits[4]=="run":
+        from . import video_collection
+        if role!="admin":
+            raise PermissionError("仅管理员可以执行已审批的视频采集任务")
+        if data:
+            raise ValueError("执行时不能修改已审批的采集参数")
+        return video_collection.run_approved(store,bits[3])
     if method == "POST" and path == "/api/dashboard/collect-videos":
-        from . import jobs, video_scope
-        if set(data) != {"view"} or data["view"] not in video_scope.SCOPES:
+        from . import jobs, video_collection, video_scope
+        if set(data) - {"view","platform","sort"} or data.get("view") not in video_scope.SCOPES:
             raise ValueError("请选择视频采集范围")
-        return jobs.run_free(store, "collect", {"platform":"bilibili","scope":"hot","video_scope":data["view"]})
+        if set(data) == {"view"}:  # Existing clients request only the free Bilibili feed.
+            return jobs.run_free(store, "collect", {"platform":"bilibili","scope":"hot","video_scope":data["view"]})
+        return video_collection.collect(store,data["view"],data.get("platform","bilibili"),data.get("sort","heat"))
     try:
         with store.tx() as c:
             if bits[2:3] == ["presets"]:

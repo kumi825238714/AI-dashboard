@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from intelligence import dataxapi, douyin, jobs, store, video_collection, xiaohongshu
+from intelligence import dashboard_workspace, dataxapi, douyin, jobs, store, video_collection, xiaohongshu
 
 
 class VideoCollectionTests(unittest.TestCase):
@@ -63,6 +63,30 @@ class VideoCollectionTests(unittest.TestCase):
                             self.assertEqual(params["query"], "AI")
         with self.assertRaises(ValueError):
             douyin.datax_request(dict(scope="keyword", query="AI", sort="most_comments"))
+
+    def test_only_admin_can_run_the_exact_previously_approved_video_task_once(self):
+        task = video_collection.collect(self.db,"education","douyin","shares")["results"][0]["task"]
+        path = "/api/dashboard/video-tasks/"+task+"/run"
+        def run(role="admin", data=None):
+            return dashboard_workspace.write(self.db,"POST",path,data or {},role)
+        with self.assertRaises(PermissionError):
+            run()
+        with self.db.tx() as c:
+            jobs.review(c, task, True)
+            other = jobs.create(c,"collect",dict(platform="bilibili",scope="hot"))
+        with self.assertRaises(PermissionError):
+            run("editor")
+        with self.assertRaises(ValueError):
+            run(data={"sort":"heat"})
+        result=dict(status="success",source_url="https://example.org",response={},items=[])
+        with patch.object(jobs,"collect",return_value=result) as mock:
+            self.assertEqual(run()["state"],"success")
+            with self.assertRaises(ValueError):
+                run()
+            self.assertEqual(mock.call_count,1)
+            self.assertEqual(mock.call_args.args[1],task)
+        with self.db.connect() as c:
+            self.assertEqual(c.execute("SELECT state FROM tasks WHERE id=?",(other,)).fetchone()[0],"queued")
 
     def test_pending_work_is_reused_across_double_clicks_and_approval(self):
         def request():

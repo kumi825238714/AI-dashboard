@@ -309,6 +309,31 @@ try {
     assert(counts.all>=counts.ai_all&&counts.ai_all>=counts.education,'视频范围应逐级包含');
     await nav('overview');return counts;
   },{reader:true});
+  await stage('各平台独立前20与五种排序',async()=>{
+    await nav('centerAll');await ready('.hot-list[data-ranking=heat]');
+    const stats={};
+    for(const sort of ['likes','shares','comments','growth','heat']){
+      await set('#ops-sort',sort);
+      await ready('.hot-list[data-ranking="'+sort+'"]');
+      const res=await run(async key=>{
+        const resp=await fetch('/api/dashboard/export?view=all&sort='+key,{headers:{'X-Local-Dashboard':'view'}});
+        const data=await resp.json();
+        return data.boards.map(b=>{
+          const rows=data.items.filter(r=>r.ranking.platform===b.platform);
+          const cards=[...document.querySelectorAll('[data-board="'+b.platform+'"] tr[data-work]')];
+          return {platform:b.platform,count:cards.length,ok:cards.length===Math.min(20,b.eligible)&&cards.length===rows.length&&
+            rows.every((row,i)=>row.ranking.sort===key&&row.ranking.rank===i+1&&Number.isFinite(row.ranking.value)&&
+              (!i||rows[i-1].ranking.value>=row.ranking.value)&&row.video_id===cards[i].dataset.work&&
+              Number(cards[i].querySelector('.ops-rank-number').textContent)===i+1)};
+        });
+      },sort);
+      assert(res.length===3&&res.every(b=>b.ok),'平台排名或导出不一致 '+sort);
+      stats[sort]=Object.fromEntries(res.map(b=>[b.platform,b.count]));
+    }
+    await click('[data-ops=board][data-id=bilibili]');
+    await until('定位到 B 站榜单',()=>run(()=>document.querySelector('[data-board=bilibili] tr')?.getAttribute('aria-selected')==='true'));
+    await nav('overview');return stats;
+  },{reader:true});
   if(readerOnly)await stage('游客访问原有 20 个页面',async()=>{
     for(const page of originalPages)await nav(page);
     return {pages:originalPages.length};
@@ -346,7 +371,7 @@ try {
   let allIds, exportCount, presetId;
   const presetName='浏览器验收 · '+new Date().toISOString();
   await stage('25 条分页与完整筛选导出',async()=>{
-    await nav('all');await ready('.ops-rank tr[data-event]');
+    await nav('overview');await ready('.ops-rank tr[data-event]');
     const first=await rows();assert.equal(first.length,25);
     await click('[data-ops="next"]');
     const second=await until('下一页',async()=>{const ids=await rows();return ids.length&&ids[0]!==first[0]&&ids});
@@ -413,7 +438,7 @@ try {
       const candidates=await rows();
       let found=false;
       for (const id of candidates){
-        await click('[data-ops=detail][data-id="'+id+'"]');
+        await click('tr[data-event="'+id+'"] [data-ops=detail]');
         await click('[data-ops=produce][data-id="'+id+'"]');await ready('#prod-panel');
         if(await canStart()){eventId=id;found=true;break}
         await click('#close');

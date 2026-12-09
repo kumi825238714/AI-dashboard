@@ -17,6 +17,8 @@ class HotspotCollectionTests(unittest.TestCase):
             {"bvid":"BV1PwxK64E8s", "title":"人工智能行业融资新闻"},
             {"bvid":"BV1aa411V7hB", "title":"零基础学习 ChatGPT 教程"},
         ]}}
+        for record in self.feed["data"]["list"]:
+            record["stat"] = {"like":10,"share":5}
 
     def test_scoped_collectors_filter_before_storage_and_keep_original_evidence(self):
         with self.db.tx() as c:
@@ -71,11 +73,11 @@ class HotspotCollectionTests(unittest.TestCase):
             self.assertEqual([(r["videos"][0]["ranking_position"],r["last_seen"]) for r in rows],
                              [(i,data["observed_at"]) for i in (1,2,3)])
 
-    def test_free_route_rejects_paid_scope_invalid_params_and_concurrent_requests(self):
+    def test_route_rejects_invalid_params_and_concurrent_requests(self):
         path = "/api/dashboard/collect-videos"
         with self.assertRaises(PermissionError):
             dashboard_workspace.write(self.db,"POST",path,{"view":"all"},"viewer")
-        for body in ({},{"view":"abc"},{"view":"education","platform":"douyin"}):
+        for body in ({},{"view":"abc"},{"view":"education","platform":"webintel"},{"view":"all","sort":"unknown"}):
             with self.assertRaises(ValueError):
                 dashboard_workspace.write(self.db,"POST",path,body,"editor")
         with self.assertRaises(ValueError):

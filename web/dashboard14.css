@@ -171,3 +171,16 @@ button.primary:hover,button.ops-accent:hover{background:#18543f;color:white}
 .ops-score-evidence{margin:4px 0}.ops-score-evidence summary{font-size:12px;font-weight:600;color:var(--ops-accent)}
 .ops-score-proof{display:grid;gap:3px;margin:5px 0;padding:5px 7px;border-left:2px solid var(--border);min-width:120px;white-space:normal}
 .ops-score-proof small{color:var(--muted)}.ops-score-proof blockquote{margin:0;overflow-wrap:anywhere;font-size:13px}.ops-score-proof a,.ops-score-proof button{font-size:12px}
+
+/* Hotspot rankings restart at 1 within each platform. */
+.hot-board-guide{padding:10px 14px;border-bottom:1px solid var(--ops-line)}
+.hot-board-guide p{font-size:12px;line-height:1.6;margin:7px 0 0;color:var(--muted)}
+.hot-board-guide b{font-variant-numeric:tabular-nums;color:var(--ops-accent);padding-left:4px}
+.hot-board-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:8px 14px;
+  position:sticky;top:0;z-index:2;background:var(--ops-subtle);border-block:1px solid var(--ops-line);font-size:13px}
+.hot-board-heading span{font-size:12px;color:var(--muted)}
+.hot-list [data-board] .ops-rank-number{font-size:15px;text-align:center;color:var(--ops-accent);font-weight:600}
+.hot-list [data-board] .hot-heading{flex-wrap:wrap;gap:2px 10px}
+.hot-list [data-board] .ops-row-title{flex:1 1 240px}
+.hot-list [data-board] .hot-heading span{white-space:normal}
+.hot-list [data-board] .ops-empty{padding:12px}

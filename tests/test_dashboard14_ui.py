@@ -81,6 +81,13 @@ window.fetch=async(url,opts={})=>{
     indicators:{platform_heat:{value:15,reason:'平台内样本',evidence:[{...source,url:source.original_url,sample_size:3}]}},confidence:0.4},sources:[source,{...source,original_url:'javascript:alert(1)'}],
     real_questions:[],trend:[{platform:'bilibili',metric:'views',growth_percentile:0,
     native_percentile:80,points:[{at:20,value:0,evidence_id:'e'}]}]};
+  if(k==='dashboard'&&['all','education','ai_all'].includes(p.get('view'))){
+    result.options={...options,sorts:['heat','likes','shares','comments','growth']};
+    result.boards=[{platform:'bilibili',candidates:2,eligible:2,count:2,limit:20}];
+    result.video_total=2;result.total=2;result.sort='heat';
+    result.items=record.videos.map((v,i)=>({...record,title:v.title,video_id:v.content_id,videos:[v],
+      ranking:{platform:'bilibili',rank:i+1,sort:'heat',fields:['likes','comments','favorites','shares'],value:95-i}}));
+  }
   return {ok:true,status:200,json:async()=>result};
 };
 window.addEventListener('load',async()=>{
@@ -145,7 +152,7 @@ window.addEventListener('load',async()=>{
       check(cards.length===2&&first.querySelector('a').href===source.original_url&&first.querySelector('a').target==='_blank'&&
         first.querySelector('a').rel.includes('noopener')&&!second.querySelector('a')&&!first.querySelector('img'),'原始链接和安全回退');
       check(first.textContent.includes('原发布者 <img>')&&first.textContent.includes('哔哩哔哩')&&first.textContent.includes('2026/7/2')&&
-        first.textContent.includes('隔离证据')&&second.textContent.includes('另一条原视频'),'视频发布信息及上海时间');
+        first.closest('tr').textContent.includes('隔离证据')&&second.closest('tr').textContent.includes('另一条原视频'),'视频发布信息及上海时间');
       check([...first.querySelectorAll('dt')].map(x=>x.textContent).join()==='曝光量,播放量,点赞量,转发量,评论量,收藏量','视频指标');
       check([...first.querySelectorAll('dd')].map(x=>x.textContent).join()==='暂无数据,0,81,7,3,4'&&
         second.querySelector('[data-metric=impressions]').textContent==='123'&&second.querySelector('[data-metric=views]').textContent==='暂无数据','独立计数');
@@ -153,10 +160,11 @@ window.addEventListener('load',async()=>{
       const collect=btn('collect-videos');
       collect.click();
       await wait(()=>!collect.isConnected&&one('#ops-detail h3'));
-      check(writes.some(([path,method,body])=>path==='dashboard/collect-videos'&&method==='POST'&&body.view===view),'按当前范围采集 '+key);
+      check(writes.some(([path,method,body])=>path==='dashboard/collect-videos'&&method==='POST'&&body.view===view&&body.platform==='all'&&body.sort==='heat'),'按当前范围采集 '+key);
       check(calls.some(([path,q])=>path==='dashboard/events/ev'&&new URLSearchParams(q).get('view')===view),'详情范围 '+key);
     }
-    check(!document.querySelector('[name=content_type]')&&one('[data-video-total]').textContent.includes('52 条视频'),'视频范围及统计');
+    check(!document.querySelector('[name=content_type]')&&one('[data-video-total]').textContent.includes('2 条视频'),'视频范围及统计');
+    check(one('#ops-sort').options.length===5&&one('[data-ops=board]').textContent.includes('2 / 20'),'五种榜单和平台数量');
     await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网','原有地址与快捷入口切换');
     await action('nav','tokenUsage');
     check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');

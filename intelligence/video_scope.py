@@ -33,17 +33,18 @@ DEVICE_LABEL = rule(r"\bAI\b\s*(?:全景|智能)?(?:笔记本|游戏本|相机|�
 CHARACTER_NAME = rule(r"\bAI\b(?:娘|酱|君|桑|姬)")
 GENERIC_AI = rule(r"\bAI\b|人工智能")
 PRODUCT = rule(r"\b(?:GPT[- ]?\d+(?:\.\d+)?[a-z]|ChatGPT[- ]?\d+(?:\.\d+)?|"
-               r"Anthropic|Midjourney|Stable Diffusion|ComfyUI|NotebookLM|Vibe Coding|prompt engineering|RAG)\b|"
+               r"Anthropic|Midjourney|Stable Diffusion|ComfyUI|NotebookLM|WorkBuddy|Vibe Coding|prompt engineering|RAG)\b|"
                r"提示词工程|提示词(?:教程|技巧|写法)|豆包(?:插件|工作|智能体)|(?:使用|上手|玩转|学习)豆包")
 SUBJECT = rule("|".join(p.pattern for p in (AI, CAPABILITY, CODEX, MODEL_NAMES, PRODUCT)))
 LESSON = rule(r"教培|从零(?:开始)?(?:学|上手|用)|(?:快速|新手|入门|带你|到)上手|实操|实训|实战|"
               r"(?:使用|操作|绘画|剪辑|编程|提问|提示词)技巧|"
               r"掌握|讲透|弄懂|搞懂|带你(?:做|用|学)|(?:0|零)基础|什么是|"
-              r"(?:如何|怎么)(?:使用|用|让|学习|学会|搭建|部署|安装|配置)|"
+              r"(?:如何|怎么)(?:使用|用|让|学习|学会|搭建|部署|安装|配置|将|把)|"
               r"(?:AI\b|人工智能)\s*(?:课|通识课|教育|学习路线|学习方法|自学|研修|公开课)|"
               r"\b(?:learn|bootcamp|masterclass|hands.on training)\b")
 FOLLOW_UP = rule(r"^(?:(?:本期|这期|本视频|视频中|本节|带你|[一二三四五六七八九十0-9]+分钟).{0,12})?"
-                 r"(?:手把手|教你|教会你|讲透|弄懂|搞懂|演示如何)")
+                 r"(?:手把手|教你|教会你|讲透|弄懂|搞懂|演示如何|附(?:完整|详细|操作|图文|视频|[a-z0-9. -]){0,16}教程|"
+                 r"(?:一个|一套|一份)(?:完整|详细)?教程)")
 REFERENCE = rule(r"(?:如何|怎么)(?:实现|做到|操作|配置)|具体(?:步骤|操作)|这个方法")
 NEWS = rule(r"新闻|融资|行业(?:报告|动态|研报)|政策解读|市场(?:规模|前景|分析)|(?:模型|AI)\s*学会了")
 

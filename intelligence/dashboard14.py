@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 
-from . import hotspot_video, hotspots, quality, value_scoring, value_signals, video_scope
+from . import catalog, hotspot_video, hotspots, quality, value_scoring, value_signals, video_scope, video_ranking
 from .store import config, keywords, stamp
 
 
@@ -147,7 +147,7 @@ def _item(card, score, history, rates, terms, meta, bodies):
             last = points[-1] if points else {}
             video = hotspot_video.card(cid, ref["platform"], ref["external_id"], body, last.get("metrics", {}))
             scope = video_scope.classify_video(body)
-            videos.append(dict(video, scope=scope, is_ai=scope!="all", first_seen=ref["first_seen"],
+            videos.append(dict(video, external_id=ref["external_id"], scope=scope, is_ai=scope!="all", first_seen=ref["first_seen"],
                                ranking_position=last.get("analysis",{}).get("ranking_position"),
                                observed_at=last.get("at"), snapshot_id=last.get("snapshot_id"),
                                evidence_id=last.get("evidence_id")))
@@ -222,11 +222,12 @@ def _potential(row):
             and bool(row["growth"] and row["growth"]["change"] > 0))
 
 
-def _select_videos(row, view, platform, since=None):
+def _select_videos(row, view, platform, since=None, video_id=None):
     # A manually merged event may contain unrelated works and even articles.
     # Apply the same boundary to the list, its counts, exports and the drawer.
     selected = [v for v in row["videos"] if video_scope.matches(view, v["scope"])
                 and platform in (None, "", "all", v["platform"])
+                and (not video_id or video_id==v["content_id"])
                 and (since is None or (v["observed_at"] is not None and v["observed_at"] >= since))]
     if not selected:
         return False
@@ -270,11 +271,48 @@ def _positive_page(value):
     return number
 
 
+def _platform_boards(rows, history, since, platform, sort, q):
+    """Rank videos after filters, before pagination. Each platform has its own quota."""
+    platforms = catalog.PLATFORMS if platform in (None, "", "all") else (platform,)
+    groups = {p:[] for p in platforms}
+    counts = Counter()
+    for row in rows:
+        for video in row["videos"]:
+            p, cid = video["platform"], video["content_id"]
+            if p not in groups:
+                continue
+            if q and q not in " ".join([video["title"] or "", video["author"] or "", *row["keywords"],
+                                         *row["industry_categories"]]).casefold():
+                continue
+            counts[p] += 1
+            points = history.get(cid, [])
+            previous = points[-2] if len(points)>1 and points[-2]["at"]>=since else None
+            measure = video_ranking.measure(sort,video["metrics"],video["observed_at"],previous)
+            if not measure or not video["original_url"]:
+                continue
+            key = video_ranking.order(measure,video["observed_at"],video["ranking_position"],video["external_id"])
+            groups[p].append((key, row, video, measure))
+    selected, boards = [], []
+    for p, candidates in groups.items():
+        top = sorted(candidates, key=lambda v:v[0])[:video_ranking.LIMIT]
+        boards.append(dict(platform=p, candidates=counts[p], eligible=len(candidates), count=len(top),
+                           limit=video_ranking.LIMIT))
+        for rank, (_, row, video, measure) in enumerate(top,1):
+            selected.append(dict(row, videos=[video], video_id=video["content_id"], title=video["title"],
+                                 first_seen=video["first_seen"], last_seen=video["observed_at"], platforms=[p],
+                                 ranking=dict(measure,sort=sort,rank=rank,platform=p)))
+    return selected, boards
+
+
 def list_view(c, filters, *, export=False):
     filters = dict(filters)
     view, window = filters.get("view") or "overview", filters.get("window") or "all"
-    sort = filters.get("sort") or {"rising":"growth", "all":"newest", "ai_all":"newest", "education":"relevance"}.get(view,"score")
-    if view not in VIEWS or sort not in SORTS or window not in WINDOWS:
+    videos_only = view in video_scope.SCOPES
+    sorts = video_ranking.SORTS if videos_only else SORTS
+    sort = filters.get("sort") or ("heat" if videos_only else "growth" if view=="rising" else "score")
+    if videos_only and sort in SORTS and sort not in sorts:
+        sort = "heat"  # Filters saved before video boards used event scores.
+    if view not in VIEWS or sort not in sorts or window not in WINDOWS:
         raise ValueError("未知视图、排序或时间范围")
     for field, choices in (("category", tuple("ABCDE")), ("quality",QUALITIES), ("lifecycle",LIFECYCLES),
                            ("platform",PLATFORMS), ("content_type",("video",))):
@@ -291,11 +329,13 @@ def list_view(c, filters, *, export=False):
             raise ValueError("最低分须为 0 至 100")
     else:
         minimum = None
-    now, since, _, _, dataset = _dataset(c,window)
+    now, since, history, _, dataset = _dataset(c,window)
     all_rows = [row for row, _, _ in dataset]
     options = {"platforms":sorted({p for row in all_rows for p in row["platforms"]}),
                "categories":list("ABCDE"), "lifecycles":sorted({r["lifecycle"] for r in all_rows}),
-               "qualities":list(QUALITIES), "windows":list(WINDOWS), "sorts":list(SORTS)}
+               "qualities":list(QUALITIES), "windows":list(WINDOWS), "sorts":list(sorts)}
+    if videos_only:
+        options["platforms"] = list(catalog.PLATFORMS)
     q = str(filters.get("q") or "").strip().casefold()
     rows = []
     platform = filters.get("platform")
@@ -314,16 +354,16 @@ def list_view(c, filters, *, export=False):
             continue
         if minimum is not None and (row["total_score"] is None or row["total_score"] < minimum):
             continue
-        if q and q not in " ".join([row["title"] or "", *row["keywords"], *row["industry_categories"],
+        if not videos_only and q and q not in " ".join([row["title"] or "", *row["keywords"], *row["industry_categories"],
                                     *(v["title"] or "" for v in row["videos"])]).casefold():
             continue
         rows.append(row)
-    key = SORTS[sort]
-    def ordering(row):
-        rank = min((v["ranking_position"] for v in row["videos"] if type(v["ranking_position"]) is int),
-                   default=math.inf) if view in video_scope.SCOPES else math.inf
-        return row[key] is None, -(row[key] or 0), -(row["last_seen"] or 0), rank, row["id"]
-    rows.sort(key=ordering)
+    boards = []
+    if videos_only:
+        rows, boards = _platform_boards(rows,history,since,platform,sort,q)
+    else:
+        key = SORTS[sort]
+        rows.sort(key=lambda r:(r[key] is None,-(r[key] or 0),-(r["last_seen"] or 0),r["id"]))
     today = _start("today",now)
     kpis = {"total":len(rows), "today":sum(r["first_seen"] >= today for r in rows),
             "today_education":sum(r["category"]=="A" and r["first_seen"] >= today for r in rows),
@@ -334,16 +374,17 @@ def list_view(c, filters, *, export=False):
         counts = Counter(v for r in rows for v in (r["platforms"] if key=="platform" else [r[key]]) if v is not None)
         distribution[key] = [{"label":v,"count":n} for v,n in sorted(counts.items(), key=lambda t:(-t[1],t[0]))]
     days = Counter(datetime.fromtimestamp(r["first_seen"],SHANGHAI).date().isoformat() for r in rows if r["first_seen"] >= since)
-    pages = max(1, (len(rows)+PAGE_SIZE-1)//PAGE_SIZE)
+    page_size = video_ranking.LIMIT * len(boards) if videos_only else PAGE_SIZE
+    pages = max(1, (len(rows)+page_size-1)//page_size)
     page = min(page,pages)
-    return {"items":rows if export else rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE], "total":len(rows),"page":page,
+    return {"items":rows if export else rows[(page-1)*page_size:page*page_size], "total":len(rows),"page":page,
             "video_total":sum(len(row["videos"]) for row in rows),
-            "pages":pages, "page_size":PAGE_SIZE, "kpis":kpis, "distribution":distribution,
+            "boards":boards, "sort":sort, "pages":pages, "page_size":page_size, "kpis":kpis, "distribution":distribution,
             "trend":[{"date":d,"count":v} for d,v in sorted(days.items())], "options":options,
             "growth_version":GROWTH_VERSION}
 
 
-def detail(c,event_id,window="7d",*,view="overview",platform=None,listing_window="all"):
+def detail(c,event_id,window="7d",*,view="overview",platform=None,listing_window="all",video_id=None):
     if view not in VIEWS or platform not in (None,"","all",*PLATFORMS) or listing_window not in WINDOWS:
         raise ValueError("未知视图、平台或时间范围")
     now, since, history, rates, dataset = _dataset(c,window,event_id)
@@ -351,7 +392,7 @@ def detail(c,event_id,window="7d",*,view="overview",platform=None,listing_window
     selected = None
     if view in video_scope.SCOPES:
         cutoff = _start(listing_window, now) if listing_window != "all" else None
-        if not _select_videos(row, view, platform, cutoff):
+        if not _select_videos(row, view, platform, cutoff, video_id):
             raise LookupError()
         selected = {v["content_id"] for v in row["videos"]}
     sources, trend = [], []

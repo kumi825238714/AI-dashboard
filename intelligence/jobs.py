@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from urllib import parse, request
 
-from . import catalog, insights, model
+from . import catalog, insights, model, video_ranking
 from .store import SHANGHAI, config, day, digest, keywords, log, pack, reserve, stamp, uid
 
 REPORTS = ("trend","market","topics","daily")
@@ -46,6 +46,8 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind in ("collect","import"):
         if data.get("platform") not in (*catalog.PLATFORMS, "webintel"):
             raise ValueError("请选择支持的平台")
+        if "video_sort" in data and ("video_scope" not in data or data["video_sort"] not in video_ranking.SORTS):
+            raise ValueError("请选择有效的视频范围与排序")
         if "video_scope" in data:
             from .video_scope import SCOPES
             if (kind != "collect" or data.get("scope") not in ("hot","keyword")
@@ -294,6 +296,40 @@ def track(c,row,cfg):
         create(c,"collect",{"platform":row["platform"],"scope":"snapshot","target":row["external_id"],"tracking_hour":hour},
                dedup=f"track:{row['id']}:{hour}",due=(row["discovered"] or row["first_seen"])+3600*hour)
 
+def _top_videos(c, platform, candidates, sort):
+    """After validation, rank distinct works. Keep the complete source response as evidence."""
+    from .hotspot_video import permalink
+    ranked, baseline, seen = [], [], set()
+    for entry in candidates:
+        obj, ext, at, metrics = entry
+        if ext in seen or not permalink(platform, ext, obj):
+            continue
+        seen.add(ext)
+        previous = None
+        if sort == "growth":
+            row = c.execute("""SELECT s.id,s.at,s.metrics FROM raw_content r
+                JOIN metric_snapshot s ON s.content=r.id JOIN source_evidence e ON e.id=s.evidence
+                JOIN collection_status cs ON cs.evidence=e.id AND cs.task=e.task
+                WHERE r.platform=? AND r.external_id=? AND s.at<? AND cs.status IN ('success','partial')
+                AND e.source_url IS NOT NULL ORDER BY s.at DESC LIMIT 1""",(platform,ext,at)).fetchone()
+            if row:
+                previous = dict(at=row["at"],metrics=json.loads(row["metrics"]),snapshot_id=row["id"])
+        measured = video_ranking.measure(sort,metrics,at,previous)
+        group = ranked
+        if not measured and sort == "growth":
+            # Reserve otherwise empty slots for a first observation, never a fictitious growth value.
+            measured = video_ranking.measure("heat",metrics,at)
+            group = baseline
+        if measured:
+            key = video_ranking.order(measured,at,(obj.get("analysis") or {}).get("ranking_position"),ext)
+            group.append((key,entry))
+    selected = sorted(ranked)[:video_ranking.LIMIT]
+    selected += sorted(baseline)[:video_ranking.LIMIT-len(selected)]
+    positions = {entry[1]:dict(sort=sort,rank=i if i<=len(ranked) else None)
+                 for i,(_,entry) in enumerate(selected,1)}
+    return [entry for _,entry in selected], positions
+
+
 def record_collection(c,task,data,result,cfg):
     status=result["status"]
     if status not in ("success","partial","blocked","failed"):
@@ -313,6 +349,7 @@ def record_collection(c,task,data,result,cfg):
     scope_filter=data.get("video_scope")
     if scope_filter:
         from .video_scope import classify_video, matches
+    candidates = []
     for obj in result.get("items",[]):
         if not obj:
             skipped+=1
@@ -345,8 +382,16 @@ def record_collection(c,task,data,result,cfg):
         except (ValueError,TypeError):
             skipped+=1
             continue
+        candidates.append((obj, str(ext), item_at, metrics))
+
+    ranking = {}
+    if scope_filter:
+        candidates, ranking = _top_videos(c, p, candidates, data.get("video_sort", "heat"))
+    for obj, ext, item_at, metrics in candidates:
         analysis=obj.get("analysis") or {}
         raw=obj.get("raw")
+        if scope_filter:
+            analysis = dict(analysis, video_board=ranking[ext])
         meta={k:v for k,v in obj.items() if k not in ("analysis","raw","metrics")}
         for key in ("views","likes","comments","favorites","shares","followers"):
             metrics.setdefault(key,None)
@@ -397,7 +442,10 @@ def record_collection(c,task,data,result,cfg):
         count+=1
     message=result.get("message","")
     if scope_filter and status in ("success","partial"):
-        message+=f"；范围外 {filtered} 条，新增 {count} 条视频快照"
+        ranked = sum(r["rank"] is not None for r in ranking.values())
+        message+=f"；范围外 {filtered} 条，入榜 {ranked}/{video_ranking.LIMIT}，新增 {count} 条视频快照"
+        if len(ranking)>ranked:
+            message+=f"（含 {len(ranking)-ranked} 条增长基线）"
     if skipped:
         status="partial" if len(result.get("items",[]))>skipped+filtered else "failed"
         message+=f"；字段校验拒绝 {skipped} 条"
@@ -406,7 +454,7 @@ def record_collection(c,task,data,result,cfg):
     if count:
         from . import events
         events.rebuild(c, cfg)
-    return status,{"snapshots_added":count,"received":len(result.get("items",[])),"filtered":filtered,
+    return status,{"snapshots_added":count,"ranked":sum(r["rank"] is not None for r in ranking.values()),"received":len(result.get("items",[])),"filtered":filtered,
                    "message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
 
 def collect(store,task,kind,data,cfg,terms,fetch):

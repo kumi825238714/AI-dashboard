@@ -45,9 +45,10 @@ const categories={A:"A · 直接教培",B:"B · 模型与工具",C:"C · 技术�
 const periods={all:"所有时间",today:"今日", "1d":"近 24 小时","7d":"近 7 天","30d":"近 30 天"};
 const qualities={fresh:"新鲜",stale:"待更新",partial:"部分可用",failed:"失败"};
 const sortNames={score:"综合分",growth:"增长百分位",relevance:"教培相关度",demand:"学习需求",newest:"最近观测",confidence:"置信度"};
+const videoSortNames={heat:"综合热度",likes:"点赞量",shares:"转发量",comments:"评论量",growth:"热度增长"};
 const metricNames={views:"播放",likes:"点赞",favorites:"收藏",shares:"分享",comments:"评论",coins:"投币",danmaku:"弹幕",followers:"粉丝",reposts:"转发"};
 const defaultFilters={platform:"",window:"all",q:"",category:"",lifecycle:"",min_score:"",quality:"",sort:"score",content_type:""};
-const preferredSort={all:"newest",ai_all:"newest",rising:"growth",education:"relevance",demand:"demand"};
+const preferredSort={all:"heat",ai_all:"heat",rising:"growth",education:"heat",demand:"demand"};
 const state={filters:{...defaultFilters},page:1,view:"",active:"",tab:"detail",data:null,detail:null,presets:[],epoch:0,detailEpoch:0,drawerWindow:"7d"};
 let chartObserver;
 const root=()=>document.getElementById("workspace");
@@ -202,18 +203,21 @@ function plotTrend(canvas,trend){
 
 function scoreTag(value){return Number.isFinite(value)?`<b class="ops-score">${num(value)}</b>`:"—";}
 function rowHTML(row,index){
-  const title=button(row.title||(row.videos?.length?"视频标题暂无数据":row.id),"detail",row.id,"ops-row-title");
+  const title=button(row.title||(row.videos?.length?"视频标题暂无数据":row.id),"detail",row.video_id||row.id,"ops-row-title");
   const platforms=[...new Set(row.platforms||[])];
   const sources=platforms.length?platforms.length+" 个平台 · "+platforms.map(p=>platformNames[p]||p).join(" · "):"平台待核实";
   const rank=(state.data.page-1)*(state.data.page_size||25)+index+1;
   const marks=[row.favorite?"已收藏":null,row.note?"有备注":null].filter(Boolean).join(" · ");
   if(videoViews.has(state.view)){
     const videos=(row.videos||[]).map(video=>videoCard(video,{heading:row.title})).join("");
-    return `<tr data-event="${html(row.id)}"><td class="ops-rank-number">${rank}</td><td>
-      <div class="hot-heading">${title}<span>综合分 ${scoreTag(row.total_score)}</span></div>
+    const r=row.ranking,partial=r&&["heat","growth"].includes(r.sort)&&r.fields.length<4;
+    const value=r?`${videoSortNames[r.sort]} ${scoreTag(r.value)}${r.sort==="growth"?" / 小时":""}${partial?"（部分指标）":""}`:"";
+    return `<tr data-event="${html(row.id)}" data-work="${html(row.video_id||row.id)}"><td class="ops-rank-number">${r?.rank??rank}</td><td>
+      <div class="hot-heading">${title}<span>${value}</span></div>
       ${videos}
       <details class="hot-event-info"><summary>${html(sources)}${marks?" · "+html(marks):""} ${quality(row.quality)}</summary>
-        <div>生命周期 ${txt(row.lifecycle)}</div>
+        ${r?.sort==="growth"?`<div>${clockTime(r.start_at)} 至 ${clockTime(row.last_seen)} · ${r.fields.map(metricName).join("、")}共增加 ${num(r.change)}</div>`:""}
+        <div>生命周期 ${txt(row.lifecycle)} · 选题综合分 ${num(row.total_score)}</div>
         <div>增长百分位 ${num(row.growth_percentile)} · 教培相关度 ${num(row.relevance)} · 学习需求 ${num(row.demand)} · 置信度 ${num(row.confidence)}</div>
         <div>制作状态 ${txt(row.production_state)} · 负责人 ${txt(row.owner)} · 风险 ${listText(row.risks)}</div>
         <div>首次发现 ${clockTime(row.first_seen)} · 最近观测 ${clockTime(row.last_seen)}</div>
@@ -224,11 +228,26 @@ function rowHTML(row,index){
 function quality(q){return q?tag(qualities[q]||q,["fresh","partial","stale","failed"].includes(q)?"ops-"+q:""):"—";}
 function ranking(data){
   const rows=data.items||[];
+  if(videoViews.has(state.view)){
+    const names=Object.fromEntries(Object.entries(videoSortNames).map(([k,n])=>[k,n+"前20"]));
+    const sort=`<label class="ops-inline-label">排序<select id="ops-sort">${optionTags(data.options.sorts,names,data.sort,null)}</select></label>`;
+    const rule=data.sort==="growth"?"按最近两次可比快照的每小时新增互动量排名。仅统计两次都有数据的指标。":
+      data.sort==="heat"?"综合热度为已提供的点赞、转发、评论和收藏数之和。":"按最近一次观测的"+videoSortNames[data.sort]+"从高到低排名。";
+    const jumps=data.boards.map(b=>`<button data-ops="board" data-id="${html(b.platform)}">${html(platformNames[b.platform])} <b>${b.count} / ${b.limit}</b></button>`).join("");
+    const boards=data.boards.map(b=>{
+      const videos=rows.filter(r=>r.ranking.platform===b.platform);
+      const empty=b.candidates?(data.sort==="growth"?"暂无两次可比的互动快照":"暂无可排名的"+videoSortNames[data.sort]+"数据"):"没有符合当前条件的视频";
+      return `<section data-board="${html(b.platform)}"><div class="hot-board-heading"><strong>${html(platformNames[b.platform])}</strong><span>${b.candidates} 条候选 · ${b.eligible} 条可排名 · 展示 ${b.count} 条</span></div>
+       ${videos.length?`<table aria-label="${html(platformNames[b.platform]+names[data.sort])}" class="ops-rank"><tbody>${videos.map(rowHTML).join("")}</tbody></table>`:info(empty)}</section>`;
+    }).join("");
+    return section(titles[state.view]+" · 各平台前20",`<div class="hot-board-guide"><div class="ops-actions">${jumps}</div>
+      <p>${rule}各平台在已采集的视频中单独排名，数据不足时按实显示。</p></div>
+      <div class="tablewrap ops-scroller hot-list" data-ranking="${html(data.sort)}">${boards}</div>`,sort);
+  }
   const sort=`<label class="ops-inline-label">排序<select id="ops-sort">${optionTags(data.options?.sorts||Object.keys(sortNames),sortNames,state.filters.sort,null)}</select></label>`;
-  const withVideos=videoViews.has(state.view);
-  const cols=withVideos?["排名","热点与原视频"]:["排名","热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
-  const body=rows.length?`<div class="tablewrap ops-scroller${withVideos?" hot-list":""}"><table class="ops-rank"><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.map(rowHTML).join("")}</tbody></table></div>`:info("当前条件下没有热点。可以调整筛选或等待下一次成功采集。");
-  const pager=`<div class="ops-pages"><span>${num(data.total)} ${withVideos?"个热点":"条"} · 第 ${num(data.page)} / ${num(Math.max(1,data.pages||0))} 页</span><button data-ops="prev" ${data.page<=1?"disabled":""}>上一页</button><button data-ops="next" ${data.page>=data.pages||!data.total?"disabled":""}>下一页</button></div>`;
+  const cols=["排名","热点 / 平台","综合分","增长百分位","教培相关度","学习需求","生命周期","质量","置信度","制作状态","负责人","首次发现","最近观测","风险"];
+  const body=rows.length?`<div class="tablewrap ops-scroller"><table class="ops-rank"><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows.map(rowHTML).join("")}</tbody></table></div>`:info("当前条件下没有热点。可以调整筛选或等待下一次成功采集。");
+  const pager=`<div class="ops-pages"><span>${num(data.total)} 条 · 第 ${num(data.page)} / ${num(Math.max(1,data.pages||0))} 页</span><button data-ops="prev" ${data.page<=1?"disabled":""}>上一页</button><button data-ops="next" ${data.page>=data.pages||!data.total?"disabled":""}>下一页</button></div>`;
   return section(state.view==="overview"?"热点主榜":titles[state.view],body+pager,sort);
 }
 function actionHelp(card){
@@ -308,14 +327,15 @@ function detailBody(){
 }
 function drawDetail(){
  const slot=root().querySelector("#ops-detail");if(slot)slot.innerHTML=detailBody();
- for(const row of root().querySelectorAll("[data-event]"))row.setAttribute("aria-selected",String(row.dataset.event===state.active));
+ for(const row of root().querySelectorAll("[data-event]"))row.setAttribute("aria-selected",String((row.dataset.work||row.dataset.event)===state.active));
 }
 async function choose(id,changeTab=true){
  const version=++state.detailEpoch,epoch=state.epoch;
  state.active=id;state.detail=null;if(changeTab)state.tab="detail";drawDetail();
  try{
-   const scope=videoViews.has(state.view)?{view:state.view,platform:state.filters.platform,listing_window:state.filters.window}:{};
-   const d=await api("dashboard/events/"+encodeURIComponent(id)+"?"+params({window:state.drawerWindow,...scope}));
+   const target=state.data.items.find(item=>(item.video_id||item.id)===id);
+   const scope=videoViews.has(state.view)?{view:state.view,platform:state.filters.platform,listing_window:state.filters.window,video_id:target?.video_id}:{};
+   const d=await api("dashboard/events/"+encodeURIComponent(target?.id||id)+"?"+params({window:state.drawerWindow,...scope}));
    if(version!==state.detailEpoch||!isCurrent(epoch))return;
    state.detail=d;drawDetail();
    if(changeTab&&matchMedia("(max-width:970px)").matches){
@@ -327,19 +347,19 @@ async function choose(id,changeTab=true){
 }
 function applyBody(data,queue,errorQueue){
  const oldList=root().querySelector(".hot-list");
- const anchor=oldList?.querySelector("tr[data-event]")?.dataset.event;
+ const anchor=oldList?.querySelector("tr[data-work]")?.dataset.work;
  const oldScroll=oldList?.scrollTop;
  const title=menuTitle(state.view,titles[state.view]);
  const parent=$("#nav .is-current .ops-nav-label").textContent;
  const videos=videoViews.has(state.view);
- const collect=videos&&canWrite()?button("采集 B 站全站榜","collect-videos"):"";
- const scope=videos?`<div class="ops-breadcrumb" data-video-total="${num(data.video_total)}">${videoDescriptions[state.view]} · 共 ${num(data.video_total)} 条视频，${num(data.total)} 个热点</div>`:"";
+ const collect=videos&&canWrite()?button("采集"+(platformNames[state.filters.platform]||"各平台")+"前20","collect-videos"):"";
+ const scope=videos?`<div class="ops-breadcrumb" data-video-total="${num(data.video_total)}">${videoDescriptions[state.view]} · 共 ${num(data.video_total)} 条视频${canWrite()?" · 抖音、小红书采集需审批费用":""}</div>`:"";
  const intro=`<div class="ops-intro"><div class="ops-breadcrumb">${html(parent)} <span>/</span> ${html(titles[state.view])}</div><div class="ops-intro-line"><h1>${html(title)}</h1><div class="ops-actions">${collect}${button("刷新数据","reload")}</div></div>${scope}</div>`;
  const queueHTML=state.view==="overview"?(errorQueue?section("生产队列",info("生产队列读取失败："+errorQueue)+button("重试","reload")):window.Production14?.queueHTML(queue)||section("生产队列",info("暂无生产记录。"))):"";
  const report=state.view==="overview"?trendChart(data)+ranking(data):ranking(data)+trendChart(data);
  const container=`<div class="ops-grid"><div>${report}</div><div class="ops-detail-panel">${section("热点详情",'<div id="ops-detail"></div>')}</div></div>`;
  root().innerHTML=intro+filterForm(data)+(state.view==="overview"?kpis(data):"")+container+queueHTML;
- if(oldScroll&&anchor===data.items[0]?.id){
+ if(oldScroll&&oldList.dataset.ranking===data.sort&&anchor===data.items[0]?.video_id){
    const list=root().querySelector(".hot-list");
    if(list)list.scrollTop=oldScroll;
  }
@@ -363,9 +383,10 @@ async function show(view){
    try{return await window.Production14.section(view);}catch(e){if(S.page===view)root().innerHTML=info("制作工作台读取失败："+e.message,"error")+button("重试","reload");return;}
  }
  if(state.view!==view){
+    const keepSort=videoViews.has(state.view)&&videoViews.has(view);
     state.view=view;state.page=1;state.active="";state.tab="detail";state.detail=null;
     if(!videoViews.has(view))state.filters.content_type="";
-    state.filters.sort=preferredSort[view]||"score";
+    if(!keepSort)state.filters.sort=preferredSort[view]||"score";
  }
  const epoch=++state.epoch;
  if(!root().querySelector("#ops-filters")||root().dataset.dashboardView!==view)root().innerHTML=`<h1>${titles[view]}</h1>`+info("正在读取看板…");
@@ -377,7 +398,8 @@ async function show(view){
    if(out[0].status!=="fulfilled")throw out[0].reason;
    const data=out[0].value;
    state.data=data;state.page=data.page;state.presets=out[1].status==="fulfilled"?out[1].value.items:[];
-   if(!data.items.some(x=>x.id===state.active)){state.active=data.items[0]?.id||"";state.tab="detail";state.detail=null;}
+   if(data.sort)state.filters.sort=data.sort;
+   if(!data.items.some(x=>(x.video_id||x.id)===state.active)){state.active=data.items[0]?.video_id||data.items[0]?.id||"";state.tab="detail";state.detail=null;}
    applyBody(data,out[2].value,out[2].reason?.message);
    if(out[1].status==="rejected")toast("读取已保存筛选失败："+out[1].reason.message);
    if(state.active)await choose(state.active,false);
@@ -412,11 +434,19 @@ async function exportRows(){
 async function doAction(act,arg){
  if(act==="reset"){state.filters={...defaultFilters,sort:preferredSort[state.view]||"score"};state.page=1;return show(state.view);}
  if(act==="reload")return show(S.page);
+ if(act==="board"){
+   const list=root().querySelector(".hot-list"),board=list.querySelector('[data-board="'+arg+'"]');
+   list.scrollTop+=board.getBoundingClientRect().top-list.getBoundingClientRect().top-1;
+   const first=board.querySelector("tr[data-work]");if(first)await choose(first.dataset.work,false);
+   return;
+ }
  if(act==="collect-videos"&&videoViews.has(state.view)&&canWrite()){
    const view=state.view;
-   toast("正在读取 B 站全站榜，按「"+titles[view]+"」范围采集视频…");
-   const result=await api("dashboard/collect-videos","POST",{view});
+   const platform=state.filters.platform||"all",sort=state.filters.sort;
+   toast("正在按「"+titles[view]+"」和"+videoSortNames[sort]+"创建采集任务…");
+   const result=await api("dashboard/collect-videos","POST",{view,platform,sort});
    if(state.view===view){state.page=1;await show(view);}
+   if(result.results) return modal("前20采集结果",result.results.map(r=>`<p><strong>${html(platformNames[r.platform])}</strong>　${html(r.message)} ${r.task?btn("查看任务","task",r.task,"link"):""}</p>`).join(""));
    return toast(titles[view]+" · "+result.message);
  }
  if(act==="next"||act==="prev"){state.page+=act==="next"?1:-1;return show(state.view);}
@@ -426,7 +456,7 @@ async function doAction(act,arg){
  if(act==="detail")return choose(arg);
  if(act==="tab"){state.tab=arg;drawDetail();$("#ops-detail [aria-pressed=true]")?.focus();return;}
  if(act==="produce")return window.Production14.open(arg);
- const id=state.active,base="dashboard/events/"+encodeURIComponent(id)+"/",meta=state.detail?.meta||state.detail?.card||{};
+ const id=state.detail?.card?.id||state.active,base="dashboard/events/"+encodeURIComponent(id)+"/",meta=state.detail?.meta||state.detail?.card||{};
  if(act==="favorite"){await api(base+"favorite","POST",{enabled:!meta.favorite});return show(state.view);}
  if(act==="note")return editable("编辑运营备注",form(`<label>备注<textarea name="note" maxlength="4000">${html(meta.note||"")}</textarea></label>`),d=>api(base+"note","POST",{note:d.note}));
  if(act==="verify"){
@@ -453,7 +483,8 @@ document.addEventListener("change",e=>{
  if(e.target.id==="ops-window"){state.drawerWindow=e.target.value;choose(state.active,false);}
  if(e.target.matches('#ops-filters [name=preset]')){
    const preset=state.presets.find(x=>x.id===e.target.value);if(!preset)return;
-   state.filters={...defaultFilters,...Object.fromEntries(Object.entries(preset.filters||{}).filter(([k])=>Object.hasOwn(defaultFilters,k)))};state.page=1;show(state.view);
+   state.filters={...defaultFilters,...Object.fromEntries(Object.entries(preset.filters||{}).filter(([k])=>Object.hasOwn(defaultFilters,k)))};if(!videoViews.has(state.view)&&!Object.hasOwn(sortNames,state.filters.sort))state.filters.sort=preferredSort[state.view]||"score";
+   state.page=1;show(state.view);
  }
 });
 const editing=()=>!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));

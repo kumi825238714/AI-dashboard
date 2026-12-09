@@ -2,10 +2,10 @@
 import json
 
 from . import jobs, video_scope
+from .video_ranking import SORTS
 
 
 PLATFORMS = {"douyin":"抖音", "xiaohongshu":"小红书", "bilibili":"B 站"}
-SORTS = ("heat", "likes", "shares", "comments", "growth")
 QUERIES = {"all":"热点", "ai_all":"AI", "education":"AI 教程"}
 
 
@@ -64,3 +64,24 @@ def collect(store, view, platform, sort):
         results.append(dict(result, platform=name))
     summary = "；".join(f"{PLATFORMS[r['platform']]} {r['message']}" for r in results)
     return {"results":results, "message":summary}
+
+
+def run_approved(store, task):
+    """On local dashboards without a worker, claim only the approved video job."""
+    with store.tx() as db:
+        row = db.execute("SELECT kind,input FROM tasks WHERE id=?", (task,)).fetchone()
+        if not row:
+            raise LookupError()
+        data = json.loads(row["input"])
+        if not jobs.is_paid(row["kind"], data) or data.get("video_scope") not in video_scope.SCOPES:
+            raise ValueError("只能执行本次选中的付费视频采集任务")
+        if not db.execute("SELECT 1 FROM logs WHERE task=? AND state='queued' AND message=?",
+                          (task, jobs.APPROVAL_MESSAGE)).fetchone():
+            raise PermissionError("该视频采集任务尚未通过费用审批")
+        job = jobs.claim_created(db,task)
+        if not job:
+            raise ValueError("任务正在执行、已结束或尚未就绪，请刷新任务状态")
+    jobs.run_claimed(store,job)
+    with store.connect() as db:
+        row = db.execute("SELECT state,output FROM tasks WHERE id=?", (task,)).fetchone()
+        return dict(task=task, state=row["state"], message=json.loads(row["output"] or "{}").get("message"))

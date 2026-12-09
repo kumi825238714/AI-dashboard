@@ -112,7 +112,7 @@ class DashboardTests(unittest.TestCase):
                         author="实战课堂",published_at="2026-06-02T08:00:00+08:00",
                         cover="http://p3-sign.douyinpic.com/frame.jpg")
         industry = dict(self.post("120","智能工厂改造",likes=0,hot_level=600),description="采用人工智能预测设备故障")
-        sport = dict(self.post("130","球赛比分通报",views=40),author="AI 热点账号")
+        sport = dict(self.post("130","球赛比分通报",views=40,likes=0),author="AI 热点账号")
         topic = dict(self.post("140","AI 行业融资盘点",hot_level=500),content_type="hot_topic")
         self.observe([training,industry,sport,topic], self.at-5)
         def rows(view, **kwargs):
@@ -135,14 +135,14 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(unknown["metrics"]["likes"],0)
 
     def test_merged_event_retains_separate_videos_and_platform_filters(self):
-        self.observe([self.post("150","AI 视频生成与剪辑教程",views=23)],self.at-4)
-        other = dict(self.post("av166","南方城市天气预报",impressions=90),url="https://www.bilibili.com/video/av166/")
+        self.observe([self.post("150","AI 视频生成与剪辑教程",views=23,likes=4)],self.at-4)
+        other = dict(self.post("av166","南方城市天气预报",impressions=90,likes=3),url="https://www.bilibili.com/video/av166/")
         self.observe([other],self.at-3,"bilibili")
         ids = [r[0] for r in self.c.execute("select id from raw_content")]
         events.decision(self.c,"merge",*ids)
         events.rebuild(self.c,store.config(self.c))
         def videos(**filters):
-            return dashboard.list_view(self.c,filters)["items"][0]["videos"]
+            return [v for r in dashboard.list_view(self.c,filters)["items"] for v in r["videos"]]
         both = videos(view="all")
         self.assertEqual([v["platform"] for v in both],["douyin","bilibili"])
         self.assertEqual([v["metrics"]["views"] for v in both],[23,None])

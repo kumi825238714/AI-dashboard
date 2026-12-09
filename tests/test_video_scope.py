@@ -49,6 +49,7 @@ class VideoScopeTests(unittest.TestCase):
 
     def test_ai_training_requires_a_related_instructional_cue(self):
         for title in ("ＡＩ 教培", "人工智能通识教育", "如何用ChatGPT整理资料",
+                      "如何将 AI 生成的图片编辑成矢量图", "AI短剧！附MAGI-2完整教程", "WorkBuddy系统干货，一个教程彻底玩明白",
                       "AI 剪辑，手把手教你做转场", "Codex手机号验证，从注册到使用，一分钟教会你",
                       "教你用AI生成插画", "AI 工具实战课", "DeepSeek 新手入门",
                       "How to use Codex", "机器学习零基础课程", "学习Codex编程", "AI绘画技巧分享"):
