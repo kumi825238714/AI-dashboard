@@ -95,9 +95,21 @@ try {
     if(readerOnly && !reader)return;
     active=name;const result=await action();report.checks.push({name,...result});console.error('通过 '+name);
   };
+  const originalPages=[
+    'overview','all','education','models','tools','rising','potential','low_followers',
+    'cross','competitors','demand','courses','topicAgent','videoStructures','topics',
+    'scripts','seedance','production','retrospective','tasks'
+  ];
   const nav=async(name)=>{
-    const sel='.ops-nav-group a[href="#'+name+'"]';
-    const title=await textOf(sel);await click(sel);
+    const groups='#nav details.ops-nav-group';
+    const link='a[href="#'+name+'"]';
+    const sel=groups+' '+link;
+    await ready(sel);
+    if(!await run(s=>document.querySelector(s).closest('details').open,sel)){
+      await click(groups+':has('+link+') > summary');
+    }
+    const title=(await textOf(sel+' .ops-nav-text')).trim();
+    await click(sel);
     await until('打开导航 '+name,()=>run((s,t)=>document.querySelector(s)?.getAttribute('aria-current')==='page' &&
       document.querySelector('#workspace h1')?.textContent===t && !document.querySelector('#workspace .error') &&
       !document.querySelector('#workspace')?.textContent.includes('正在读取看板') &&
@@ -126,6 +138,67 @@ try {
     await reload();await expectReader();
     await chooseRole();await click('#guest-return');await expectReader();
     return {page:await textOf('#workspace h1'),visibleRows:(await rows()).length};
+  },{reader:true});
+  await stage('侧栏分组、二级菜单顺序与折叠',async()=>{
+    const sections=[
+      ['经营总览',['Token 消耗','AI 使用成本','视频生成成本','投流成本','投入产出分析']],
+      ['热点中心',['全网','AI','其他行业分类','热点视频详情']],
+      ['AI 视频搜索与拆解',['智能寻找视频','动效分析','光影分析','画面分析','脚本分析','配音分析','热门音乐分析']],
+      ['短视频脚本库',['爆款结构模板','原创脚本','历史脚本','优质脚本收藏']],
+      ['热点转原创',['热点参考','动效参考','视频结构参考','视觉风格参考','AI 融合创作']],
+      ['视频生产中心',['AI 视频生成','剪映制作方案','真人拍摄方案','音频与配音管理']],
+      ['个人账号数据',['账号数据监测','视频数据分析','AI 趋势预测','内容复盘']],
+      ['智能投流',['投流潜力分析','投流预算预测','投流策略生成','投流执行','投流效果复盘']]
+    ];
+    const groups=await run(()=>Array.from(document.querySelectorAll('#nav details.ops-nav-group'),group=>({
+      title:group.querySelector('summary .ops-nav-label')?.textContent.trim(),
+      number:group.querySelector('summary .ops-nav-number')?.textContent.trim(),
+      items:Array.from(group.querySelectorAll('.navbtn'),item=>item.querySelector('.ops-nav-text')?.textContent.trim())
+    })));
+    assert.deepEqual(groups.map(g=>g.title),['情报工作台',...sections.map(([title])=>title),'趋势和研究','内容生产','系统运营']);
+    for(const [i,[title,items]] of sections.entries()){
+      assert.equal(groups[i+1].number,String(i+1).padStart(2,'0'));
+      assert.deepEqual(groups[i+1].items,items,title+' 二级菜单');
+    }
+    const invalidItems=await run(()=>Array.from(document.querySelectorAll('#nav .navbtn')).filter(item=>{
+      if(item.getAttribute('aria-disabled')==='true'){
+        return item.hasAttribute('href')||!item.querySelector('.ops-nav-status')?.textContent.trim();
+      }
+      return !item.matches('a[href^="#"]')||item.hash.length<2;
+    }).map(item=>item.textContent));
+    assert.deepEqual(invalidItems,[],'可用入口需要路由，未开发入口需要状态说明并禁止跳转');
+    const toggled=await run(()=>{
+      const section=document.querySelector('#nav .ops-nav-number').closest('details');
+      const summary=section.querySelector('summary'),first=section.querySelector('.navbtn');
+      if(section.open)summary.click();
+      summary.click();
+      const shown=section.open&&first.getClientRects().length>0;
+      summary.click();
+      return shown&&!section.open&&!first.getClientRects().length;
+    });
+    assert(toggled,'经营总览无法正常展开与收起');
+    return {groups:groups.length,numberedItems:sections.flatMap(([,items])=>items).length};
+  },{reader:true});
+  await stage('手机展开导航并跳转后收起',async()=>{
+    await tab('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    try{
+      await click('#ops-menu');
+      assert(await run(()=>{
+        const rail=document.querySelector('#nav');
+        return document.querySelector('#ops-menu').getAttribute('aria-expanded')==='true' &&
+          rail.getClientRects().length>0 && rail.scrollWidth<=rail.clientWidth+1;
+      }),'手机导航无法展开或横向溢出');
+      for(const name of ['overview','rising']){
+        if(name==='rising')await click('#ops-menu');
+        await nav(name);
+        assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
+          !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
+      }
+    }finally{
+      await tab('Emulation.clearDeviceMetricsOverride');
+    }
+    await nav('overview');await expectReader();
+    return {width:390,opened:'rising'};
   },{reader:true});
   await stage('本机游客打开原创选题和结构库',async()=>{
     await nav('topicAgent');await click('[data-agent-action="tab"][data-id="cards"]');
@@ -173,10 +246,8 @@ try {
     return {};
   });
   await stage('20 个运营导航均能打开',async()=>{
-    const links=await run(()=>Array.from(document.querySelectorAll('.ops-nav-group a'),a=>a.hash.slice(1)));
-    assert.equal(new Set(links).size,20);
-    for(const link of links)await nav(link);
-    return {pages:links.length};
+    for(const link of originalPages)await nav(link);
+    return {pages:originalPages.length};
   });
   await stage('日夜切换与刷新',async()=>{
     await nav('overview');
