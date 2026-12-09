@@ -1,6 +1,6 @@
 """Source-bound creative briefs. No inference calls, uploads or automatic approvals."""
 import json
-from . import dashboard_production as production, video_structures
+from . import dashboard_production as production, video_structures, reference_boxes
 from .ops_common import text, paged, number
 from .store import digest, pack, stamp
 
@@ -8,7 +8,7 @@ SCHEMA="""
 CREATE TABLE IF NOT EXISTS ops_brief(
  id TEXT PRIMARY KEY, body TEXT NOT NULL, created_at REAL NOT NULL, applied_version INTEGER
 );
-"""
+""" + reference_boxes.SCHEMA
 
 
 def motion_rule(row):
@@ -30,7 +30,7 @@ def read(c,page,query,role):
                 FROM video_structure_report ORDER BY created_at DESC""")]
     briefs=[dict(json.loads(r["body"]),id=r["id"],created_at=r["created_at"],applied_version=r["applied_version"])
             for r in c.execute("SELECT * FROM ops_brief ORDER BY created_at DESC")]
-    return paged(briefs,query,topics=topics,reports=reports,samples=samples)
+    return paged(briefs,query,topics=topics,reports=reports,samples=samples,boxes=reference_boxes.list_boxes(c))
 
 
 def write(c,page,data,role):
@@ -78,8 +78,12 @@ def write(c,page,data,role):
             raise ValueError("缺少动效实测依据")
         motion=motion_rule(r)
     brief=f"围绕「{point}」，用自有场景「{idea}」演示。"+outline+(motion["tip"] if motion else "")
+    references=reference_boxes.select(c,data.get("references",{}))
+    brief+=reference_boxes.directions(references,800-len(brief))
     body=dict(event_id=event,topic_id=topic["id"],version=topic["version"],title=topic["title"],
-              url=topic["source"]["url"],idea=idea,report=report,motion=motion,brief=text(brief,"创作方案",500))
+              url=topic["source"]["url"],idea=idea,report=report,motion=motion,brief=text(brief,"创作方案",800))
+    if references:
+        body["references"]=references
     bid=digest(body)
     c.execute("INSERT OR IGNORE INTO ops_brief(id,body,created_at) VALUES(?,?,?)",(bid,pack(body),stamp()))
     return {"id":bid}
