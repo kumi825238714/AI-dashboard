@@ -41,11 +41,14 @@ git diff --check
 | Orca 390px 展开抽屉 | `/tmp/sidebar-nav-20261210/orca-mobile-drawer.png` |
 | Orca 四维参考池归属与子标签 | `/tmp/sidebar-nav-20261210/orca-reference-shelves-dark.png` |
 | 18746 静态文件哈希 | `/tmp/sidebar-nav-20261210/live-assets.json` |
+| 后台定时任务核对 | `/tmp/sidebar-nav-20261210/database-background-check.json` |
 
 18746 服务逐请求读取静态文件；HTTP 返回的 `index.html`、`dashboard14.js`、`dashboard14.css` SHA-256 与工作区完全一致，已在该服务实际操作验收，无需重启进程。交由 Coordinator 依据上述证据确认已加载最新文件。
 
-正式数据库 `data/module-14/workspace/intelligence.sqlite` 验收前后 SHA-256 均为 `6729a53979be085996334c65fabbdd3f9e6a75503a1a1c3c1b75d40210227099`，检查时 WAL 为 0 字节。单元测试在临时数据库中执行，正式库仅用于游客只读页面验收。
+单元测试在临时数据库中执行，正式库仅用于游客只读页面验收，没有写入或还原正式业务数据。正式数据库 `data/module-14/workspace/intelligence.sqlite` 从任务开始到 06:10 的 SHA-256 为 `6729a53979be085996334c65fabbdd3f9e6a75503a1a1c3c1b75d40210227099`；06:11 后为 `12d928ce33f25a794e6cfc446f4fea69e9602ad397af9a2e2ec5091e3b2a8f08`，检查时 WAL 为 0 字节。
+
+只读核查确认服务启动参数已有 `--reference-worker`，调度本就启用。06:11:10 的 `reference_run.id=12`、`trigger_kind=hourly` 新增 3 条 `reference_page` 任务，均因 AI教培专用浏览器未连接而 `blocked`，内容新增数为 0；最新审计仍为早于本任务的浏览器回传记录。该变化来自既有后台定时任务，未清除或回滚；不能把在线库报告为全程字节不变，详见后台核对 JSON。
 
 ## 边界与后续
 
-没有已知导航阻塞。此次没有新增采集、模型调用、付费操作或生产部署；既有页面内容与业务权限沿用原实现。下一步由 Coordinator 复核提交及本机截图即可。
+没有已知导航阻塞。既有后台参考采集的“专用浏览器未连接”属于外部运行状态，不在此次导航改造范围。此次没有主动发起采集、模型调用、付费操作或生产部署；既有页面内容与业务权限沿用原实现。下一步由 Coordinator 复核提交及本机截图即可。
