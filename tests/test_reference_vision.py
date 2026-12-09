@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from intelligence import (jobs, reference_boxes, reference_codex, reference_local, reference_primary,
+from intelligence import (jobs, ops_audio, reference_boxes, reference_codex, reference_local, reference_primary, reference_sound,
                           reference_schedule, reference_search, reference_vision, reference_watch, store)
 
 IMAGES=json.loads((Path(__file__).parent/"fixtures/reference_silent_frames.json").read_text())
@@ -104,6 +104,59 @@ class VisionTest(unittest.TestCase):
             self.assertEqual(full["vision"]["calls"],3)
             self.assertEqual(full["vision"]["usage"]["total_tokens"],36)
 
+    def test_verified_notes_replace_caption_clues_without_model_resubmission(self):
+        cid=self.data["content_id"]
+        def browser(db,**cmd):
+            return dict(state="success",duration=2.15,frames=images(),
+                        annotations=dict(version=1,credit="平台原声标注",captions=dict(han=2,words=3,gaps=1),ignored="私密资料"))
+        def check(*args):
+            self.assertNotIn("平台原声标注",str(args))
+            return transport(*args)
+        detail=reference_watch.start(self.db,self.data,send=browser,transport=check,background=False)
+        dims={d["key"]:d for d in detail["dimensions"]}
+        self.assertEqual(dims["voice"]["basis"],"字幕节奏")
+        self.assertEqual(dims["voice"]["status"],"inferred")
+        self.assertIn("实际发音速度、音色、情绪和停顿暂无数据",dims["voice"]["summary"])
+        self.assertEqual(dims["music"]["basis"],"网页标注")
+        self.assertNotIn("私密资料",str(detail))
+        with self.db.tx() as c:
+            c.executescript(ops_audio.SCHEMA)
+            for kind,obs in [
+                ("voiceAnalysis",dict(mode="manual",duration=2,characters_per_minute=180,timbre="清亮",mood="平静",
+                                      pause_intervals=[dict(start_sec=.2,end_sec=.65)])),
+                ("musicAnalysis",dict(track="测试曲目",artist="隔离署名",hotness=0,mood="轻快",applicable_scenes="课堂"))]:
+                c.execute("INSERT INTO ops_audio_observation VALUES(?,?,?,?,?,?)",(kind,cid,kind,"内部依据",json.dumps(obs),5))
+            updated=reference_watch.analysis(c,cid)
+            self.assertEqual(updated["vision"]["calls"],1)
+            self.assertNotIn("内部依据",str(updated))
+            dims={d["key"]:d for d in updated["dimensions"]}
+            self.assertEqual(dims["voice"]["basis"],"人工核验")
+            for term in ["平静","清亮","180 字/分","0.2–0.65","0.45 秒"]:
+                self.assertIn(term,str(dims["voice"]))
+            self.assertEqual(dims["music"]["basis"],"曲目资料")
+            for term in ["测试曲目","平台热度 0","授权范围暂无数据","1 条视频"]:
+                self.assertIn(term,str(dims["music"]))
+            self.assertNotIn("平台原声标注",str(dims["music"]))
+            self.assertEqual(reference_search.search(c,"配音")["items"][0]["status"],"verified")
+
+    def test_caption_hints_exclude_untrusted_and_duplicate_evidence(self):
+        self.assertFalse(reference_sound.summarize(dict(version=1,credit="https://example.org",
+            captions=dict(han=True,words=4,gaps=0),waveform=[1,2]),2))
+        self.assertFalse(reference_sound.summarize(dict(version=1,captions=dict(han=2,words=4,gaps=1000)),2))
+        def read(*args):
+            reply=transport(*args)
+            msg=reply["choices"][0]["message"]
+            parsed=json.loads(msg["content"])
+            for frame,n in zip(parsed["readings"],([2,1],[0,0],[False,2],None,[4,2])):
+                frame["caption"]=n
+            msg["content"]=json.dumps(parsed)
+            return reply
+        res=self.run_watch(submit=read)
+        voice=next(d for d in res["dimensions"] if d["key"]=="voice")
+        self.assertEqual(voice["basis"],"画面字幕线索")
+        self.assertEqual(len(voice["evidence"]),2)
+        self.assertEqual(voice,reference_sound.visual_captions(dict(segments=res["vision"]["segments"]*2)))
+
     def test_invalid_observations_never_unlock_a_report(self):
         for field in ("gap","invented","audio","extra","truncated"):
             def invalid(*args):
@@ -163,7 +216,12 @@ class VisionTest(unittest.TestCase):
         self.assertFalse(link.poll(client,0))
         with ThreadPoolExecutor(1) as pool:
             work=pool.submit(reference_local.request,self.db,action="open",platform="douyin")
-            job=link.poll(client,2)
+            offer=link.poll(client,2,preview=True)
+            self.assertEqual(set(offer),{"offer"})
+            self.assertEqual(reference_primary.handle(self.db,"next",dict(client=client,preview=True),"browser"),offer)
+            self.assertFalse(link.poll(client,0,accept="stale"))
+            job=reference_primary.handle(self.db,"next",dict(client=client,accept=offer["offer"]),"browser")
+            self.assertFalse(link.poll(client,0,accept=offer["offer"]))
             self.assertEqual(job["job"]["platform"],"douyin")
             self.assertFalse(link.poll(client,0))
             with self.assertRaises(PermissionError):

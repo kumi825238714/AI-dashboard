@@ -295,7 +295,7 @@ function consent(s){
         `<option value="${esc(p.id)}" ${p.configured?"":"disabled"}>${esc(providerNames[p.id])} · ${esc(p.model)}${p.configured?"":" · 未配置"}</option>`).join("")}</select>
     </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" required></label></div>
     <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒，按约 ${esc(limits.step)} 秒间隔取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
-    <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面提交给所选模型服务进行分析。</span></label>
+    <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面交给所选模型分析。平台公开标注与字幕另行核对。</span></label>
     <label class="ref-check"><input type="checkbox" name="paid" required><span data-ref-billing>${billing(activeProvider)}</span></label>
     <button class="primary" type="submit" data-ref="watch" disabled>确认授权并拆解本片</button>
   </form>`;
@@ -326,7 +326,8 @@ function paintVision(s,row,data){
   }
   item.vision_state="success";paintOptions(s,row);
   const levels={verified:badge("画面证据","accent"),inferred:badge("推断","warn"),missing:badge("暂无数据")};
-  body.insertAdjacentHTML("beforeend",`<div class="ref-muted">视觉模型读取从开头到结尾的采样画面。全程静音，未分析音轨。</div>
+  body.insertAdjacentHTML("beforeend",`<div class="ref-muted">视觉模型只接收无声画面。配音和音乐另查字幕时码、平台标注与核验资料，不读取音轨。</div>
+    ${v.annotations?.clock==="player"?'<div class="ref-muted">按作品页进度条和整秒片长估算时码，复核时请对照原片。</div>':""}
     ${v.summary?`<h3>全片概览</h3><div>${esc(v.summary)}</div>`:""}
     <a class="ref-report-link" href="?reference=${encodeURIComponent(item.content_id)}#videoSearch">单独查看本片拆解</a>
     <h3>分段观察</h3>
@@ -334,9 +335,11 @@ function paintVision(s,row,data){
       <span>${timecode(seg.start)}–${timecode(seg.end)}</span><div>${esc(seg.summary)}
       ${seg.readings?.length?`<details><summary>查看 ${seg.readings.length} 帧依据</summary>${seg.readings.map(x=>`<p>${esc(x.at)} 秒 · ${esc(x.note)}</p>`).join("")}</details>`:""}</div></li>`).join("")}</ol>
     <h3>七维拆解</h3>`+data.dimensions.map(d=>`<section>
-      <div class="ref-line"><strong>${esc(d.label)}</strong>${levels[d.status]||levels.missing}</div>
+      <div class="ref-line"><strong>${esc(d.label)}</strong>${d.basis?badge(d.basis,d.status==="verified"?"accent":"warn"):levels[d.status]||levels.missing}</div>
       <div>${esc(d.summary||"暂无数据")}</div>
       ${d.evidence?.length?`<ul class="ref-muted ref-evidence">${d.evidence.map(note=>`<li>${esc(note)}</li>`).join("")}</ul>`:""}
+      ${d.key==="voice"?'<a class="ref-report-link" href="#voiceAnalysis">查看配音核验与人声测量</a>':d.key==="music"?'<a class="ref-report-link" href="#musicAnalysis">查看曲目资料与样本使用频次</a>':""}
+      ${canWrite()&&["voice","music"].includes(d.key)?button("observation",d.key==="voice"?"登记本片配音":"登记本片曲目",'data-page="'+d.key+'Analysis"'):""}
       ${d.advice?`<div class="ref-tip">建议 · ${esc(d.advice)}</div>`:""}
     </section>`).join(""));
 }
@@ -507,6 +510,10 @@ function bind(s){
     if(action==="retry-boxes")readBoxes(s);
     if(action==="retry-status")readStatus(s);
     if(action==="analysis")toggleAnalysis(s,row,b);
+    if(action==="observation"&&canWrite()){
+      const id=s.items[row.dataset.index].content_id;
+      LocalOps.openObservation(b.dataset.page,id).catch(err=>toast(err.message));
+    }
     if(action==="retry-analysis")readVision(s,row);
     if(action==="save")saveBoxes(s,row);
     if(["toggle","update","collect"].includes(action))changeCollection(s,action);

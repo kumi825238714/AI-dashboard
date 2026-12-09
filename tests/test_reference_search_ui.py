@@ -17,13 +17,15 @@ class ReferenceSearchUITest(unittest.TestCase):
             # Keep the workbench layout and videoCard. Isolate the routes from the live dashboard.
             page = (ROOT / "web/index.html").read_text()
             page = re.sub(r'<script\b[^>]*></script>|<link\b[^>]*>', '', page)
-            assets = ('style.css', 'dashboard14.css', 'reference_search.css', 'reference_search.js', 'app.js')
+            assets = ('style.css', 'dashboard14.css', 'reference_search.css', 'reference_search.js',
+                      'operations.js', 'ops_audio.js', 'app.js')
             for name in assets:
                 shutil.copyfile(ROOT / 'web' / name, folder / name)
             (folder / "fixture.js").write_text(FIXTURE)
             page = page.replace('</head>', ''.join(
                 f'<link rel="stylesheet" href="{name}">' for name in assets if name.endswith('.css')) +
                 '<script src="fixture.js"></script><script defer src="reference_search.js"></script>'
+                '<script defer src="operations.js"></script><script defer src="ops_audio.js"></script>'
                 '<script defer src="app.js"></script></head>')
             (folder / "index.html").write_text(page)
             for width in (390, 1440):
@@ -39,8 +41,9 @@ class ReferenceSearchUITest(unittest.TestCase):
 
 FIXTURE = r"""
 (()=>{
-window.Dashboard14={route:()=> 'referenceSearch',menuKey:()=> 'videoSearch',navigation:()=>{},
-  handles:()=>true,show:()=>ReferenceSearch.show(),editing:()=>ReferenceSearch.editing()};
+let pageKey="videoSearch";
+window.Dashboard14={route:k=>{pageKey=k||"videoSearch";return ["musicAnalysis","voiceAnalysis"].includes(k)?"localOps":"referenceSearch"},
+  menuKey:()=>pageKey,navigation:()=>{},handles:()=>true,show:view=>view==="localOps"?LocalOps.show(pageKey,pageKey):ReferenceSearch.show(),editing:()=>ReferenceSearch.editing()};
 let role="viewer",writes=[],queries=[],saved={motion:[],style:[],structure:[],hotspot:[]},first=true;
 let reviewed=true;
 let status={browser:{available:true,platforms:[]},providers:[{id:"codex",model:"gpt-6.2-astra",configured:true},{id:"kimi",model:"kimi-k3.1-pro-highspeed",configured:true}],
@@ -53,6 +56,8 @@ window.fetch=async(url,opts)=>{
   let result,ok=true;
   if(opts.method==="POST")writes.push({key,...body});
   if(key==="overview")result={role};
+  else if(key==="ops/voiceAnalysis"||key==="ops/musicAnalysis")result={items:[],videos:[
+    {id:"other",title:"其他作品",platform:"douyin"},{id:item.content_id,title:item.title,platform:item.platform}],total:0,page:1,pages:1};
   else if(key==="references/search"){
     queries.push(p);
     result={query:p.get("q")??status.query,intent:{recent:true,days:7,topics:["教培"],dimensions:["动效"]},total:1,
@@ -64,7 +69,8 @@ window.fetch=async(url,opts)=>{
   else if(key==="references/collect")result=status={...status,running:true};
   else if(key==="references/analysis/bilibili%3Aone"){
     result=!reviewed?{...item,vision:{state:"idle"},dimensions:[]}:{...item,vision:{state:"success",duration:5,frame_count:6,segments:[{start:0,end:5,summary:"橙色方形移动"}]},dimensions:["动效","光影","画面","脚本","配音","爆款音乐","爆款原因"].map((label,i)=>({
-      label,status:["verified","inferred","missing"][i%3],summary:"<img>",evidence:["标题 <img>"],advice:"请核实"}))};
+      label,key:i===4?"voice":i===5?"music":"other",basis:i===4?"画面字幕线索":i===5?"网页标注":null,
+      status:["verified","inferred","missing"][i%3],summary:"<img>",evidence:["标题 <img>"],advice:"请核实"}))};
   }else if(key==="references/watch")result={...item,vision:{state:"blocked",message:"缺少片尾"},dimensions:[]};
   else if(key==="references/boxes"&&opts.method==="GET")result=saved;
   else if(key==="references/boxes"&&body.action==="save"){
@@ -91,6 +97,8 @@ window.addEventListener("load",async()=>{
     assert(queries.at(-1).get("platform")==="bilibili","平台筛选");
     btn("analysis").click();await tick();
     assert(all(".ref-analysis section").length===7&&one(".ref-analysis").textContent.includes("推断"),"七维分析");
+    assert(one(".ref-analysis").textContent.includes("画面字幕线索")&&one(".ref-analysis").textContent.includes("网页标注"),"独立标记声音证据");
+    assert(!btn("observation")&&one('.ref-analysis a[href="#musicAnalysis"]')&&one('.ref-analysis a[href="#voiceAnalysis"]'),"只读核验入口");
     assert(!one("#reference-search img")&&!writes.length&&ReferenceSearch.editing(),"防注入及只读拆解");
     assert(one(".ref-report-link").getAttribute("href").includes("reference=bilibili%3Aone"),"拆解直达链接");
     btn("recent-watches").click();await tick();
@@ -120,6 +128,14 @@ window.addEventListener("load",async()=>{
     f.elements.paid.click();assert(!btn("watch").disabled,"允许单片拆解");
     btn("watch").click();await tick();
     assert(writes.at(-1).provider==="codex"&&writes.at(-1).approve_calls===2&&one(".ref-analysis").textContent.includes("缺少片尾"),"缺段不显示报告");
+    reviewed=true;
+    for(const key of ["voiceAnalysis","musicAnalysis"]){
+      ReferenceSearch.clear();await action("nav","videoSearch");btn("analysis").click();await tick();
+      const before=writes.length;
+      one('[data-ref="observation"][data-page="'+key+'"]').click();await tick();
+      assert(one("#modal").open&&one("#modal select").value===item.content_id&&writes.length===before,"核验表预选本片，无自动写入");
+      one("#modal").close();
+    }
     ReferenceSearch.clear();document.body.dataset.referenceTest="passed";
   }catch(e){document.body.append("测试失败 "+e.stack);}
 });

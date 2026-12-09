@@ -7,7 +7,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from . import hotspot_video, video_ranking, video_scope
+from . import hotspot_video, video_ranking, video_scope, reference_sound
 from .store import stamp
 
 # These labels are also the terms sent to the platform search page.
@@ -203,7 +203,7 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
         card["vision_state"]=watch["state"] if watch else "idle"
         evidence={}
         if watch and watch["state"]=="success":
-            for dim in json.loads(watch["report"])["dimensions"]:
+            for dim in reference_sound.dimensions(c,card["content_id"],json.loads(watch["report"])):
                 if dim["status"]=="verified" and dim["evidence"]:
                     evidence[dim["key"]]=dim["summary"][:120]
                     if dim["key"]=="script" and any(re.match(r"^[0-2](?:\.\d+)? 秒",e) for e in dim["evidence"]):

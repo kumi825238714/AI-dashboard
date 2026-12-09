@@ -56,7 +56,7 @@ class Channel:
         if not self.client or not isinstance(client,str) or not client.isascii() or not secrets.compare_digest(client,self.client):
             raise PermissionError("请在AI教培专用看板重新连接浏览器")
 
-    def poll(self, client, timeout=15):
+    def poll(self, client, timeout=15, *, preview=False, accept=None):
         with self.signal:
             self._check(client)
             self.last=time.monotonic()
@@ -64,6 +64,12 @@ class Channel:
             self._check(client)
             self.last=time.monotonic()
             if not self.pending or self.pending["claimed"]:
+                return {}
+            # A tab that was closed or refreshed may still have an outstanding
+            # long poll. Let a live extension confirm before consuming the job.
+            if preview:
+                return {"offer":self.pending["id"]}
+            if accept is not None and accept!=self.pending["id"]:
                 return {}
             self.pending["claimed"]=True
             return {"id":self.pending["id"],"job":self.pending["job"]}
@@ -133,6 +139,10 @@ def handle(store,path,data,role):
         raise PermissionError("请在管理员看板绑定指定浏览器")
     if path=="next" and set(data)=={"client"}:
         return link.poll(data["client"])
+    if path=="next" and set(data)=={"client","preview"} and data["preview"] is True:
+        return link.poll(data["client"],preview=True)
+    if path=="next" and set(data)=={"client","accept"} and isinstance(data["accept"],str) and re.fullmatch("[0-9a-f]{32}",data["accept"]):
+        return link.poll(data["client"],0,accept=data["accept"])
     if path=="reply" and set(data)=={"client","id","result"}:
         return link.reply(data["client"],data["id"],data["result"])
     raise ValueError("浏览器请求无效")

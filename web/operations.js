@@ -59,5 +59,12 @@ window.LocalOps=(()=>{
   }
   document.addEventListener("input",e=>{if(e.target.form?.id==="local-filter")e.target.form.dataset.dirty="1";});
   function define(keys,render,act){for(const key of keys)pages.set(key,{render,act});}
-  return {define,show,editing,update,button,field,pick,hint,filters,stats,pager,dialog,post};
+  async function openObservation(key,id){
+    if(!canWrite()||!id||!["voiceAnalysis","musicAnalysis"].includes(key))return;
+    await action("nav",key);
+    if(!canWrite()||S.page!=="localOps"||location.hash!=="#"+key||current?.key!==key||
+       !current.data||!document.querySelector("#workspace .local-page")||$("#modal").open)return;
+    return pages.get(key).act(current,key==="voiceAnalysis"?"annotate":"add",id);
+  }
+  return {define,show,editing,update,openObservation,button,field,pick,hint,filters,stats,pager,dialog,post};
 })();

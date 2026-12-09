@@ -26,7 +26,7 @@ try{
   await tab.evaluate(()=>{document.body.innerHTML="<div>请完成安全验证</div>";});
   assert((await tab.evaluate(cards,["douyin",20])).blocked);
   await tab.evaluate(async()=>{
-    document.body.innerHTML='<video width="360" height="240" muted playsinline></video>';
+    document.body.innerHTML='<video width="360" height="240" muted playsinline></video><a href="https://www.douyin.com/music/123">测试署名</a>';
     const canvas=document.createElement("canvas");canvas.width=360;canvas.height=240;
     const ctx=canvas.getContext("2d"),stream=canvas.captureStream(24),rec=new MediaRecorder(stream,{mimeType:"video/webm"});
     const chunks=[];
@@ -41,13 +41,40 @@ try{
     const v=document.querySelector("video");v.src=URL.createObjectURL(new Blob(chunks,{type:"video/webm"}));
     await new Promise(r=>{v.onloadeddata=r;});
     if(!Number.isFinite(v.duration)){v.currentTime=99999;await new Promise(r=>{v.onseeked=r;});}
+    const track=v.addTextTrack("subtitles","公开字幕","zh");
+    track.mode="showing";
+    track.addCue(new VTTCue(0,.5,"示例"));
+    track.addCue(new VTTCue(1,1.5,"Two words"));
+    v.addEventListener("playing",()=>{v.muted=false;},{once:true});
   });
   // Isolated fixture has no real site. Only stub the page location, retaining the identity check.
   const fn=Function("location","return "+observe.toString())({hostname:"www.douyin.com",pathname:"/video/1234"});
   const wrapped=Function("return async function(){const location={hostname:'www.douyin.com',pathname:'/video/1234'};return ("+fn.toString()+")('douyin','1234',1,10)}")();
   const res=await tab.evaluate(wrapped,[],25000);
   assert.equal(res.state,"success",res.message);
+  assert.equal(res.annotations.credit,"测试署名");
+  assert.deepEqual(res.annotations.captions,{han:2,words:2,gaps:1});
   assert(res.frames.length>=4&&res.frames[0].at<0.25&&res.duration-res.frames.at(-1).at<=.4);
+  // A rendered, silent canvas with a looping on-page clock and no device input.
+  await tab.evaluate(async()=>{
+    document.body.innerHTML='<div class="xhs-pip-player-el xgplayer"><video width="320" height="200" muted playsinline></video><span class="xgplayer-time"></span><div class="xgplayer-progress-played" style="height:4px"></div></div>';
+    const v=document.querySelector("video"),canvas=document.createElement("canvas");
+    const ctx=canvas.getContext("2d"),start=performance.now();
+    function paint(){
+      const t=((performance.now()-start)/1000+.75)%3;
+      ctx.fillStyle="navy";ctx.fillRect(0,0,300,150);
+      ctx.fillStyle="white";ctx.fillRect(10+70*t,20,40,40);
+      document.querySelector(".xgplayer-time").innerText="00:0"+Math.floor(t)+"00:03";
+      document.querySelector(".xgplayer-progress-played").style.width=(t*100/3)+"%";
+      requestAnimationFrame(paint);
+    }
+    paint();v.srcObject=canvas.captureStream(25);await v.play();
+  });
+  const xhs=Function("return async function(){const location={hostname:'www.xiaohongshu.com',pathname:'/explore/0123456789abcdeffedcba98'};return ("+fn.toString()+")('xiaohongshu','0123456789abcdeffedcba98',1,10)}")();
+  const note=await tab.evaluate(xhs,[],15000);
+  assert.equal(note.state,"success",note.message);
+  assert.equal(note.annotations.clock,"player");
+  assert(note.frames[0].at<=.25&&note.frames.at(-1).at>=2.6&&note.frames.length>=6);
   if(process.argv[2])await writeFile(process.argv[2],JSON.stringify(res),{mode:0o600});
   console.log(JSON.stringify({platforms:3,loginGate:true,duration:res.duration,times:res.frames.map(f=>f.at)}));
 }finally{

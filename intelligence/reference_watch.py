@@ -4,7 +4,7 @@ import json
 import math
 import threading
 
-from . import jobs, model, reference_analysis, reference_local
+from . import jobs, model, reference_analysis, reference_local, reference_sound
 from .store import config, day, digest, pack, stamp, uid
 
 SCHEMA = """
@@ -66,7 +66,8 @@ def analysis(c, cid):
         view["locked"]=bool(item["calls"]) and (item["provider"]!="codex" or item["state"]=="success")
         if item["state"]=="success":
             report=json.loads(item["report"])
-            dims=report["dimensions"]
+            dims=reference_sound.dimensions(c,cid,report)
+            view["annotations"]=report.get("annotations",{})
             view.update(summary=report["summary"],segments=report["segments"],usage=report.get("usage",{}),frame_digest=item["frame_digest"])
     return dict(result,version=VERSION,vision=view,dimensions=dims)
 
@@ -148,6 +149,7 @@ def _work(store, watch, platform, url, expected_seconds, policy, keys, send, tra
         if transport is not None:
             opts["transport"]=transport
         report=reference_vision.analyze(row["provider"],duration,frames,**opts)
+        report["annotations"]=reference_sound.summarize(page.get("annotations"),duration)
         with store.tx() as c:
             current=c.execute("SELECT * FROM reference_watch WHERE id=?",(watch,)).fetchone()
             if current["state"]!="analyzing":

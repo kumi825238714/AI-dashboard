@@ -32,9 +32,10 @@
      "按本地样本视频数排序，每条视频只统计最新登记的主曲目。平台指标和授权说明取最近一条登记，展开可核对各视频记录。登记信息不代表已获使用许可。")+
      panel(voice?"配音资料与测量":"样本内使用频次",rows+pager(d))];
  }
- function act({key,data},action){
+ function act({key,data},action,id){
    const voice=key==="voiceAnalysis";
-   const video=pick("关联原视频","content_id",Object.fromEntries(data.videos.map(r=>[r.id,(names[r.platform]||"")+" · "+(r.title||r.id)])));
+   if(id&&!data.videos.some(r=>String(r.id)===id))throw Error("原视频不在当前列表，请先核实作品。");
+   const video=pick("关联原视频","content_id",Object.fromEntries(data.videos.map(r=>[r.id,(names[r.platform]||"")+" · "+(r.title||r.id)])),id);
    if(voice&&action==="annotate"){
      const fields=video+field("核对片段时长（秒）","duration","","required type=number min=0.001 max=86400 step=any")+
        field("语速（字/分）","characters_per_minute","","type=number min=0 max=10000 step=any")+

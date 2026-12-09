@@ -543,3 +543,31 @@ python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py"
 **运行限制**
 
 保持「AI教培专用」内的本机看板标签页打开并保持 Mac 唤醒。网页验证、背景标签休眠、平台禁止画面读取或画面证据不全会导致任务中止。前三秒约每半秒、之后约每秒取一帧，默认上限 180 秒。快速转场可能未采到。报告只评价可见情节和画面，配音和音乐未分析，吸引力为可验证假说。未逐站验证抖音和小红书真片拆解。后续可使用各站有权分析的样片分别验收。
+
+## 2026-12-10｜抖音、小红书实片与配音、曲目证据
+
+2026 年 12 月 10 日在已绑定的「AI教培专用」Chrome 中按“15秒英语口语”搜索，每站入库 20 条候选。在下列两条作品上分别完成一次全片静音观片、视觉模型逐帧检查、保存报告和网页回读。两份报告均有七个维度和“查看原视频”入口。小红书原链接在本机保留所需的访问参数，此处只列作品编号。
+
+|平台与作品|快照|时长与证据范围|画面数|观察结果|
+|---|---|---|---:|---|
+|[抖音 · 趣味英语启蒙动画](http://127.0.0.1:18746/?reference=ce53022b0b5f45a0806da67f3a38081b#videoSearch) · 7716327487416971099|538|13.303 秒，0–13.166 秒|17|先后举手维持同一句问候，末段牵手离场。6 次示例字幕出现，平均间隔约 2.3 秒。|
+|[小红书 · 15秒儿童英语 · 食物饮料](http://127.0.0.1:18746/?reference=9460944a56ef49e9bb4ece4adce18522#videoSearch) · 69bfd36b000000001a02c309|541|播放器标示 16 秒，约 0.064–15.704 秒|22|先后展示水、牛奶、米饭和鸡蛋，最后同框收束。5 次示例字幕出现，平均间隔约 3.0 秒。|
+
+两片分别调用一次本机登录的 Codex，型号为 `gpt-6.2-astra`。项目账本均记录为订阅用量，新增付费 API 支出为 0 美元。画面校验值前缀分别为 `97feb62874598f`、`01a27b531c849c`。运行证据保存在工作区 `data/reference-vision-20261210/` 的 `report-douyin.json`、`report-xiaohongshu.json` 和 `pair-tests.log`。报告只留观察、时间与摘要，不留原帧，不含原链接的查询参数。
+
+**变更及接口**
+
+- `chrome-reference/page.mjs`、`worker.js`、`dashboard.js` 和 `intelligence/reference_primary.py` 增加静音保持、片尾自动回放核对、小红书笔记可见进度与实际耗时核验、字幕统计和公开曲目标注。扩展在原 `POST /api/references/next` 上先确认任务仍可领取，刷新失效的长轮询不会占用任务。原配对和权限不变。
+- `intelligence/reference_vision.py`、`reference_watch.py`、`reference_search.py`、`reference_sound.py`、`reference_analysis.py` 将可见字幕统计和后续登记的资料分开。原 `GET /api/references/analysis/{content_id}` 增加可选 `vision.annotations`、每帧 `caption` 与维度 `basis`。详情与搜索优先读取有来源的最近一次登记，原始依据内容不进入视觉模型和只读报告。
+- `intelligence/ops_audio.py`、`web/operations.js`、`web/ops_audio.js`、`web/reference_search.js` 支持从报告预选本片登记。沿用 `POST /api/ops/voiceAnalysis` 的新增操作 `annotate` 和 `POST /api/ops/musicAnalysis` 的 `attribute`。沿用 `reference_watch.report` 及 `ops_audio_observation.result` 的 JSON 字段，无数据库结构迁移。更新了项目 Skill 和 README。
+- 回归覆盖 `tests/test_ops_audio.py`、`test_reference_vision.py`、`test_reference_search_ui.py` 及 `checks/reference_browser_test.mjs`。观片的离线夹具使用自制无声几何图形，人工核对与曲目测试用隔离记录。未向两条真实视频填写模拟资料。
+
+**复验结果**
+
+- `INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg python3 -B -m unittest discover -s tests -v` 通过 344 项，包括 390 与 1440 像素宽度的报告和表单预选。临时 ffmpeg 路径仅用于当时测试。
+- `node checks/reference_browser_test.mjs` 与 `node checks/reference_primary_test.mjs` 通过，覆盖原生视频、网页进度、字幕和曲目标注、指定账号静音任务与错误处理。
+- `python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py" .agents/skills/video-reference-search` 使用已缓存的 PyYAML 通过，`git diff --check` 通过。
+
+**限制及后续**
+
+小红书这条笔记按公开进度条和整秒片长估算时码。另一候选最早可确认的进度为 0.29 秒，没有通过片头检查，未提交模型。网页停播、时钟缺失、切换作品、无权限取帧或无法确认首尾都会阻止生成完整报告。视觉采样可能遗漏短促变化。网页音轨处理启动被自动审批拒绝，最终版本不读取网页音轨。两条均没有已核实的独立人声记录或可确认的曲目标注。字幕间隔仅代表画面节奏。音色、语速、停顿、情绪和音乐资料不能据此确认。后续可按作品登记有来源的配音核验与曲目资料。未部署线上。

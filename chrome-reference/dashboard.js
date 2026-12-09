@@ -25,15 +25,25 @@
   notice("已检测到扩展，正在核对配对状态。");
   while(chrome.runtime?.id){
     try{
-      const {id,job}=await post("next",{});
+      const {offer}=await post("next",{preview:true});
+      if(!chrome.runtime?.id)return;
       notice("已连接 AI教培专用，请保留此看板标签页。");
+      if(!offer)continue;
+      const {id,job}=await post("next",{accept:offer});
       if(!id)continue;
       let result;
       try{
         result=await chrome.runtime.sendMessage({job});
         if(!result?.state)throw Error();
       }catch{result={state:"blocked",message:"任务页意外关闭或结果过大，请重新检查。"};}
-      await post("reply",{id,result});
+      try{
+        await post("reply",{id,result});
+      }catch{
+        // Never replay a capture or model request. If an oversized reply was
+        // rejected, let the server stop instead of waiting out its full lease.
+        if(result?.state!=="success")throw Error();
+        await post("reply",{id,result:{state:"blocked",message:"看板未接收完整结果，请核对连接与数据大小。"}});
+      }
     }catch{
       notice("尚未连接，请核对本机服务或使用管理员绑定此账号。");
       await new Promise(resolve=>setTimeout(resolve,5000));

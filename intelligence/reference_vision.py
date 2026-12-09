@@ -131,7 +131,7 @@ _SYSTEM = """你是短视频导演与剪辑分析师。输入是按时间排列�
 motion 对照主体和背景位置，区分主体移动、运镜与转场，不臆断帧间动作。lighting 对照明暗、投影、光向和氛围，不能确定时注明局限。
 visual 说明构图、人物、场景、色彩、画风与视线引导。script 仅分析可见情节和画内字幕，关注开场钩子、信息推进、结尾兑现。
 appeal 只提画面可能吸引人的机制和可验证假说。每项 advice 给一条针对本片、用自有素材验证的原创建议，避免复刻原片。
-严格返回以下结构，禁止新增字段。readings 按要求的时刻逐条输出，每条 note 是不超过 45 字的具体可见事实。
+严格返回以下结构，禁止新增字段。readings 按要求的时刻逐条输出，每条 note 是不超过 45 字的具体可见事实。逐帧任务还可按用户要求在单项内附 caption 统计。
 analysis 的键为 motion、lighting、visual、script、appeal，五键都要。除 motion 和 visual 外，证据不足的值写 null。
 每项非空值严格为 {"summary":"观察或假说，不超过160字","at":[证据时刻],"advice":"建议，不超过100字"}。
 at 是时间升序、不重复的数字数组，每项引用 1 至 5 个已提供的原始采样时刻。motion 至少引用两个时刻。禁止杜撰时间。
@@ -141,7 +141,7 @@ at 是时间升序、不重复的数字数组，每项引用 1 至 5 个已提�
 def _payload(provider, name, frames, notes):
     if notes is None:
         times = [f["at"] for f in frames]
-        content = [{"type":"text", "text":"按顺序分析本段全部画面。readings 必须逐帧对应，时刻为 "+json.dumps(times)}]
+        content = [{"type":"text", "text":"按顺序分析本段全部画面。请在每个 readings 项的 at、note 之外增加 caption 字段，表示可见口语示例或讲解字幕，不计标题、固定水印、贴纸、曲词和界面文字。新增或替换一个示例句时填 [新出现汉字数,新出现英文单词数]，首帧按新出现计算。相同句子重复、逐词高亮或仅有位置颜色变化用 [0,0]。无此类字幕填 null。不要抄录整句，不推测实际发声。readings 必须逐帧对应，时刻为 "+json.dumps(times)}]
         for frame in frames:
             content.append({"type":"text", "text":f"采样时刻 {frame['at']}"})
             content.append({"type":"image_url", "image_url":{"url":"data:image/jpeg;base64,"+frame["jpeg"]}})
@@ -191,7 +191,11 @@ def _parse(response, times, allowed):
     if not isinstance(readings,list) or len(readings)!=len(times):
         raise ValueError("模型没有逐一检查全部采样或片段")
     for item, expected in zip(readings,times):
-        _fields(item, ("at","note"))
+        if isinstance(item,dict) and "caption" in item:
+            cap=item["caption"]
+            if cap is not None and (not isinstance(cap,list) or len(cap)!=2 or not all(type(v) is int and 0<=v<=200 for v in cap)):
+                item.pop("caption")
+        _fields(item, ("at","note","caption") if isinstance(item,dict) and "caption" in item else ("at","note"))
         if not _number(item["at"]) or item["at"] != expected:
             raise ValueError("模型漏看、打乱或新增了采样时间")
         _text(item["note"],45)

@@ -36,7 +36,7 @@ export async function run({platform,action,query,url,step,max_seconds}){
       if(!where||where[0]!==new URL(target).origin||where[2]==="loading")continue;
       if(action==="watch"){
         if(!where[1].split("/").includes(id))continue;
-        return await execute(observe,[platform,id,step,max_seconds]);
+        return await execute(observe,[platform,id,step,max_seconds])||blocked("网页播放器未返回观片结果，请刷新后重试");
       }
       if(!where[1].startsWith(platform==="douyin"?"/search/":platform==="xiaohongshu"?"/search_result":"/all"))continue;
       const view=await execute(cards,[platform,20]);

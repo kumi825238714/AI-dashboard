@@ -256,9 +256,25 @@ def _audio(c, row, tables, add):
     if "voiceAnalysis" in observations:
         voice, src = observations["voiceAnalysis"]
         duration, quiet = voice.get("duration"), voice.get("quiet_pct")
-        if quality._number(duration) and duration and quality._number(quiet) and quiet <= 100:
+        if voice.get("mode") == "manual":
+            from .ops_audio import _annotation
+            try:
+                marked = _annotation(voice)
+            except (ValueError, TypeError):
+                marked = None
+            if marked:
+                rate, pauses = marked["characters_per_minute"], marked["pause_seconds"]
+                points = marked["pause_intervals"] or []
+                parts = [f"人工核对片段 {marked['duration']:g} 秒",
+                         "音色" + (_text(marked["timbre"]) or "暂无数据"),
+                         f"语速 {rate:g} 字/分" if rate is not None else "语速暂无数据",
+                         "情绪" + (_text(marked["mood"]) or "暂无数据"),
+                         f"停顿共 {pauses:g} 秒" if pauses is not None else "停顿暂无数据"]
+                evidence = [f"片段内 {p['start_sec']:g}–{p['end_sec']:g} 秒 · 人工标记停顿。" for p in points[:6]]
+                add("voice", "，".join(parts)+"。", src, *evidence, basis="人工核验")
+        elif quality._number(duration) and duration and quality._number(quiet) and quiet <= 100:
             add("voice", f"独立人声样本 {duration:g} 秒，低音量区间占 {quiet:g}%。", src,
-                "按 0.1 秒分窗测得。低音量时段不能直接认定为口播停顿，也不能判断音色与情绪。")
+                "按 0.1 秒分窗测得。低音量时段不能直接认定为口播停顿，也不能判断音色与情绪。", basis="独立人声")
     if "musicAnalysis" in observations:
         music, src = observations["musicAnalysis"]
     else:
@@ -286,7 +302,18 @@ def _audio(c, row, tables, add):
         scenes = "、".join(_text(v, 25) for v in scenes[:4] if _text(v))
     details = [("情绪", mood), ("适用场景", _text(scenes)), ("授权范围", _text(music.get("license_scope")))]
     labels = "，".join(name + ("为" + value if value else "暂无数据") for name, value in details)
-    add("music", f"{credit}，{popularity}。{labels}。", src)
+    evidence = [src]
+    if "musicAnalysis" in observations and artist:
+        count = 0
+        for rec in c.execute("""SELECT result FROM (
+            SELECT result, row_number() OVER (PARTITION BY content_id ORDER BY created_at DESC,rowid DESC) AS n
+            FROM ops_audio_observation WHERE kind='musicAnalysis' AND trim(source)<>''
+        ) WHERE n=1"""):
+            other = _object(rec[0])
+            if (_text(other.get("track")).casefold(), _text(other.get("artist")).casefold()) == (track.casefold(),artist.casefold()):
+                count += 1
+        evidence.append(f"本地样本中有 {count} 条视频登记了相同曲名和署名。样本数量不能证明平台热度。")
+    add("music", f"{credit}，{popularity}。{labels}。", *evidence, basis="曲目资料")
 
 
 def _appeal(c, row, tables, add):
@@ -341,8 +368,10 @@ def _inspect(c, cid, *, ranking=False):
     dims = {key: dict(key=key, label=label, status="missing", summary=UNAVAILABLE[key], evidence=[], advice=advice)
             for key, (label, advice) in DIMENSIONS.items()}
 
-    def add(key, summary, *sources, inferred=False):
+    def add(key, summary, *sources, inferred=False, basis=None):
         d = dims[key]
+        if basis:
+            d["basis"] = basis
         if d["status"] == "missing":
             d.update(summary="", status="inferred" if inferred else "verified")
         if summary not in d["summary"] and len(d["summary"]) < 175:
