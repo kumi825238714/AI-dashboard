@@ -8,7 +8,7 @@ import struct
 import wave
 from collections import defaultdict
 
-from .ops_common import text, paged
+from .ops_common import number, text, paged
 from .store import digest, pack, stamp
 
 SCHEMA = """
@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS ops_audio_observation(
 CREATE INDEX IF NOT EXISTS ops_audio_lookup ON ops_audio_observation(kind,content_id,created_at);
 """
 MAX_BYTES=5*1024*1024
+
+
+TRACK_FIELDS = ("user_count", "hotness", "mood", "applicable_scenes", "license_scope")
+VOICE_FIELDS = ("characters_per_minute", "timbre", "mood", "pause_intervals", "pause_seconds")
 
 
 def measure_voice(encoded):
@@ -54,6 +58,66 @@ def measure_voice(encoded):
             "quiet_pct":round(100*quiet/n,2),"clipped":clipped,"hz":hz}
 
 
+def _optional(value, label, limit=120):
+    if value is None or isinstance(value,str) and not value.strip():
+        return None
+    return text(value,label,limit)
+
+
+def _decimal(value, label, high=10**12):
+    if value in ("", None):
+        return None
+    if type(value) in (int,float,str) and len(str(value))<=32:
+        try:
+            result=float(value)
+        except ValueError:
+            pass
+        else:
+            if math.isfinite(result) and 0<=result<=high:
+                return result
+    raise ValueError(f"{label}须为 0 到 {high:g} 之间的数值")
+
+
+def _annotation(data):
+    duration=_decimal(data.get("duration"),"核对片段时长",86400)
+    if not duration:
+        raise ValueError("请填写正数的核对片段时长（秒）")
+    result=dict(mode="manual",duration=duration,
+                characters_per_minute=_decimal(data.get("characters_per_minute"),"语速",10000),
+                timbre=_optional(data.get("timbre"),"音色",120),
+                mood=_optional(data.get("mood"),"情绪",60),
+                pause_seconds=_decimal(data.get("pause_seconds"),"停顿总时长",duration),
+                pause_intervals=None)
+    intervals=data.get("pause_intervals")
+    if intervals is not None:
+        if not isinstance(intervals,list) or len(intervals)>1000:
+            raise ValueError("请按时间顺序登记不超过 1000 个停顿区间")
+        parsed=[]
+        last=0
+        for part in intervals:
+            if not isinstance(part,dict) or set(part)!={"start_sec","end_sec"}:
+                raise ValueError("停顿区间须有起止秒数")
+            start=_decimal(part["start_sec"],"停顿起点",duration)
+            end=_decimal(part["end_sec"],"停顿终点",duration)
+            if start is None or end is None or not last<=start<end:
+                raise ValueError("停顿区间须递增且不能重叠")
+            parsed.append(dict(start_sec=start,end_sec=end))
+            last=end
+        total=round(math.fsum(p["end_sec"]-p["start_sec"] for p in parsed),6)
+        if result["pause_seconds"] is not None and not math.isclose(total,result["pause_seconds"],abs_tol=1e-6):
+            raise ValueError("停顿总时长与起止时间不一致")
+        result.update(pause_seconds=total,pause_intervals=parsed)
+    if all(result[key] is None for key in VOICE_FIELDS):
+        raise ValueError("请至少登记一项已核对的人声资料")
+    return result
+
+
+def _normalized(page, result):
+    # Fill gaps in earlier observations without rewriting their evidence.
+    keys = VOICE_FIELDS if page=="voiceAnalysis" else TRACK_FIELDS
+    return {**dict.fromkeys(keys), **result}
+
+
 def write(c,page,data,role):
     if role not in ("admin","editor"):
         raise PermissionError("仅运营人员可登记")
@@ -61,18 +125,32 @@ def write(c,page,data,role):
     if not c.execute("SELECT 1 FROM content_item WHERE id=? AND content_type='video'",(cid,)).fetchone():
         raise ValueError("请选择已采集的视频")
     source=text(data.get("source"),"依据",200)
-    if page=="voiceAnalysis":
+    common={"content_id","action","source","mood"}
+    if page=="voiceAnalysis" and data.get("action")=="annotate":
+        if set(data)-common-{"duration"}-set(VOICE_FIELDS):
+            raise ValueError("人工登记仅接受人声文字和数值资料")
+        result=_annotation(data)
+        fingerprint=digest(result)
+    elif page=="voiceAnalysis":
         if data.get("action")!="measure" or data.get("authorized_speech_only") is not True:
             raise ValueError("须确认是有权分析的独立人声，不含音乐")
         result=measure_voice(data.get("wav"))
         fingerprint=digest(data["wav"])
-    else:
-        if data.get("action")!="attribute" or set(data)!={"content_id","action","source","track","artist"}:
+    elif page=="musicAnalysis":
+        if data.get("action")!="attribute" or set(data)-common-{"track","artist"}-set(TRACK_FIELDS):
             raise ValueError("这里只接受已核实的曲目信息")
         result={"track":text(data.get("track"),"曲名"),"artist":text(data.get("artist"),"署名")}
+        usage=data.get("user_count")
+        result.update(user_count=None if usage in (None,"") else number(usage,"平台使用量"),
+                      hotness=_decimal(data.get("hotness"),"平台热度"),
+                      mood=_optional(data.get("mood"),"情绪",60),
+                      applicable_scenes=_optional(data.get("applicable_scenes"),"适用场景",200),
+                      license_scope=_optional(data.get("license_scope"),"授权范围",300))
         fingerprint=digest(result)
+    else:
+        raise ValueError("未知分析类型")
     row=c.execute("SELECT id,result,source FROM ops_audio_observation WHERE content_id=? AND kind=? ORDER BY created_at DESC,rowid DESC LIMIT 1",(cid,page)).fetchone()
-    if row and row["source"]==source and json.loads(row["result"])==result:
+    if row and row["source"]==source and _normalized(page,json.loads(row["result"]))==_normalized(page,result):
         return {"id":row["id"],"inserted":False}
     oid=digest([page,cid,source,fingerprint,row["id"] if row else None])
     c.execute("INSERT INTO ops_audio_observation VALUES(?,?,?,?,?,?)",(oid,cid,page,source,pack(result),stamp()))
@@ -93,16 +171,18 @@ def read(c,page,query,role):
         v=by_id[cid]
         if query.get("platform") and query["platform"]!=v["platform"]:
             continue
-        result=json.loads(r["result"])
+        result=_normalized(page,json.loads(r["result"]))
         row=dict(v,created_at=r["created_at"],observation_id=r["id"],**result)
-        if role!="viewer":
+        if role in ("admin","editor"):
             row["source"]=r["source"]
         if page=="voiceAnalysis":
             rows.append(row)
         else:
             tracks[(result["track"].casefold(),result["artist"].casefold())].append(row)
     for group in tracks.values():
-        rows.append(dict(track=group[0]["track"],artist=group[0]["artist"],count=len(group),examples=group))
+        latest=group[0]
+        rows.append(dict(track=latest["track"],artist=latest["artist"],count=len(group),examples=group,
+                         **{k:latest[k] for k in TRACK_FIELDS}))
     if tracks:
         rows.sort(key=lambda x:-x["count"])
     return paged(rows,query,videos=videos)
