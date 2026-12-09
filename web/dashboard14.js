@@ -1,41 +1,66 @@
 (function dashboard14(){
 "use strict";
-const groups=[
-  ["情报工作台",[["overview","数据总览"],["all","全网"],["education","AI教培"],["models","AI 模型动态"],["tools","AI 工具热点"]]],
-  ["趋势和研究",[["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],["competitors","同行监控"],["demand","用户需求"],["courses","课程机会"]]],
-  ["内容生产",[["topicAgent","热点转原创选题 Agent"],["videoStructures","爆款视频结构拆解 Agent"],["topics","原创选题"],["scripts","短视频脚本库"],["seedance","Seedance 工作台"],["production","视频生产管理"],["retrospective","内容复盘"]]],
-  ["系统运营",[["tasks","Agent 运行中心"]]]
-];
-// A shortcut owns its URL and selection, while the underlying page keeps its API view.
-const sections=[
-  ["经营总览",[
+// Route identities and page titles stay independent of the compact sidebar.
+const titles={overview:"数据总览",all:"全网",education:"AI教培",ai_all:"AI全网",models:"AI 模型动态",tools:"AI 工具热点",
+  rising:"飙升榜",potential:"潜力爆款",low_followers:"低粉爆款",cross:"跨平台趋势",competitors:"同行监控",demand:"用户需求",courses:"课程机会",
+  topicAgent:"热点转原创选题 Agent",videoStructures:"爆款视频结构拆解 Agent",topics:"原创选题",scripts:"短视频脚本库",
+  seedance:"Seedance 工作台",production:"视频生产管理",retrospective:"内容复盘",tasks:"Agent 运行中心"};
+const shortcuts=new Map([
     ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
-    ["videoCost","视频生成成本","localOps"],["adCost","投流成本","localOps"],["roi","投入产出分析","localOps"]]],
-  ["热点中心",[
+    ["videoCost","视频生成成本","localOps"],["adCost","投流成本","localOps"],["roi","投入产出分析","localOps"],
     ["centerAll","全网","all"],["centerAIAll","AI全网","ai_all"],["centerAI","AI教培","education"],
-    ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"]]],
-  ["AI 视频搜索与拆解",[
+    ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"],
     ["videoSearch","智能寻找视频","referenceSearch"],
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
-    ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"]]],
-  ["短视频脚本库",[
+    ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"],
     ["structureTemplates","爆款结构模板","localOps"],
-    ["originalScripts","原创脚本","localOps"],["scriptHistory","历史脚本","localOps"],["scriptFavorites","优质脚本收藏","localOps"]]],
-  ["热点转原创",[
+    ["originalScripts","原创脚本","localOps"],["scriptHistory","历史脚本","localOps"],["scriptFavorites","优质脚本收藏","localOps"],
     ["hotspotReference","热点参考","topicAgent","","candidates"],["motionRef","动效参考","localOps"],
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],
-    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"]]],
-  ["视频生产中心",[
-    ["videoGeneration","AI 视频生成","seedance","仅提示词"],["editPlan","剪映制作方案","localOps"],["shootPlan","真人拍摄方案","localOps"],["takes","音频与配音管理","localOps"]]],
-  ["个人账号数据",[
-    ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"]]],
-  ["智能投流",[
-    ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]]]
-];
-const shortcuts=new Map(sections.flatMap(([,items])=>items.filter(([id])=>id).map(([id,label,target,,tab])=>[id,{label,target,tab}])));
+    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"],
+    ["videoGeneration","AI 视频生成","seedance","仅提示词"],["editPlan","剪映制作方案","localOps"],["shootPlan","真人拍摄方案","localOps"],["takes","音频与配音管理","localOps"],
+    ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"],
+    ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]
+].map(([id,label,target,,tab])=>[id,{label,target,tab}]));
 shortcuts.set("scripts",{label:"短视频脚本库",target:"localOps"});
 shortcuts.set("retrospective",{label:"内容复盘",target:"localOps"});
-const titles={...Object.fromEntries(groups.flatMap(([,routes])=>routes)),ai_all:"AI全网"};
+const overviewItem=["overview","数据总览",[
+  ["overview","数据总览"],["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],
+  ["models","AI 模型动态"],["tools","AI 工具热点"],["demand","用户需求"],["courses","课程机会"]]];
+const sections=[
+  ["热点与同行情报",[
+    ["centerAI","各平台热点榜",[["centerAI","AI教培"],["centerAIAll","AI全网"],["centerAll","全网"],["videoDetails","热点视频详情"]]],
+    ["competitors","同行账号监控"],
+    ["news","行业与官方资讯",[["news","官方与行业资讯"],["industries","其他行业分类"]]]]],
+  ["视频搜索与拆解",[
+    ["videoSearch","智能寻找参考视频"],
+    ["videoStructures","爆款结构拆解库",[["videoStructures","结构拆解报告"],["motion","动效实测"],["lighting","光影实测"],
+      ["voiceAnalysis","配音分析"],["musicAnalysis","热门音乐分析"],["frameAnalysis","画面分析",true],["scriptAnalysis","脚本分析",true]]]]],
+  ["短视频脚本库",[
+    ["scripts","脚本与结构母版",[["scripts","全部脚本"],["structureTemplates","爆款结构模板"],["originalScripts","原创脚本"],["scriptHistory","历史脚本"]]],
+    ["scriptFavorites","优质脚本收藏"]]],
+  ["热点转原创",[
+    ["fusion","原创视频项目工作区"],
+    ["topicAgent","热点选题与公司课程",[["topicAgent","热点选题与公司课程"],["topics","原创选题记录"]]],
+    ["hotspotReference","四维参考素材池",[["hotspotReference","热点参考"],["structureReference","视频结构参考"],["motionRef","动效参考"],["styleReference","视觉风格参考"]]]]],
+  ["视频生产交付",[
+    ["seedance","Seedance 导演工作台",[["seedance","Seedance 工作台"],["production","生产排期管理"]]],
+    ["editPlan","剪映与真人拍摄方案",[["editPlan","剪映制作方案"],["shootPlan","真人拍摄方案"]]],
+    ["takes","配音与音频管理"]]],
+  ["账号复盘与投流",[
+    ["ownAccounts","自有账号与趋势预测",[["ownAccounts","账号数据监测"],["accountForecast","AI 趋势预测"]]],
+    ["retrospective","发布表现与内容复盘"],
+    ["adPotential","智能投流与经营 ROI",[["adPotential","投流潜力"],["adBudget","预算预测"],["adStrategy","策略生成"],["adExecution","投流执行"],
+      ["adReview","效果复盘"],["videoCost","视频成本"],["adCost","投流成本"],["roi","投入产出 ROI"]]]]]
+];
+const adminSection=["后台与采集配置",[
+  ["tasks","任务与算力账单",[["tasks","任务调度审批"],["tokenUsage","Token 消耗"],["aiSpend","AI 使用成本"],["collectionOverview","采集状态与每日行动"]]],
+  ["keywords","关键词与采集设置",[["keywords","关键词中心"],["settings","调度与预算设置"]]],
+  ["governance","数据治理与评分评估",[["governance","数据治理"],["hotspots","教培热点盲标"],["valueScores","热点价值评分"],["content","平台原始记录"]]]]];
+const navItems=[overviewItem,...sections.flatMap(([,items])=>items),...adminSection[1]];
+const aliases={home:"overview",education:"centerAI",ai_all:"centerAIAll",all:"centerAll",videoGeneration:"seedance",review:"retrospective",videoMetrics:"retrospective"};
+const owners=new Map(navItems.flatMap(item=>(item[2]||[item]).map(([id])=>[id,item])));
+for(const [id,target] of Object.entries(aliases))owners.set(id,owners.get(target));
 const videoDescriptions={all:"所有行业的热点视频",ai_all:"AI 技术、产品、应用与教学视频",education:"AI 课程、教程与培训视频"};
 const videoViews=new Set(Object.keys(videoDescriptions));
 const agentPages=new Set(["topicAgent","videoStructures"]);
@@ -70,8 +95,11 @@ function safeLink(url,title){
   }catch{return "—";}
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
-function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page||(page==="scripts"&&window.LocalOps?.legacy(id))?id:page==="ai_all"?"centerAIAll":page;}
+function menuKey(page,id=location.hash.slice(1)){
+  return owners.has(id)&&(route(id)===page||(["scripts","retrospective"].includes(page)&&window.LocalOps?.legacy(id)))?id:page;
+}
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
+function ownerKey(id){return (owners.get(id)||overviewItem)[0];}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
 function handles(id){return id==="referenceSearch"||id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
@@ -103,42 +131,41 @@ function toggleRail(open){
   document.body.classList.toggle("rail-open",open);
   $("#ops-menu").setAttribute("aria-expanded",String(open));
 }
-function navItem([id,label,,note]){
-  const status=id?note:"待接入";
-  const body=`<span class="ops-nav-text">${html(label)}</span>${status?`<small class="ops-nav-status">${html(status)}</small>`:""}`;
-  return id?`<a class="navbtn" href="#${html(id)}">${body}</a>`:`<span class="navbtn" aria-disabled="true">${body}</span>`;
+function navItem([id,label]){
+  return `<a class="navbtn" href="#${html(id)}"><span class="ops-nav-text">${html(label)}</span></a>`;
 }
-const navIcons={
-  "情报工作台":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-  "趋势和研究":"M3 18l6-7 4 4 8-10 M15 5h6v6",
-  "内容生产":"M4 5h16v14H4z M10 9l5 3-5 3z",
-  "系统运营":"M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z"
-};
 function navGroup([name,items],index){
-  const number=index>0&&index<=sections.length;
-  const badge=number?`<span class="ops-nav-number">${String(index).padStart(2,"0")}</span>`:
-    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${navIcons[name]}"/></svg>`;
-  const divider=index===1?" ops-nav-start":index===sections.length+1?" ops-nav-tail":"";
+  const badge=index<sections.length?`<span class="ops-nav-number">${String(index+1).padStart(2,"0")}</span>`:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z"/></svg>';
+  const divider=index===0?" ops-nav-start":index===sections.length?" ops-nav-tail":"";
   return `<details class="ops-nav-group${divider}"><summary>${badge}<span class="ops-nav-label">${html(name)}</span></summary>
     <div class="ops-nav-children">${items.map(navItem).join("")}</div></details>`;
 }
-function navigation(page,oldNav){
+function navigation(page){
   const nav=$("#nav"),key=menuKey(page);
   $("#ops-menu").hidden=false;
   if(!nav.firstElementChild){
-    const tools=[...groups[3][1],["collectionOverview","采集状态与每日行动"],
-      ...oldNav.filter(([id])=>legacy.has(id)).map(([id,,label])=>[id,label])];
-    nav.innerHTML=[groups[0],...sections,groups[1],groups[2],[groups[3][0],tools]].map(navGroup).join("");
+    nav.innerHTML=navItem(overviewItem)+[...sections,adminSection].map(navGroup).join("");
   }
-  if(nav.dataset.active===key)return;
+  if(nav.dataset.active===key){
+    const currentGroup=nav.querySelector('[aria-current="page"]')?.closest("details");
+    if(currentGroup)currentGroup.open=true;
+    return;
+  }
   chartObserver?.disconnect();
   const previous=nav.querySelector('[aria-current="page"]');
   previous?.removeAttribute("aria-current");
-  previous?.closest("details").classList.remove("is-current");
-  const active=nav.querySelector(`a[href="#${key}"]`),group=active.closest("details");
+  previous?.closest("details")?.classList.remove("is-current");
+  const item=owners.get(key)||overviewItem;
+  const active=nav.querySelector(`a[href="#${item[0]}"]`),group=active.closest("details");
   active.setAttribute("aria-current","page");
-  group.classList.add("is-current");
-  group.open=true;
+  group?.classList.add("is-current");
+  if(group)group.open=true;
+  nav.querySelector(".ops-nav-tail").open=group===nav.querySelector(".ops-nav-tail");
+  const tabs=$("#ops-subviews"),selected=aliases[key]||key;
+  tabs.setAttribute("aria-label",item[1]+"子视图");
+  tabs.innerHTML=(item[2]||[item]).filter(([id,,context])=>!context||id===selected).map(([id,label])=>
+    `<a href="#${html(id)}"${id===selected?' aria-current="page"':""}>${html(label)}</a>`).join("");
   nav.dataset.active=key;
   toggleRail(false);
   if(agentPages.has(page))window.Agents1516?.selectTab?.(page,shortcuts.get(key)?.tab);
@@ -352,7 +379,7 @@ function applyBody(data,queue,errorQueue){
  const anchor=oldList?.querySelector("tr[data-work]")?.dataset.work;
  const oldScroll=oldList?.scrollTop;
  const title=menuTitle(state.view,titles[state.view]);
- const parent=$("#nav .is-current .ops-nav-label").textContent;
+ const parent=$("#nav .is-current .ops-nav-label")?.textContent||"数据总览";
  const videos=videoViews.has(state.view);
  const collect=videos&&canWrite()?button("采集"+(platformNames[state.filters.platform]||"各平台")+"前20","collect-videos"):"";
  const scope=videos?`<div class="ops-breadcrumb" data-video-total="${num(data.video_total)}">${videoDescriptions[state.view]} · 共 ${num(data.video_total)} 条视频${canWrite()?" · 抖音、小红书采集需审批费用":""}</div>`:"";
@@ -492,6 +519,6 @@ document.addEventListener("change",e=>{
  }
 });
 const editing=()=>!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
-window.Dashboard14={handles,route,menuKey,menuTitle,navigation,show,clear,editing};
+window.Dashboard14={handles,route,menuKey,menuTitle,ownerKey,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

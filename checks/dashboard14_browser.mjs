@@ -22,6 +22,7 @@ const temp = await mkdtemp(path.join(os.tmpdir(),'edu14-chrome-'));
 const downloads=path.join(temp,'downloads');
 await mkdir(downloads);
 const report={checks:[]};
+const navigationContract=JSON.parse(await readFile(new URL('./dashboard14_navigation.json',import.meta.url),'utf8'));
 let browser, exitPromise, active='启动隔离 Chrome';
 try {
   browser=spawn(application, ['--headless=new','--remote-debugging-pipe','--no-first-run','--disable-sync',
@@ -104,20 +105,32 @@ try {
     'cross','competitors','demand','courses','topicAgent','videoStructures','topics',
     'scripts','seedance','production','retrospective','tasks'
   ];
-  const nav=async(name)=>{
-    const groups='#nav details.ops-nav-group';
+  const nav=async(name,mode='link')=>{
+    const [owner,title,subview=name]=navigationContract.routes[name];
     const link='a[href="#'+name+'"]';
-    const sel=groups+' '+link;
-    await ready(sel);
-    if(!await run(s=>document.querySelector(s).closest('details').open,sel)){
-      await click(groups+':has('+link+') > summary');
-    }
-    const title=(await textOf(sel+' .ops-nav-text')).trim();
-    await click(sel);
-    await until('打开导航 '+name,()=>run((s,t)=>document.querySelector(s)?.getAttribute('aria-current')==='page' &&
+    const sidebar='#nav '+link,subtab='#ops-subviews '+link;
+    if(mode==='action')await run(async key=>action('nav',key),name);
+    else if(mode==='direct'){
+      await tab('Page.navigate',{url:origin.href+'#'+name});
+      await reload();
+    }else if(await run(s=>!!document.querySelector(s),sidebar)){
+      if(await run(()=>innerWidth<=700&&!document.body.classList.contains('rail-open')))await click('#ops-menu');
+      await run(s=>{const g=document.querySelector(s).closest('details');if(g)g.open=true;},sidebar);
+      await click(sidebar);
+    }else if(name===subview){
+      if(!await run(s=>!!document.querySelector(s),subtab))await nav(owner);
+      if(await run(s=>!!document.querySelector(s),subtab))await click(subtab);
+      else await run(key=>{location.hash=key;},name);
+    }else await run(key=>{location.hash=key;},name);
+    await until('打开导航 '+name,()=>run((key,o,t,view)=>{
+      const selected=document.querySelectorAll('#nav [aria-current="page"]'),tabs=document.querySelectorAll('#ops-subviews [aria-current="page"]');
+      return location.hash==='#'+key&&document.querySelector('#nav').dataset.active===key&&
+      selected.length===1&&selected[0].hash==='#'+o&&(!selected[0].closest('details')||selected[0].closest('details').open)&&
+      tabs.length===1&&tabs[0].hash==='#'+view&&
       document.querySelector('#workspace h1')?.textContent===t && !document.querySelector('#workspace .error') &&
       !document.querySelector('#workspace')?.textContent.includes('正在读取看板') &&
-      !document.querySelector('#workspace')?.textContent.includes('读取失败'),sel,title));
+      !document.querySelector('#workspace')?.textContent.includes('读取失败');
+    },name,owner,title,subview));
   };
   const reload=async()=>{
     const before=await run(()=>performance.timeOrigin);
@@ -156,16 +169,7 @@ try {
     return {page:await textOf('#workspace h1'),visibleRows:(await rows()).length};
   },{reader:true});
   await stage('侧栏分组、二级菜单顺序与折叠',async()=>{
-    const sections=[
-      ['经营总览',['Token 消耗','AI 使用成本','视频生成成本','投流成本','投入产出分析']],
-      ['热点中心',['全网','AI全网','AI教培','其他行业分类','热点视频详情']],
-      ['AI 视频搜索与拆解',['智能寻找视频','动效分析','光影分析','画面分析','脚本分析','配音分析','热门音乐分析']],
-      ['短视频脚本库',['爆款结构模板','原创脚本','历史脚本','优质脚本收藏']],
-      ['热点转原创',['热点参考','动效参考','视频结构参考','视觉风格参考','AI 融合创作']],
-      ['视频生产中心',['AI 视频生成','剪映制作方案','真人拍摄方案','音频与配音管理']],
-      ['个人账号数据',['账号数据监测','视频数据分析','AI 趋势预测','内容复盘']],
-      ['智能投流',['投流潜力分析','投流预算预测','投流策略生成','投流执行','投流效果复盘']]
-    ];
+    const sections=navigationContract.sections;
     if(readerOnly&&screenshotPath){
       const image=await tab('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
       await writeFile(screenshotPath,Buffer.from(image.data,'base64'),{mode:0o600});
@@ -175,10 +179,12 @@ try {
       number:group.querySelector('summary .ops-nav-number')?.textContent.trim(),
       items:Array.from(group.querySelectorAll('.navbtn'),item=>item.querySelector('.ops-nav-text')?.textContent.trim())
     })));
-    assert.deepEqual(groups.map(g=>g.title),['情报工作台',...sections.map(([title])=>title),'趋势和研究','内容生产','系统运营']);
+    assert.deepEqual(groups.map(g=>g.title),sections.map(([title])=>title));
+    assert(await run(()=>document.querySelector('#nav > a.navbtn')?.hash==='#overview'&&
+      document.querySelectorAll('#nav > a.navbtn').length===1&&!document.querySelector('#nav .ops-nav-tail').open));
     for(const [i,[title,items]] of sections.entries()){
-      assert.equal(groups[i+1].number,String(i+1).padStart(2,'0'));
-      assert.deepEqual(groups[i+1].items,items,title+' 二级菜单');
+      assert.equal(groups[i].number,i<6?String(i+1).padStart(2,'0'):undefined);
+      assert.deepEqual(groups[i].items,items,title+' 二级菜单');
     }
     const invalidItems=await run(()=>Array.from(document.querySelectorAll('#nav .navbtn')).filter(item=>{
       if(item.getAttribute('aria-disabled')==='true'){
@@ -196,8 +202,8 @@ try {
       summary.click();
       return shown&&!section.open&&!first.getClientRects().length;
     });
-    assert(toggled,'经营总览无法正常展开与收起');
-    return {groups:groups.length,numberedItems:sections.flatMap(([,items])=>items).length};
+    assert(toggled,'热点与同行情报无法正常展开与收起');
+    return {groups:groups.length,numberedItems:sections.slice(0,6).flatMap(([,items])=>items).length};
   },{reader:true});
   await stage('手机展开导航并跳转后收起',async()=>{
     await tab('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -208,12 +214,24 @@ try {
         return document.querySelector('#ops-menu').getAttribute('aria-expanded')==='true' &&
           rail.getClientRects().length>0 && rail.scrollWidth<=rail.clientWidth+1;
       }),'手机导航无法展开或横向溢出');
-      for(const name of ['overview','rising']){
-        if(name==='rising')await click('#ops-menu');
+      await tab('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await tab('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      assert(await run(()=>!document.body.classList.contains('rail-open')&&document.activeElement.id==='ops-menu'),'Escape 未收起抽屉或恢复焦点');
+      for(const name of ['overview','centerAI','news','videoStructures','scripts','hotspotReference','seedance','editPlan','ownAccounts','adPotential','tasks','keywords','governance']){
         await nav(name);
         assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
           !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
+        for(const theme of ['dark','light']){
+          if(await run(()=>document.documentElement.dataset.theme)!==theme)await click('#ops-theme');
+          assert(await run(()=>{
+            const tabs=document.querySelector('#ops-subviews');
+            return document.documentElement.scrollWidth<=innerWidth&&tabs.scrollWidth<=tabs.clientWidth&&
+              [...tabs.children].every(a=>a.getBoundingClientRect().right<=innerWidth);
+          }),name+' '+theme+' 手机子标签横向溢出');
+        }
       }
+      await nav('rising');
+      if(screenshotPath){const shot=await tab('Page.captureScreenshot',{format:'png'});await writeFile(screenshotPath+'.mobile.png',Buffer.from(shot.data,'base64'),{mode:0o600});}
     }finally{
       await tab('Emulation.clearDeviceMetricsOverride');
     }
@@ -253,12 +271,12 @@ try {
     if(!models)assert(page.includes('尚无可用的已验证模型'));
     await nav('overview');return {verifiedModels:models};
   },{reader:true});
-  await stage('逐个打开编号分组的可用入口并刷新复核',async()=>{
-    const links=await run(()=>Array.from(document.querySelectorAll('#nav details:has(.ops-nav-number) a'),a=>a.hash.slice(1)));
-    assert(links.length>0);
+  await stage('全部历史路由、唯一归属、顶部子标签及刷新复核',async()=>{
+    const links=Object.keys(navigationContract.routes);
     for(const key of links){
       await nav(key);
-      assert(await run(id=>location.hash==='#'+id&&document.querySelectorAll('#nav [aria-current="page"]').length===1,key));
+      await nav(key,'action');
+      await nav(key,'direct');
       if(key==='videoSearch'){
         await ready('#ref-results h2');
         assert.match(await textOf('#ref-results h2'),/^推荐视频/);
@@ -278,9 +296,10 @@ try {
           await click('#close');
         }
       }
+      console.error('通过 历史路由 #'+key+'（入口、action、直达刷新）');
     }
     await nav('centerAll');await reload();await expectReader();
-    assert(await run(()=>document.querySelector('#nav [aria-current="page"]').hash==='#centerAll'));
+    assert(await run(()=>document.querySelector('#nav [aria-current="page"]').hash==='#centerAI'&&document.querySelector('#ops-subviews [aria-current="page"]').hash==='#centerAll'));
     await nav('all');await nav('overview');
     return {shortcuts:links.length};
   },{reader:true});

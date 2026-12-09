@@ -13,7 +13,7 @@ from tests.test_guest_lists import BrowserFixtureServer, CHROME, ROOT, QuietHand
 @unittest.skipUnless(Path(CHROME).is_file(), "需要 Chrome 或 Chromium")
 class Dashboard14UITest(unittest.TestCase):
     def test_operations_filters_evidence_and_navigation(self):
-        self.check_layout("400,840")
+        self.check_layout("390,844")
 
     def test_desktop_trends_and_ranking_visible(self):
         self.check_layout("1536,960")
@@ -97,8 +97,10 @@ window.addEventListener('load',async()=>{
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
     const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
-    check(groups.length===12 && groups.slice(1,9).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===39,'分组和子菜单');
-    check(groups[0].open && groups[11].querySelector('a[href="#valueScores"]') && groups[11].querySelector('a[href="#collectionOverview"]'),'工作台和系统运营');
+    check(groups.length===7 && groups.slice(0,6).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===16,'分组和子菜单');
+    check(one('#nav > a').hash==='#overview'&&!groups[6].open&&groups[6].classList.contains('ops-nav-tail'),'置顶总览和折叠后台');
+    check(groups.map(g=>g.querySelector('.ops-nav-label').textContent).join('|')==='热点与同行情报|视频搜索与拆解|短视频脚本库|热点转原创|视频生产交付|账号复盘与投流|后台与采集配置','六步业务流');
+    check(one('#ops-subviews').children.length===9&&one('#ops-subviews [aria-current="page"]').hash==='#overview','总览趋势胶囊');
     check(document.querySelectorAll('#nav [aria-current="page"]').length===1,'唯一选中项');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
     check(!!(one('.ops-analytics').compareDocumentPosition(one('.ops-rank'))&Node.DOCUMENT_POSITION_FOLLOWING),'首页先展示趋势和平台分布');
@@ -106,6 +108,7 @@ window.addEventListener('load',async()=>{
       one('#ops-detail h3').getBoundingClientRect().bottom<innerHeight,'桌面首屏趋势、分布、主榜、详情');
     check(!btn('merge')&&btn('note'),'编辑权限');
     one('#ops-menu').click();check(one('body').classList.contains('rail-open'),'手机导航');
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));check(!one('body').classList.contains('rail-open'),'Escape 收起导航');
     one('#ops-theme').click();check(localStorage.getItem('edu-dashboard-theme')==='dark','主题记忆');
     check(one('#ops-detail').textContent.includes('自有课程映射')&&one('#ops-detail').textContent.includes('未找到报名资料'),'无依据不匹配课程');
     one('[data-ops="tab"][data-id="score"]').click();
@@ -143,11 +146,13 @@ window.addEventListener('load',async()=>{
     const f2=one('#ops-filters');f2.elements.q.value='空列表';f2.requestSubmit();await wait(()=>one('.ops-grid')?.textContent.includes('没有热点'));
     btn('reset').click();await wait(()=>one('#ops-detail h3'));
     await action('nav','centerAll');
-    check(location.hash==='#centerAll'&&S.page==='all'&&one('#nav [aria-current="page"]').closest('details')===groups[2]&&groups[2].open,'全网快捷入口');
+    check(location.hash==='#centerAll'&&S.page==='all'&&one('#nav [aria-current="page"]').hash==='#centerAI'&&groups[0].open,'全网快捷入口');
+    groups[0].open=false;await action('nav','centerAll');check(groups[0].open,'重复导航展开归属分组');
     await refresh();check(location.hash==='#centerAll'&&one('#workspace h1').textContent==='全网','刷新保留子菜单');
     for(const [key,view,label] of [['centerAll','all','全网'],['centerAIAll','ai_all','AI全网'],['centerAI','education','AI教培']]){
       await action('nav',key);
       check(S.page===view&&one('#workspace h1').textContent===label&&location.hash==='#'+key,'热点分类 '+key);
+      check(one('#ops-subviews [aria-current="page"]').hash==='#'+key&&one('#nav [aria-current="page"]').hash==='#centerAI','热点分类归属 '+key);
       const cards=document.querySelectorAll('.hot-list .hot-video'), first=cards[0], second=cards[1];
       check(cards.length===2&&first.querySelector('a').href===source.original_url&&first.querySelector('a').target==='_blank'&&
         first.querySelector('a').rel.includes('noopener')&&!second.querySelector('a')&&!first.querySelector('img'),'原始链接和安全回退');
@@ -167,6 +172,7 @@ window.addEventListener('load',async()=>{
     check(one('#ops-sort').options.length===5&&one('[data-ops=board]').textContent.includes('2 / 20'),'五种榜单和平台数量');
     await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网','原有地址与快捷入口切换');
     await action('nav','tokenUsage');
+    check(groups[6].open&&one('#nav [aria-current="page"]').hash==='#tasks'&&one('#ops-subviews [aria-current="page"]').hash==='#tokenUsage','账单后台归属');
     check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');
     await action('task','cost-model');
     check(one('#modalBody td:nth-child(2)').textContent==='0'&&one('#modalBody td:nth-child(3)').textContent==='—','实际零与用量缺失');
@@ -174,6 +180,7 @@ window.addEventListener('load',async()=>{
     check(one('#modalBody td:nth-child(2)').textContent==='—'&&one('#modalBody td:nth-child(3)').textContent==='0.002','预留金额不等于实际支出');
     one('#close').click();
     await action('nav','rising');check(one('#workspace h1').textContent==='飙升榜'&&location.hash==='#rising','专项路由');
+    check(!groups[6].open&&one('#nav [aria-current="page"]').hash==='#overview'&&one('#ops-subviews [aria-current="page"]').hash==='#rising','趋势归属且后台收起');
     await action('nav','topics');check(one('#workspace').textContent==='topics','制作独立入口');
     await action('nav','collectionOverview');check(one('#workspace').textContent.includes('平台采集状态')&&one('#workspace').textContent.includes('每日行动'),'既有采集总览');
     role='viewer';await action('nav','overview');await refresh();

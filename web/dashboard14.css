@@ -47,12 +47,19 @@ button.primary:hover,button.ops-accent:hover{background:#18543f;color:white}
 #nav a.navbtn:hover,.ops-nav-group summary:hover{background:var(--ops-accent-bg)}
 #nav .navbtn[aria-current="page"]{background:var(--ops-accent-bg);color:var(--ops-accent);font-weight:700}
 #nav .navbtn[aria-current="page"]::before{content:"";position:absolute;left:-11px;width:3px;height:17px;border-radius:3px;background:var(--ops-accent)}
+#nav>.navbtn{padding-left:10px;margin-bottom:6px;font-weight:700}
+#nav>.navbtn[aria-current="page"]::before{left:0}
 #nav .navbtn[aria-disabled]{color:var(--muted);cursor:default}
 .ops-nav-status{flex:none;margin-left:auto;font-size:10px;line-height:1.6;font-weight:500;color:var(--ops-accent)}
 [aria-disabled] .ops-nav-status{color:var(--muted);padding:0 4px;border:1px solid var(--border);border-radius:4px}
 .ops-breadcrumb{color:var(--muted);font-size:12px}
 .ops-side .sidefoot{border-top:1px solid var(--border);margin:10px 0 0;padding:10px 10px 0;line-height:1.55;font-size:11px}
 #workspace{max-width:1920px;padding:22px clamp(14px,1.7vw,32px) 40px;min-width:0}
+.ops-content{min-width:0;max-width:1920px}
+#ops-subviews{display:flex;flex-wrap:wrap;gap:6px;overflow:visible;min-width:0;padding:16px clamp(14px,1.7vw,32px) 0}
+#ops-subviews a{display:block;max-width:100%;padding:5px 11px;border:1px solid var(--border);border-radius:18px;background:var(--ops-surface);color:var(--muted);text-decoration:none;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#ops-subviews a:hover{border-color:var(--ops-accent);color:var(--ops-accent)}
+#ops-subviews a[aria-current="page"]{background:var(--ops-accent-bg);border-color:var(--ops-accent);color:var(--ops-accent);font-weight:700}
 .ops-intro{margin-bottom:14px}.ops-breadcrumb span{padding:0 6px;color:var(--muted)}
 .ops-intro-line{display:flex;justify-content:space-between;gap:12px;align-items:center}
 .ops-intro h1{font-size:clamp(26px,2.9vw,38px);letter-spacing:-.035em;margin:4px 0 1px}
@@ -159,6 +166,7 @@ button.primary:hover,button.ops-accent:hover{background:#18543f;color:white}
   .rail-open .ops-side{display:block;position:relative;height:auto;max-height:68vh;overflow:auto;padding:9px}
   .rail-open #nav{gap:3px}.ops-nav-group summary,#nav .navbtn{min-height:42px}.ops-side .sidefoot{display:none}
   #workspace{padding:14px 9px 30px}.ops-filter-box{padding:9px}.ops-filter-head{align-items:flex-start}
+  #ops-subviews{padding:12px 9px 0;gap:6px}#ops-subviews a{padding:7px 10px}
   .ops-filter-head h2{font-size:15px}.ops-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ops-stats>div{padding:7px}.ops-stats span{font-size:11px}.ops-stats strong{font-size:21px}
   .ops-scroller{max-height:370px}.ops-analytics{grid-template-columns:minmax(0,1fr)}.ops-pages{gap:3px}

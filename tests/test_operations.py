@@ -283,7 +283,12 @@ class OperationsTest(unittest.TestCase):
         """)
 
     def test_navigation(self):
-        self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
+        self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+'){await go(key);await go("scripts");await go(key,true);}',guest=True)
+
+    def test_all_legacy_navigation(self):
+        routes = json.loads((ROOT/"checks/dashboard14_navigation.json").read_text())["routes"]
+        keys = json.dumps(list(routes))
+        self.browser('for(const hash of [false,true])for(const key of '+keys+')await go(key,hash,false);',guest=True)
 
     def browser(self, steps, guest=False):
         if not Path(CHROME).is_file():
@@ -294,13 +299,19 @@ class OperationsTest(unittest.TestCase):
 window.addEventListener("load",async()=>{
  document.body.dataset.step="加载";
  const text=()=>$("#workspace").textContent;
+ const routes=NAVIGATION;
  function check(v,msg){if(!v)throw Error(msg);}
  async function wait(fn){for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
    throw Error("超时 "+location.hash+" "+text().slice(-180)+" "+$("#modalBody").textContent.slice(-120));}
- async function go(key){
-   document.body.dataset.step=key;await action("nav",key);
-   check(location.hash==="#"+key&&!!$(".local-page")&&$("#nav [aria-current=page]").hash==="#"+key&&
-     $("#workspace h1").textContent===$("#nav [aria-current=page] .ops-nav-text").textContent,key+" "+text().slice(-200));
+ async function go(key,hash=false,local=true){
+   document.body.dataset.step=key;
+   const [owner,title,tab=key]=routes[key];
+   if(hash){location.hash=key;await wait(()=>$("#nav").dataset.active===key&&(!local||$(".local-page"))&&$("#workspace h1")?.textContent===title);}
+   else await action("nav",key);
+   const selected=document.querySelectorAll("#nav [aria-current=page]"),tabs=document.querySelectorAll("#ops-subviews [aria-current=page]");
+   check(location.hash==="#"+key&&(!local||!!$(".local-page"))&&selected.length===1&&selected[0].hash==="#"+owner&&
+     (!selected[0].closest("details")||selected[0].closest("details").open)&&tabs.length===1&&tabs[0].hash==="#"+tab&&
+     $("#workspace h1").textContent===title,key+" "+location.hash+" "+S.page+" "+$("#nav").dataset.active+" "+text().slice(-200));
  }
  function click(name){document.querySelector('[data-local="'+name+'"]').click();}
  async function submit(fields){
@@ -319,7 +330,8 @@ window.addEventListener("load",async()=>{
 """
         login = "" if guest else "await login("+json.dumps(self.keys["admin"])+");check(admin(),'管理员');"
         with (web/"app.js").open("a") as js:
-            js.write("\n"+script.replace("LOGIN",login).replace("STEPS",steps))
+            routes = json.loads((ROOT/"checks/dashboard14_navigation.json").read_text())["routes"]
+            js.write("\n"+script.replace("NAVIGATION",json.dumps(routes)).replace("LOGIN",login).replace("STEPS",steps))
         with patch.object(service,"WEB",web):
             result=subprocess.run(["node",ROOT/"checks"/"dashboard14_browser.mjs",self.base,"--ops-test"],
                                   capture_output=True,text=True,timeout=45)
