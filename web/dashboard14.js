@@ -30,7 +30,7 @@ const sections=[
   ["个人账号数据",[
     ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"]]],
   ["智能投流",[
-    [null,"投流潜力分析"],[null,"投流预算预测"],[null,"投流策略生成"],[null,"投流执行"],[null,"投流效果复盘"]]]
+    ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]]]
 ];
 const shortcuts=new Map(sections.flatMap(([,items])=>items.filter(([id])=>id).map(([id,label,target,,tab])=>[id,{label,target,tab}])));
 const titles={...Object.fromEntries(groups.flatMap(([,routes])=>routes)),ai_all:"AI全网"};

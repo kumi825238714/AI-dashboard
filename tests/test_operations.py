@@ -86,6 +86,28 @@ class OperationsTest(unittest.TestCase):
           check(!!$('[data-local="measure"]'),"有来源可供抽样");
         """)
 
+    def test_03_browser_video(self):
+        import os,base64
+        binary=os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+        if not binary:
+            self.skipTest("需要 FFmpeg 生成隔离测试画面")
+        self.seed_video()
+        video=self.root/"sample.webm"
+        subprocess.run([binary,"-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=96x64:rate=10:duration=2",
+                        "-an","-c:v","libvpx-vp9",str(video)],check=True)
+        encoded=base64.b64encode(video.read_bytes()).decode()
+        self.browser("""
+          await go("motion");click("measure");
+          const transfer=new DataTransfer();
+          transfer.items.add(new File([Uint8Array.from(atob("SAMPLE"),c=>c.charCodeAt(0))],"video.webm",{type:"video/webm"}));
+          $("#modal form").elements.file.files=transfer.files;
+          await submit({source:"隔离合成测试画面",confirm:true});
+          check(text().includes("最大相邻帧差"),"动效");
+          await go("lighting");check(text().includes("平均亮度"),"光影");
+          await go("motionRef");check(text().includes("隔离样本"),"动效参考");
+        """.replace("SAMPLE",encoded))
+        self.assertEqual(self.call("motion")["total"],1)
+
     def test_04_favorite_is_versioned(self):
         with self.db.tx() as c:
             c.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('case','script','review','{}',1,1)")
@@ -161,6 +183,103 @@ class OperationsTest(unittest.TestCase):
           await submit({platform:"bilibili",external_id:"777",name:"本地测试账号",consent:true});
           click("record");await submit({date:"2025-01-02",followers:42,source:"隔离记录"});
           await go("accountForecast");check(text().includes("证据不足"),"单条不得外推");
+        """)
+
+    def ad_input(self):
+        aid=self.call("ownAccounts",dict(action="add",platform="douyin",external_id="QA",name="隔离账号",authorized=True))["id"]
+        return dict(action="observe",authorized=True,account_id=aid,title="隔离视频",work_id="123",
+                    url="https://www.douyin.com/video/123",window="7",views="2000",leads="10",source="测试凭据",
+                    project="隔离计划",currency="CNY",goal="10",cap="100")
+
+    def test_08_approval_receipt_and_idempotency(self):
+        form=self.ad_input()
+        observed=self.call("adPotential",form,"editor")
+        self.assertEqual(self.call("adPotential",form)["inserted"],False)
+        cid=observed["id"]
+        def change(page,action,version,**fields):
+            return self.call(page,dict(action=action,id=cid,version=version,**fields))
+        for key in (124,125,126):
+            self.call("adPotential",dict(form,work_id=str(key),url=f"https://www.douyin.com/video/{key}",leads="5"))
+        row=next(r for r in self.call("adPotential")["items"] if r["id"]==cid)
+        self.assertEqual(row["potential"]["percentile"],100)
+        with self.assertRaises(HTTPError):
+            change("adExecution","prepare",1)
+        change("adBudget","estimate",1,assumption="8",basis="隔离假设")
+        change("adStrategy","draft",2,days=4,audience="课程学习者")
+        change("adStrategy","submit",3)
+        with self.assertRaises(HTTPError) as denied:
+            self.call("adExecution",dict(action="approve",id=cid,version=4,note="越权"),"editor")
+        self.assertEqual(denied.exception.code,403)
+        change("adExecution","reject",4,note="更改周期")
+        with self.assertRaises(HTTPError):
+            change("adExecution","approve",4,note="过期")
+        change("adStrategy","draft",5,days=3,audience="入门学习者")
+        change("adStrategy","submit",6)
+        change("adExecution","approve",7,note="仅供本地核对")
+        change("adExecution","prepare",8)
+        self.assertEqual(self.call("adCost")["total"],0)
+        receipt=dict(date="2025-02-01",receipt="隔离回执",impressions="2000",clicks="100",leads="5",spend="55",revenue="110")
+        with self.assertRaises(HTTPError):
+            change("adReview","review",9,**dict(receipt,clicks="3000"))
+        self.assertTrue(change("adReview","review",9,**receipt)["inserted"])
+        self.assertFalse(change("adReview","review",9,**receipt)["inserted"])
+        self.assertEqual(self.call("adCost")["total"],1)
+        self.assertEqual(self.call("roi")["total"],2)
+        result=next(r["result"] for r in self.call("adReview")["items"] if r["id"]==cid)
+        self.assertEqual((result["roas"],result["cpl"]),("2.00","11.00"))
+        self.assertEqual(self.call("adExecution",role="viewer"),{"private":True})
+        with self.db.connect() as c:
+            for table in ("cost_ledger","datax_calls","tasks"):
+                self.assertEqual(c.execute("SELECT count(*) FROM "+table).fetchone()[0],0)
+
+    def test_08_account_isolation_and_reconciliation(self):
+        form=self.ad_input()
+        def order(aid,project):
+            cid=self.call("adPotential",dict(form,account_id=aid,project=project))["id"]
+            for version,(page,action,data) in enumerate([
+                ("adBudget","estimate",dict(assumption="12",basis="测试假设")),
+                ("adStrategy","draft",dict(days=3,audience="入门")),
+                ("adStrategy","submit",{}),
+                ("adExecution","approve",dict(note="隔离审批")),
+                ("adExecution","prepare",{})],start=1):
+                self.call(page,dict(action=action,version=version,id=cid,**data))
+            return cid
+        aid=self.call("ownAccounts",dict(action="add",platform="douyin",external_id="QA2",name="第二账号",authorized=True))["id"]
+        one=order(aid,"测试")
+        two=order(form["account_id"],"测试")
+        third=order(aid,"其他")
+        receipt=dict(action="review",version=6,date="2025-02-01",receipt="同号",spend="12",revenue="18")
+        for key in (one,two):
+            self.call("adReview",dict(receipt,id=key))
+        with self.assertRaises(HTTPError):
+            self.call("adReview",dict(receipt,id=third))
+        rows={r["id"]:r for r in self.call("adReview")["items"]}
+        self.assertIn("少于目标",rows[one]["strategy"])
+        entry=rows[one]["result"]["ledger"]["ad"]
+        self.assertNotEqual(entry,rows[two]["result"]["ledger"]["ad"])
+        with self.assertRaises(HTTPError):
+            self.call("adCost",dict(action="void",id=entry,reason="禁止单边改账"))
+        self.assertEqual(self.call("roi?currency=CNY")["summary"][0]["ad"],"24.00")
+        amendment=dict(receipt,action="correctReview",id=one,version=7,spend="9",reason="凭据更正")
+        with self.assertRaises(HTTPError):
+            self.call("adReview",dict(amendment,date="2099-01-01"))
+        self.assertEqual(self.call("roi?currency=CNY")["summary"][0]["ad"],"24.00")
+        self.call("adReview",amendment)
+        self.assertEqual(self.call("roi?currency=CNY")["summary"][0]["ad"],"21.00")
+        self.assertEqual(next(r["result"] for r in self.call("adReview")["items"] if r["id"]==one)["roas"],"2.00")
+        self.assertTrue(self.call("roi",role="viewer")["private"])
+
+    def test_08_browser(self):
+        self.call("adPotential",self.ad_input())
+        self.browser("""
+          await go("adBudget");click("estimate");await submit({assumption:"8",basis:"自填假设"});
+          check(text().includes("80.00"),"情景预算");await go("adStrategy");click("draft");
+          await submit({days:4,audience:"隔离受众"});click("submit");await submit({});
+          await go("adExecution");click("approve");await submit({note:"内部验收"});
+          click("prepare");await submit({});check(text().includes("未发送至广告平台"),"仅内部清单");
+          await go("adReview");click("review");
+          await submit({date:"2025-02-01",receipt:"隔离回执",spend:"40",revenue:"80",impressions:"100",clicks:"20",leads:"4"});
+          check(text().includes("2.00"),"广告支出回报倍数");
         """)
 
     def test_navigation(self):

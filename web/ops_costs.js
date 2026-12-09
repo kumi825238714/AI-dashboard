@@ -5,6 +5,7 @@
  const kinds={videoCost:"video",adCost:"ad",roi:"revenue"};
  const currencies={CNY:"人民币 · CNY",USD:"美元 · USD"};
  function render({key,data:d,query:q}){
+   if(d.private)return ["",panel("内部经营台账",hint("收支金额与项目名仅供运营人员和管理员查看。请切换角色后访问。"))];
    const type=kinds[key],income=key==="roi";
    const bar=filters(field("项目全名","project",q.project,'maxlength="80" list="cost-projects"')+
      '<datalist id="cost-projects">'+d.projects.map(x=>`<option value="${esc(x)}"></option>`).join("")+'</datalist>'+
@@ -19,7 +20,7 @@
      "只汇总已登记的实际账单，作废记录不计入。各币种独立核算，不自动换汇。";
    const list=table(["日期","项目","类别","币种","金额","状态",...(admin()?["凭据与更正","操作"]:[])],d.items.map(r=>[
      esc(r.date),esc(r.project),types[r.kind],r.currency,esc(r.amount),r.voided?"已作废":r.corrects?"已更正":"有效",
-     ...(admin()?[esc(r.source)+(r.void_reason?hint(r.void_reason):""),r.voided?"—":button("更正","correct",r.id)+button("作废","void",r.id)]:[])
+     ...(admin()?[esc(r.source)+(r.void_reason?hint(r.void_reason):""),r.voided?"—":r.source.startsWith("AD#")?'<a href="#adReview">在投流复盘更正</a>':button("更正","correct",r.id)+button("作废","void",r.id)]:[])
    ]),"尚无匹配的账单。管理员可按原始凭据登记，不会触发扣费。");
    return [admin()?button("登记"+types[type],"add","","primary"):"",bar+hint(note)+summary+panel("本地台账",list+pager(d))];
  }

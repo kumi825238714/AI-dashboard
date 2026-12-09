@@ -1,8 +1,9 @@
 """Local-only workbench routes. Each module uses the caller's database transaction."""
-from . import ops_costs, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry
+from . import ops_costs, ops_ads, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry
 from .store import stamp
 
 MODULES = {
+    ops_ads: ('adPotential', 'adBudget', 'adStrategy', 'adExecution', 'adReview'),
     ops_accounts: ('ownAccounts', 'accountForecast'),
     ops_plans: ('editPlan', 'shootPlan'),
     ops_takes: ('takes',),
@@ -28,6 +29,8 @@ def handle(store, method, path, query, data, role):
     if module is None or method not in ("GET", "POST"):
         raise LookupError()
     if method == "GET":
+        if role == "viewer" and module is ops_costs:
+            return {"private":True,"items":[]}
         if any(len(values) != 1 for values in query.values()):
             raise ValueError("筛选条件不能重复")
         with store.connect() as c:

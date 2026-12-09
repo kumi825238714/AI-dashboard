@@ -67,7 +67,7 @@ def _same(row, entry):
     return row is not None and all(row[k] == value for k, value in entry.items())
 
 
-def write(c, page, data, role):
+def write(c, page, data, role, *, linked=False):
     """Run in a caller-owned immediate transaction, including replacement of a voided row."""
     if page not in PAGES:
         raise LookupError()
@@ -80,6 +80,8 @@ def write(c, page, data, role):
     if set(data) != fields:
         raise ValueError("请核对记账字段")
     entry = _entry(data, page) if action != "void" else None
+    if entry and entry["source"].startswith("AD#") and not linked:
+        raise ValueError("投流回执须从投流效果复盘登记")
     parent = None
     now = stamp()
     if action != "add":
@@ -88,6 +90,8 @@ def write(c, page, data, role):
         prior = c.execute("SELECT * FROM ops_receipt WHERE id=?", (parent,)).fetchone()
         if not prior or (PAGES[page] and prior["kind"] != PAGES[page]):
             raise LookupError("找不到原凭据")
+        if prior["source"].startswith("AD#") and not linked:
+            raise ValueError("关联回执请从投流效果复盘更正")
         if prior["voided_at"] is not None:
             replacement = c.execute("SELECT * FROM ops_receipt WHERE corrects=?", (parent,)).fetchone()
             if prior["void_reason"] == reason:
