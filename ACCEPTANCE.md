@@ -589,3 +589,22 @@ python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py"
 **待实测**
 
 抖音快照 538 的 17 帧与小红书快照 541 的 22 帧仍只提供视觉证据。未收到对应带声原件，两份报告均无 `local_sound`，没有将测试数据写入真实报告。需取得同版原件后再核验配音和背景音乐。提交人需自行核对等长异片。自动分类不能保证识别弱背景声、发音字数、情绪、曲名、热度或许可。
+
+
+## 2026-12-10｜完善热点转原创：四维参考框深化、全入口归集与原创视频项目工作区
+
+**实现与接口**
+
+- `intelligence/reference_boxes.py` 深化 `hotspot`、`structure`、`motion`、`style` 四框的结构化要素提取（`extracted.version = reference-elements-v1`）与合规引用边界，新增 `carrier_type`（视频 / 图文资讯 / 脚本母版 / 结构报告防呆）、重点参考时间段 `clip_start_sec`–`clip_end_sec`、人工借鉴备注分离存储、多框 `SAVEPOINT` 原子保存（`boxes`）及 `action=sync` 最新拆解同步。沿用 `reference_box_item.body` JSON，无破坏性迁移。
+- `web/reference_shelves.js` 提供全局 `ReferenceShelves.openSaveModal` 归集弹窗，并在 `web/dashboard14.js`（数据总览主榜、热点中心 Top20、详情抽屉）、`web/reference_search.js` / `web/reference_search.css`（视频搜索与全片报告）、`web/agents1516.js`（热点候选、结构候选与报告）、`web/ops_favorites.js`（脚本收藏及脚本历史动态行挂载）全面接入「保存到热点转原创」，支持存入公共参考池或直投已有原创视频项目；未修改 `web/index.html`。
+- `intelligence/ops_fusion.py`、`web/ops_fusion.js`、`web/operations.css` 在保持既有 `ops_brief` 兼容的前提下，增量幂等新增 `ops_original_project`、`ops_original_project_version`、`ops_original_project_audit`、`ops_original_project_request` 四张表，提供多项目并行沙盒与一热点多拍、四维参考快照冻结（`bind_references` / `refresh_project_references`）、结构化融合简报与五项连续性映射（`compose_project`）、逐镜脚本多版本与口播预算校验（`save_project_script`）、管理员分镜审核门禁（`review_project_storyboard`）、Seedance / 剪映 / 真人拍摄三类交付包导出（`build_project_delivery`）、发布表现回执登记（`record_project_publish`）及爆款配方一键克隆（`clone_recipe`）。
+
+**测试与证据**
+
+- 全仓联合回归 `PATH="/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH" INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg TMPDIR=/tmp python3 -B -m unittest discover -s tests -q` 共 **373 项全部通过（55.233s，0 失败、0 跳过）**，新增 `tests/test_reference_save_entrypoints.py` 与 `tests/test_original_projects.py`，扩充 `tests/test_reference_boxes.py` 与 `tests/test_ops_fusion.py`。
+- 全部修改前端脚本通过 `node --check`，`git diff --check` 通过，`git diff -- web/index.html` 为空。
+- 基于正式库只读备份在临时库完成「四框带时间段原子保存 → 新建项目 → `bind_references` 冻结绑定 → 融合与逐镜脚本 → 管理员分镜审核 → 三类交付包 → `clone_recipe` 克隆配方」全链路核验，1440px 桌面与 390px 移动视口浏览器检查无横向溢出、无控制台错误。正式库 `ops_original_project*` 均为 0 行，费用账本（5 条）与 DataXAPI 记录（8 条）保持不变。
+
+**已知边界**
+
+- 融合简报与项目初稿沿用本地确定性规则（`generator=local_rules`），未调用付费大模型、外部视频渲染或自动操控剪映；口播时长为规划预算估算；发布回执为带出处的人工登记记录，未部署生产环境。

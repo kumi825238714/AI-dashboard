@@ -81,7 +81,7 @@ async function topicPage(){
     const list=localPage(found,topicState);
     const selector=`<label>选题范围<select name="pool">${select({eligible:"优先选题与观察池",priority:"优先选题",observe:"观察池","":"全部热点"},topicState.pool)}</select></label>`;
     body=filters(topicState,selector)+panel("热点输入",table(["热点 / 输入","选题池","综合分","评分来源","平台","数据质量","最近观测"],list.items.map(r=>[
-      `<button class="link" data-prod-open="${esc(r.id)}" data-stage="topics">${esc(r.title||r.id)}</button>`,label(pools[r.pool]||r.pool),
+      `<button class="link" data-prod-open="${esc(r.id)}" data-stage="topics">${esc(r.title||r.id)}</button>${window.ReferenceShelves?.button({event_id:r.id,title:r.title})||""}`,label(pools[r.pool]||r.pool),
       numeric(r.total_score),label({recorded:"已保存",preview:"实时预览"}[r.score_mode]),label((r.platforms||[]).map(p=>platformLabels[p]||p).join("、")),label(states[r.quality]||r.quality),at(r.last_seen)]),
       "当前范围没有热点。可切换选题池或查看全部热点。")+pagination(list.page,list.total,list.pages));
  }
@@ -94,7 +94,7 @@ function performanceText(p){
 }
 function structureRow(item,reportList){
  const reportId=reportList?item.id:item.report_id;
- return [linkTo(item.url,item.title||item.external_id),label(platformLabels[item.platform]||item.platform),performanceText(item.performance),
+ return [linkTo(item.url,item.title||item.external_id)+(window.ReferenceShelves?.button(reportList?{report_id:item.id,title:item.title}:{...item,carrier_type:"video"})||""),label(platformLabels[item.platform]||item.platform),performanceText(item.performance),
    at(item.observed_at),reportId?button("查看报告","report",reportId,"link"):"—",
    ...(reportList?[numeric(item.version),at(item.created_at)]:canWrite()?[button(reportId?"按当前证据拆解":"创建拆解报告","analyze",item.content_id)]:[])];
 }
@@ -128,7 +128,7 @@ function structureReport(report){
    const template=(report.templates||[]).find(t=>t.key===a.template)?.label||a.template||"主题级原创练习";
    return `<strong>${label(template)}</strong><ol>${(a.steps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>${evidenceRows(refs,a.evidence_ids)}`;
  });
- return `<div class="agent-report"><h3>${label(report.title)}</h3><p>${linkTo(report.url,"作品原文")} · ${label(platformLabels[report.platform]||report.platform)} · 报告 v${numeric(report.version)} · ${at(report.created_at)}</p>
+ return `<div class="agent-report"><h3>${label(report.title)}</h3>${window.ReferenceShelves?.button({report_id:report.id,title:report.title})||""}<p>${linkTo(report.url,"作品原文")} · ${label(platformLabels[report.platform]||report.platform)} · 报告 v${numeric(report.version)} · ${at(report.created_at)}</p>
     <p>${performanceText(report.performance)}</p><h4>已取得的分析范围</h4>${chips(scope.levels)}
     ${scope.missing?.length?`<details><summary>范围限制（${scope.missing.length} 项）</summary>${optionalList(scope.missing,"",msg=>esc(msg))}</details>`:""}
     <h4>${keys?esc(Dashboard14.menuTitle("videoStructures","结构维度")):"结构维度"}</h4>${table(["维度","可核实观察","判断与限制","出处"],dimensions.map(d=>[label(d.label),label(summaryText(d.value),"未取得"),label(d.reason),evidenceRows(refs,d.evidence_ids)]),"暂无维度记录")}

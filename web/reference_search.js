@@ -229,14 +229,18 @@ function paintOptions(s,row){
     const checked=saved||(writable&&(row.hasAttribute("data-dirty")?selected.has(key):suggested));
     return `<label class="${saved?"ref-saved":""}"><input type="checkbox" value="${key}" ${checked?"checked":""} ${!writable||saved?"disabled":""}>${name}${saved?" · 已存":update?" · 更新证据":suggested?" · 推荐":""}</label>`;
   }).join("");
-  area.innerHTML=`<div class="ref-line">${choices}</div>${canWrite()?button("save","保存到参考框"):""}`;
+  area.innerHTML=`<div class="ref-line">${choices}</div>${canWrite()?button("save","保存到热点转原创"):""}`;
   const save=area.querySelector("button");
-  if(save)save.disabled=!area.querySelector("input:checked:not(:disabled)");
+  if(save)save.disabled=!window.ReferenceShelves&&!area.querySelector("input:checked:not(:disabled)");
 }
 async function saveBoxes(s,row){
   if(!canWrite()||!s.saved||row.hasAttribute("data-busy"))return;
   if(s.searching){toast("正在更新搜索结果，请稍后保存");return;}
   const item=s.items[row.dataset.index],query=s.query;
+  if(window.ReferenceShelves){
+    const selected=[...row.querySelectorAll('.ref-options input:checked')].map(el=>el.value);
+    return window.ReferenceShelves.openSaveModal({...item,query,boxes:selected,carrier_type:"video"});
+  }
   const choices=[...row.querySelectorAll(".ref-options input:checked:not(:disabled)")];
   if(!choices.length)return;
   s.saving++;s.boxId++;row.dataset.busy="";
@@ -423,6 +427,7 @@ function paintVision(s,row,data){
     ${v.annotations?.clock==="player"?'<div class="ref-muted">按作品页进度条和整秒片长估算时码，复核时请对照原片。</div>':""}
     ${v.summary?`<h3>全片概览</h3><div>${esc(v.summary)}</div>`:""}
     <a class="ref-report-link" href="?reference=${encodeURIComponent(item.content_id)}#videoSearch">单独查看本片拆解</a>
+    ${window.ReferenceShelves?.button({...item,carrier_type:"video",boxes:["structure"]})||""}
     <h3>分段观察</h3>
     <ol class="ref-timeline">${timeline.map(seg=>`<li>
       <span>${timecode(seg.start)}–${timecode(seg.end)}</span><div>${esc(seg.summary)}
@@ -632,6 +637,7 @@ function show(){
   bind(s);paintBoxes(s);
   return refresh(s);
 }
+document.addEventListener("reference-boxes-saved",()=>{if(active(session))readBoxes(session);});
 document.addEventListener("reference-connected",()=>{
   const s=session;
   if(active(s))setTimeout(()=>{if(active(s))readStatus(s);},300);

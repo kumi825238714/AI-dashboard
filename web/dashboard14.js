@@ -209,7 +209,7 @@ function rowHTML(row,index){
   const rank=(state.data.page-1)*(state.data.page_size||25)+index+1;
   const marks=[row.favorite?"已收藏":null,row.note?"有备注":null].filter(Boolean).join(" · ");
   if(videoViews.has(state.view)){
-    const videos=(row.videos||[]).map(video=>videoCard(video,{heading:row.title})).join("");
+    const videos=(row.videos||[]).map(video=>videoCard(video,{heading:row.title})+(window.ReferenceShelves?.button({...video,carrier_type:"video"})||"")).join("");
     const r=row.ranking,partial=r&&["heat","growth"].includes(r.sort)&&r.fields.length<4;
     const value=r?`${videoSortNames[r.sort]} ${scoreTag(r.value)}${r.sort==="growth"?" / 小时":""}${partial?"（部分指标）":""}`:"";
     return `<tr data-event="${html(row.id)}" data-work="${html(row.video_id||row.id)}"><td class="ops-rank-number">${r?.rank??rank}</td><td>
@@ -223,7 +223,7 @@ function rowHTML(row,index){
         <div>首次发现 ${clockTime(row.first_seen)} · 最近观测 ${clockTime(row.last_seen)}</div>
       </details></td></tr>`;
   }
-  return `<tr data-event="${html(row.id)}" ${state.active===row.id?'aria-selected="true"':""}><td class="ops-rank-number">${rank}</td><td>${title}<small>${html(sources)}${marks?" · "+html(marks):""}</small></td><td>${scoreTag(row.total_score)}</td><td>${num(row.growth_percentile)}</td><td>${num(row.relevance)}</td><td>${num(row.demand)}</td><td>${txt(row.lifecycle)}</td><td>${quality(row.quality)}</td><td>${num(row.confidence)}</td><td>${txt(row.production_state)}</td><td>${txt(row.owner)}</td><td>${clockTime(row.first_seen)}</td><td>${clockTime(row.last_seen)}</td><td>${listText(row.risks)}</td></tr>`;
+  return `<tr data-event="${html(row.id)}" ${state.active===row.id?'aria-selected="true"':""}><td class="ops-rank-number">${rank}</td><td>${title}<small>${html(sources)}${marks?" · "+html(marks):""}</small>${window.ReferenceShelves?.button({event_id:row.id,title:row.title})||""}</td><td>${scoreTag(row.total_score)}</td><td>${num(row.growth_percentile)}</td><td>${num(row.relevance)}</td><td>${num(row.demand)}</td><td>${txt(row.lifecycle)}</td><td>${quality(row.quality)}</td><td>${num(row.confidence)}</td><td>${txt(row.production_state)}</td><td>${txt(row.owner)}</td><td>${clockTime(row.first_seen)}</td><td>${clockTime(row.last_seen)}</td><td>${listText(row.risks)}</td></tr>`;
 }
 function quality(q){return q?tag(qualities[q]||q,["fresh","partial","stale","failed"].includes(q)?"ops-"+q:""):"—";}
 function ranking(data){
@@ -263,7 +263,7 @@ function sourceDetail(source){
   const content=video?videoCard(video):safeLink(source.original_url||source.url,source.title||"打开原文");
   return `<article class="ops-source"><div>${content} ${quality(source.quality)}</div>
     <small>${txt(platformNames[source.platform]||source.platform)} · 观测 ${clockTime(source.observed_at)}</small><small>上次成功 ${clockTime(source.last_success_at)}</small>
-    <div class="ops-actions">${source.evidence_id?btn("查看采集证据","evidence",source.evidence_id,"link"):""}${isVerified?tag("已核验","ops-fresh"):canVerify?button("核验这次观测","verify",String(idx),"link"):""}</div></article>`;
+    <div class="ops-actions">${window.ReferenceShelves?.button(source)||""}${source.evidence_id?btn("查看采集证据","evidence",source.evidence_id,"link"):""}${isVerified?tag("已核验","ops-fresh"):canVerify?button("核验这次观测","verify",String(idx),"link"):""}</div></article>`;
 }
 function scoreEvidence(refs){
  if(!Array.isArray(refs)||!refs.length)return '<span class="minor">暂无可核实的分项证据</span>';
@@ -321,7 +321,7 @@ function detailBody(){
   const tabs={detail:"概览",sources:"来源",trend:"历史趋势",score:"评分"};
   const body=state.tab==="sources"?(sources.length?sources.map(sourceDetail).join(""):info("暂无原始来源。")):state.tab==="trend"?observedTrend(d):state.tab==="score"?detailScores(d.score):summaryTab(d);
   return `<div class="ops-inspector"><div class="ops-tags">${quality(c.quality)}${c.category?tag(categories[c.category]||c.category):""}</div><h3>${txt(c.title)}</h3>
-    <div class="ops-actions">${canWrite()?button(m.favorite?"取消收藏":"收藏","favorite")+button("编辑备注","note"):""}${admin()?button("合并事件","merge"):""}${button(canWrite()?"建立选题 / 查看制作":"查看制作","produce",c.id,"ops-accent")}</div>
+    <div class="ops-actions">${window.ReferenceShelves?.button(sources[0]||{event_id:c.id,title:c.title})||""}${canWrite()?button(m.favorite?"取消收藏":"收藏","favorite")+button("编辑备注","note"):""}${admin()?button("合并事件","merge"):""}${button(canWrite()?"建立选题 / 查看制作":"查看制作","produce",c.id,"ops-accent")}</div>
     <div class="ops-tabs" aria-label="详情内容">${Object.entries(tabs).map(([id,label])=>`<button type="button" data-ops="tab" data-id="${id}" aria-pressed="${state.tab===id}">${label}</button>`).join("")}</div>
     <div class="ops-detail-scroll">${body}</div></div>`;
 }

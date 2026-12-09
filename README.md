@@ -311,8 +311,8 @@ python3 -B .agents/skills/video-reference-search/scripts/find.py '近期热门�
 | `POST /api/references/open`、`collect`、`settings` | 运营或管理员打开指定官网、立即搜集或设置定时需求 |
 | `POST /api/references/browser`、`next`、`reply` | 管理员选择浏览器。扩展以专属凭据领取及交回单次任务 |
 | `POST /api/references/credential`、`watch` | 管理员配置备选密钥，或提交 content_id、snapshot_id、provider、authorized、approve_calls |
-| `GET /api/references/boxes`、`POST /api/references/boxes` | 各角色查看。运营或管理员保存、更新或移除参考 |
-| `POST /api/ops/fusion` | 可传 references，按框名绑定已保存条目 ID |
+| `GET /api/references/boxes`、`POST /api/references/boxes` | 各角色查看四框及结构化拆解要素（`extracted`、载体类型、重点时间段）。运营或管理员支持单框或多框原子保存（`boxes`）、载体防呆、备注更新、移除及 `action=sync` 同步最新拆解证据 |
+| `GET /api/ops/fusion`、`POST /api/ops/fusion` | 读取融合方案与 `projects` 原创视频项目列表（支持 `?project_id=` 查询全链路资产包）。运营或管理员可创建独立原创项目（同一热点可多拍）、`bind_references` 绑定并冻结四维参考、生成融合简报与多版本脚本、导出三类交付单、登记发布回执及 `clone_recipe` 克隆爆款配方；分镜审核限管理员 |
 
 启动时幂等增加 `reference_page`、`reference_hit`、`reference_browser_choice`、`reference_profile_binding`、`reference_watch`、`reference_vision_policy` 和 `reference_vision_call`。沿用 `reference_schedule`、`reference_run`、`reference_box_item`、来源证据、快照、任务及费用账本。旧快照不回填模型结论。按平台和作品 ID 去重，重复搜到的卡片随来源证据保存，保留已有完整指标。按作品和快照防止重复提交分析。
 
