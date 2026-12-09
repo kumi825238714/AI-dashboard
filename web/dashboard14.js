@@ -2,10 +2,37 @@
 "use strict";
 const groups=[
   ["情报工作台",[["overview","数据总览"],["all","全网热点"],["education","AI 教培热榜"],["models","AI 模型动态"],["tools","AI 工具热点"]]],
-  ["趋势与研究",[["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],["competitors","同行监控"],["demand","用户需求"],["courses","课程机会"]]],
+  ["趋势和研究",[["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],["competitors","同行监控"],["demand","用户需求"],["courses","课程机会"]]],
   ["内容生产",[["topicAgent","热点转原创选题 Agent"],["videoStructures","爆款视频结构拆解 Agent"],["topics","原创选题"],["scripts","短视频脚本库"],["seedance","Seedance 工作台"],["production","视频生产管理"],["retrospective","内容复盘"]]],
-  ["系统运行",[["tasks","Agent 运行中心"]]]
+  ["系统运营",[["tasks","Agent 运行中心"]]]
 ];
+// A shortcut owns its URL and selection, while the underlying page keeps its API view.
+const sections=[
+  ["经营总览",[
+    ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
+    [null,"视频生成成本"],[null,"投流成本"],[null,"投入产出分析"]]],
+  ["热点中心",[
+    ["centerAll","全网","all"],["centerAI","AI","education","教培热榜"],
+    [null,"其他行业分类"],["videoDetails","热点视频详情","content"]]],
+  ["AI 视频搜索与拆解",[
+    ["videoSearch","智能寻找视频","videoStructures","高表现候选","candidates"],
+    [null,"动效分析"],[null,"光影分析"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
+    ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],[null,"配音分析"],[null,"热门音乐分析"]]],
+  ["短视频脚本库",[
+    ["structureTemplates","爆款结构模板","videoStructures","结构库","reports"],
+    ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],[null,"优质脚本收藏"]]],
+  ["热点转原创",[
+    ["hotspotReference","热点参考","topicAgent","","candidates"],[null,"动效参考"],
+    ["structureReference","视频结构参考","videoStructures","结构库","reports"],
+    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],[null,"AI 融合创作"]]],
+  ["视频生产中心",[
+    ["videoGeneration","AI 视频生成","seedance","仅提示词"],[null,"剪映制作方案"],[null,"真人拍摄方案"],[null,"音频与配音管理"]]],
+  ["个人账号数据",[
+    [null,"账号数据监测"],["videoMetrics","视频数据分析","retrospective","发布表现"],[null,"AI 趋势预测"],["review","内容复盘","retrospective"]]],
+  ["智能投流",[
+    [null,"投流潜力分析"],[null,"投流预算预测"],[null,"投流策略生成"],[null,"投流执行"],[null,"投流效果复盘"]]]
+];
+const shortcuts=new Map(sections.flatMap(([,items])=>items.filter(([id])=>id).map(([id,label,target,,tab])=>[id,{label,target,tab}])));
 const titles=Object.fromEntries(groups.flatMap(([,routes])=>routes));
 const agentPages=new Set(["topicAgent","videoStructures"]);
 const productionPages=new Set(["topics","scripts","seedance","production","retrospective"]);
@@ -38,7 +65,9 @@ function safeLink(url,title){
   }catch{return "—";}
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
-function route(id){if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
+function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page;}
+function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
+function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
 function handles(id){return agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
@@ -57,19 +86,61 @@ function setup(){
     theme();
     const chart=$("#ops-trend-chart");if(chart&&state.data?.trend)plotTrend(chart,state.data.trend);
   };
-  $("#ops-menu").onclick=()=>{const open=!document.body.classList.contains("rail-open");document.body.classList.toggle("rail-open",open);$("#ops-menu").setAttribute("aria-expanded",String(open));};
+  $("#ops-menu").onclick=()=>toggleRail(!document.body.classList.contains("rail-open"));
+  $("#nav").addEventListener("click",e=>{if(e.target.closest("a[href]"))toggleRail(false);});
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&document.body.classList.contains("rail-open")&&!$("#modal").open){
+      toggleRail(false);$("#ops-menu").focus();
+    }
+  });
+}
+function toggleRail(open){
+  document.body.classList.toggle("rail-open",open);
+  $("#ops-menu").setAttribute("aria-expanded",String(open));
+}
+function navItem([id,label,,note]){
+  const status=id?note:"待接入";
+  const body=`<span class="ops-nav-text">${html(label)}</span>${status?`<small class="ops-nav-status">${html(status)}</small>`:""}`;
+  return id?`<a class="navbtn" href="#${html(id)}">${body}</a>`:`<span class="navbtn" aria-disabled="true">${body}</span>`;
+}
+const navIcons={
+  "情报工作台":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "趋势和研究":"M3 18l6-7 4 4 8-10 M15 5h6v6",
+  "内容生产":"M4 5h16v14H4z M10 9l5 3-5 3z",
+  "系统运营":"M3 7h4m4 0h10M3 17h10m4 0h4 M7 5h4v4H7z M13 15h4v4h-4z"
+};
+function navGroup([name,items],index){
+  const number=index>0&&index<=sections.length;
+  const badge=number?`<span class="ops-nav-number">${String(index).padStart(2,"0")}</span>`:
+    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${navIcons[name]}"/></svg>`;
+  const divider=index===1?" ops-nav-start":index===sections.length+1?" ops-nav-tail":"";
+  return `<details class="ops-nav-group${divider}"><summary>${badge}<span class="ops-nav-label">${html(name)}</span></summary>
+    <div class="ops-nav-children">${items.map(navItem).join("")}</div></details>`;
 }
 function navigation(page,oldNav){
-  const nav=document.getElementById("nav"), wasOpen=nav.querySelector("details")?.open;
+  const nav=$("#nav"),key=menuKey(page);
   $("#ops-menu").hidden=false;
-  if(nav.dataset.active!==page){
-    chartObserver?.disconnect();
-    const main=groups.map(([name,items])=>`<div class="ops-nav-group"><span class="ops-nav-label">${name}</span>${items.map(([id,label])=>`<a href="#${id}" class="navbtn" aria-current="${page===id?"page":"false"}"><i aria-hidden="true"></i>${label}</a>`).join("")}</div>`).join("");
-    const extra=[["collectionOverview","","采集状态与每日行动"],...oldNav.filter(([id])=>legacy.has(id))].map(([id,,label])=>`<a class="navbtn" href="#${id}" aria-current="${page===id?"page":"false"}">${html(label)}</a>`).join("");
-    nav.innerHTML=main+`<details class="ops-more" ${wasOpen||legacy.has(page)?"open":""}><summary>专项工具</summary>${extra}</details>`;
-    nav.dataset.active=page;
-    document.body.classList.remove("rail-open");$("#ops-menu").setAttribute("aria-expanded","false");
+  if(!nav.firstElementChild){
+    const tools=[...groups[3][1],["collectionOverview","采集状态与每日行动"],
+      ...oldNav.filter(([id])=>legacy.has(id)).map(([id,,label])=>[id,label])];
+    nav.innerHTML=[groups[0],...sections,groups[1],groups[2],[groups[3][0],tools]].map(navGroup).join("");
   }
+  if(nav.dataset.active===key)return;
+  chartObserver?.disconnect();
+  const previous=nav.querySelector('[aria-current="page"]');
+  previous?.removeAttribute("aria-current");
+  previous?.closest("details").classList.remove("is-current");
+  const active=nav.querySelector(`a[href="#${key}"]`),group=active.closest("details");
+  active.setAttribute("aria-current","page");
+  group.classList.add("is-current");
+  group.open=true;
+  nav.dataset.active=key;
+  toggleRail(false);
+  if(agentPages.has(page))window.Agents1516?.selectTab?.(page,shortcuts.get(key)?.tab);
+  // Keep deep links visible inside the rail without moving the page.
+  const rail=nav.parentElement,rect=active.getBoundingClientRect(),bounds=rail.getBoundingClientRect();
+  if(rect.bottom>bounds.bottom)rail.scrollTop+=rect.bottom-bounds.bottom+8;
+  else if(rect.top<bounds.top)rail.scrollTop+=rect.top-bounds.top-8;
 }
 function optionTags(keys,labels,selected,all){
   return (all!=null?`<option value="">${html(all)}</option>`:"")+keys.map(key=>`<option value="${html(key)}" ${String(selected)===String(key)?"selected":""}>${html(labels[key]||key)}</option>`).join("");
@@ -237,8 +308,9 @@ async function choose(id,changeTab=true){
  }
 }
 function applyBody(data,queue,errorQueue){
- const title=titles[state.view];
- const intro=`<div class="ops-intro"><div class="ops-breadcrumb">情报工作台 <span>/</span> ${html(title)}</div><div class="ops-intro-line"><h1>${html(title)}</h1>${button("刷新数据","reload")}</div></div>`;
+ const title=menuTitle(state.view,titles[state.view]);
+ const parent=$("#nav .is-current .ops-nav-label").textContent;
+ const intro=`<div class="ops-intro"><div class="ops-breadcrumb">${html(parent)} <span>/</span> ${html(titles[state.view])}</div><div class="ops-intro-line"><h1>${html(title)}</h1>${button("刷新数据","reload")}</div></div>`;
  const queueHTML=state.view==="overview"?(errorQueue?section("生产队列",info("生产队列读取失败："+errorQueue)+button("重试","reload")):window.Production14?.queueHTML(queue)||section("生产队列",info("暂无生产记录。"))):"";
  const report=state.view==="overview"?trendChart(data)+ranking(data):ranking(data)+trendChart(data);
  const container=`<div class="ops-grid"><div>${report}</div><div class="ops-detail-panel">${section("热点详情",'<div id="ops-detail"></div>')}</div></div>`;
@@ -328,7 +400,7 @@ async function doAction(act,arg){
    const result=await api(base+"merge","POST",d);state.active=result.event_id||"";state.page=1;
  });
 }
-function clear(){window.Agents1516?.clear();state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;document.body.classList.remove("rail-open");}
+function clear(){window.Agents1516?.clear();state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;toggleRail(false);delete $("#nav").dataset.active;}
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-ops]");if(!b||b.disabled)return;
  b.disabled=true;Promise.resolve(doAction(b.dataset.ops,b.dataset.id)).catch(err=>toast(err.message)).finally(()=>{b.disabled=false;});
@@ -347,7 +419,7 @@ document.addEventListener("change",e=>{
    state.filters={...defaultFilters,...Object.fromEntries(Object.entries(preset.filters||{}).filter(([k])=>Object.hasOwn(defaultFilters,k)))};state.page=1;show(state.view);
  }
 });
-const editing=()=>!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
-window.Dashboard14={handles,route,navigation,show,clear,editing};
+const editing=()=>!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+window.Dashboard14={handles,route,menuKey,menuTitle,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

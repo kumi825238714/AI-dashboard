@@ -77,6 +77,8 @@ window.fetch=async(path,opt={})=>{
  let result=[],status=200;
  if(k==="overview")result={role:fixtureRole,budget:{},settings:{},sources:[]};
  if(k==="seedance/studio")result=registry();
+ if(k==="governance/records/script"&&location.hash==="#scriptHistory")result=Array.from({length:26},(_,i)=>({
+   id:"history",version:26-i,text:"隔离版本 <img> "+(26-i),duration_seconds:11,saved_at:26-i,source_url:"javascript:alert(1)"}));
  if(k==="dashboard/production")result=Object.fromEntries(Object.entries(fixtureState).filter(([,v])=>Array.isArray(v)).map(([k,v])=>[k,v.map(x=>({...x,event_id:"ev",event_title:"隔离数据"}))]));
  if(k==="dashboard/events/ev/production"){if(body){requests.push(body);stampData(body);}result=fixtureState;}
  if(k==="dashboard/events/ev/prompts/prompt-x/export"){
@@ -112,7 +114,15 @@ window.addEventListener("load",async()=>{
   check(clip===""&&!btn("copy_prompt")&&!btn("plan"),"失效阻止复制和排期");click("#close");fixtureRole="viewer";await action("nav","seedance");await refresh();
   click('#workspace [data-prod-open][data-stage="prompts"]');await wait(()=>one("[data-prompt-check]"),"游客可读");
   check(!btn("plan")&&!btn("generate_prompt"),"游客无制作按钮");
-  check(document.documentElement.scrollWidth<=innerWidth,"移动宽度");document.body.dataset.studioCheck="passed";
+  check(document.documentElement.scrollWidth<=innerWidth,"移动宽度");click("#close");
+  await action("nav","scriptHistory");
+  check(document.querySelectorAll("[data-script-history] tbody tr").length===25&&!one(".studio-entry"),"历史脚本独立分页");
+  click("[data-script-history] summary");
+  check(one("[data-script-history] pre").textContent.includes("<img> 26")&&!one("[data-script-history] img, [data-script-history] a")&&Dashboard14.editing(),"保留展开内容与安全转义");
+  click('[data-prod-page="2"]');await wait(()=>one('[data-script-history="2"]'),"下一页");
+  await refresh();
+  check(one('[data-script-history="2"] pre').textContent.endsWith(" 1"),"刷新保留脚本页码");
+  document.body.dataset.studioCheck="passed";
  }catch(e){document.body.append("验收失败 "+e.message+" "+e.stack);}
 });
 """

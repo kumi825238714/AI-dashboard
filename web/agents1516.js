@@ -12,6 +12,17 @@ const fields={target_problem:"目标问题",core_point:"唯一核心知识点",c
 const arrays=new Set(["audience","required_assets","claims_to_verify","content_risks"]);
 const topicState={tab:"candidates",pool:"eligible",q:"",page:1,courses:[],batch:""};
 const structState={tab:"candidates",platform:"",q:"",page:1};
+const reportViews={
+ frameAnalysis:{keys:["cover","visual_frequency","visual_contrast","people","emotion"]},
+ scriptAnalysis:{keys:["opening","knowledge","narrative","ending","interaction","acquisition","follow"]},
+ styleReference:{keys:["cover","visual_contrast"]},
+ structureTemplates:{section:"templates"},structureReference:{section:"adaptation"}
+};
+function selectTab(page,tab){
+ if(!tab)return;
+ const state=page==="topicAgent"?topicState:structState;
+ Object.assign(state,{tab,page:1,q:""},page==="topicAgent"?{pool:"eligible"}:{platform:""});
+}
 let epoch=0,reportEpoch=0;
 const activeWrites=new Set();
 const blank=(s)=>`<p class="ops-empty">${esc(s)}</p>`;
@@ -74,7 +85,7 @@ async function topicPage(){
       numeric(r.total_score),label({recorded:"已保存",preview:"实时预览"}[r.score_mode]),label((r.platforms||[]).map(p=>platformLabels[p]||p).join("、")),label(states[r.quality]||r.quality),at(r.last_seen)]),
       "当前范围没有热点。可切换选题池或查看全部热点。")+pagination(list.page,list.total,list.pages));
  }
- return intro("热点转原创选题 Agent",tab==="candidates"&&canWrite()?button("生成优先池选题","priority","","primary"):"")+tabs+
+ return intro(Dashboard14.menuTitle("topicAgent","热点转原创选题 Agent"),tab==="candidates"&&canWrite()?button("生成优先池选题","priority","","primary"):"")+tabs+
    (tab==="candidates"&&canWrite()?'<p class="minor">优先池批量生成使用已保存且通过自动准入的热点评分。</p>':"")+(tab==="candidates"&&topicState.batch?`<p role="status" class="agent-result">${esc(topicState.batch)}</p>`:"")+body;
 }
 function performanceText(p){
@@ -93,7 +104,7 @@ async function structurePage(){
  const list=await api(endpoint);
  s.page=list.page;
  const selector=`<label>平台<select name="platform">${select({"":"全部平台",douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩"},s.platform)}</select></label>`;
- return intro("爆款视频结构拆解 Agent")+buildTabs({candidates:"高表现候选",reports:"结构库"},s.tab)+filters(s,selector)+
+ return intro(Dashboard14.menuTitle("videoStructures","爆款视频结构拆解 Agent"))+buildTabs({candidates:"高表现候选",reports:"结构库"},s.tab)+filters(s,selector)+
    panel(reportList?"已保存结构报告":"高表现候选",table(["作品原文","平台","表现依据","采集时间","拆解报告",
      ...(reportList?["版本","保存时间"]:canWrite()?["操作"]:[])],list.items.map(r=>structureRow(r,reportList)),
      reportList?"当前范围没有持久化的结构报告。":"当前范围没有具备可核验高表现证据的作品。")+pagination(list.page,list.total,list.pages));
@@ -106,6 +117,8 @@ function evidenceRows(refs,ids){
 }
 function structureReport(report){
  const refs=report.evidence||[],scope=report.scope||{};
+ const keys=reportViews[location.hash.slice(1)]?.keys;
+ const dimensions=(report.dimensions||[]).filter(d=>!keys||keys.includes(d.key));
  const evidence=optionalList(refs,"没有已保存的来源证据。",r=>{
    const timed=Number.isFinite(r.start)?` · ${numeric(r.start," 秒")}${Number.isFinite(r.end)?" 至 "+numeric(r.end," 秒"):""}`:"";
    return `<article data-agent-ref="${esc(r.id)}" tabindex="-1"><strong>${label(r.label||r.kind)}</strong> · ${linkTo(r.url,"打开来源")}<small>${at(r.observed_at)}${timed}${r.snapshot_id!=null?" · 快照 "+esc(r.snapshot_id):""}</small>
@@ -118,15 +131,18 @@ function structureReport(report){
  return `<div class="agent-report"><h3>${label(report.title)}</h3><p>${linkTo(report.url,"作品原文")} · ${label(platformLabels[report.platform]||report.platform)} · 报告 v${numeric(report.version)} · ${at(report.created_at)}</p>
     <p>${performanceText(report.performance)}</p><h4>已取得的分析范围</h4>${chips(scope.levels)}
     ${scope.missing?.length?`<details><summary>范围限制（${scope.missing.length} 项）</summary>${optionalList(scope.missing,"",msg=>esc(msg))}</details>`:""}
-    <h4>结构维度</h4>${table(["维度","可核实观察","判断与限制","出处"],(report.dimensions||[]).map(d=>[label(d.label),label(summaryText(d.value),"未取得"),label(d.reason),evidenceRows(refs,d.evidence_ids)]),"暂无维度记录")}
-    <h4>七类结构模板</h4>${table(["模板","匹配","依据"],(report.templates||[]).map(t=>[label(t.label),t.matched===true?"已匹配":t.matched===false?"未匹配":"证据不足",label(t.reason)+"<div>"+evidenceRows(refs,t.evidence_ids)+"</div>"+(t.structure?.length?`<details><summary>已观测到的结构</summary><ol>${t.structure.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></details>`:"")]),"暂无模板判断")}
-    <h4>原创改编</h4>${adaptation}<h4>来源证据</h4>${evidence}<p class="minor">算法版本 ${label(report.algorithm_version)} · 快照 ${label(report.snapshot_id)} · 观测 ${at(report.observed_at)}</p>${report.task_id?btn("查看任务日志","task",report.task_id,"link"):""}</div>`;
+    <h4>${keys?esc(Dashboard14.menuTitle("videoStructures","结构维度")):"结构维度"}</h4>${table(["维度","可核实观察","判断与限制","出处"],dimensions.map(d=>[label(d.label),label(summaryText(d.value),"未取得"),label(d.reason),evidenceRows(refs,d.evidence_ids)]),"暂无维度记录")}
+    <h4 id="agent-templates">七类结构模板</h4>${table(["模板","匹配","依据"],(report.templates||[]).map(t=>[label(t.label),t.matched===true?"已匹配":t.matched===false?"未匹配":"证据不足",label(t.reason)+"<div>"+evidenceRows(refs,t.evidence_ids)+"</div>"+(t.structure?.length?`<details><summary>已观测到的结构</summary><ol>${t.structure.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></details>`:"")]),"暂无模板判断")}
+    <h4 id="agent-adaptation">原创改编</h4>${adaptation}<h4>来源证据</h4>${evidence}<p class="minor">算法版本 ${label(report.algorithm_version)} · 快照 ${label(report.snapshot_id)} · 观测 ${at(report.observed_at)}</p>${report.task_id?btn("查看任务日志","task",report.task_id,"link"):""}</div>`;
 }
 async function openReport(id){
  const seq=++reportEpoch;
  modal("短视频结构报告",blank("正在读取报告…"));
  try{const report=await api("structures/reports/"+encodeURIComponent(id));
- if(seq===reportEpoch&&$("#modal").open){modal("短视频结构报告",structureReport(report));}}
+ if(seq===reportEpoch&&$("#modal").open){modal("短视频结构报告",structureReport(report));
+   const section=reportViews[location.hash.slice(1)]?.section;
+   if(section)document.getElementById("agent-"+section)?.scrollIntoView({block:"start"});
+ }}
  catch(e){if(seq===reportEpoch&&$("#modal").open)modal("短视频结构报告",`<p role="alert">${esc(e.message)}</p>${button("重新读取","report",id)}`);}
 }
 function courseForm(id){
@@ -153,7 +169,12 @@ const pageState=()=>S.page==="topicAgent"?topicState:structState;
 function editing(){if(activeWrites.size)return true;const f=$("#agent-filters");if(!f)return false;const s=pageState();return [...new FormData(f)].some(([k,v])=>String(v)!==String(s[k]??""));}
 async function action(a,id){
  const s=pageState();
- if(a==="tab"){s.tab=id;s.page=1;return show(S.page);}
+ if(a==="tab"){
+   const changed=s.tab!==id;
+   s.tab=id;s.page=1;
+   if(changed&&location.hash!=="#"+S.page){location.hash=S.page;return;}
+   return show(S.page);
+ }
  if(a==="next"||a==="prev"){s.page+=a==="next"?1:-1;return show(S.page);}
  if(a==="reset"){s.page=1;s.q="";if(S.page==="topicAgent")s.pool="eligible";else s.platform="";return show(S.page);}
  if(a==="reload")return show(S.page);
@@ -250,5 +271,5 @@ function generator(s){
 }
 function genArgs(){const box=$("#agent-generator");return box?{count:Number($("#agent-count").value),directions:[...box.querySelectorAll("input:checked")].map(el=>el.value)}:{};}
 
-return {show,clear,editing,stateInputs,composition,fieldEditor,editedFields,generator,genArgs};
+return {show,clear,selectTab,editing,stateInputs,composition,fieldEditor,editedFields,generator,genArgs};
 })();

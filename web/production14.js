@@ -206,13 +206,16 @@ window.Production14 = (() => {
       return '<section><h3>'+esc(label)+' <span>'+rows.length+'</span></h3>'+(rows.slice(0,3).map(r=>openButton(r.title||r.event_title,r.event_id,stage,r.id)).join('')||'<p>暂无待办</p>')+'</section>';
     }).join('')+'</div></section>';
   }
-  async function section(kind,page=1){
+  async function section(kind,page){
     const seq=++sectionId;
     try{
       const isReport=kind==="retrospective";
+      const archive=kind==="scripts"&&location.hash==="#scriptHistory";
+      const heading=Dashboard14.menuTitle(kind,labels[kind]);
+      if(page==null)page=archive?Number(byId("workspace").querySelector("[data-script-history]")?.dataset.scriptHistory||1):1;
       const legacyKind={topics:"topic",scripts:"script",seedance:"prompt"}[kind];
       const [data,previous,studio]=await Promise.all([
-        api(isReport?"governance/records/publish_metric":"dashboard/production"),
+        archive?Promise.resolve({}):api(isReport?"governance/records/publish_metric":"dashboard/production"),
         legacyKind?api("governance/records/"+legacyKind):Promise.resolve([]),
         kind==="seedance"?Studio1820.loadRegistry():Promise.resolve(null)
       ]);
@@ -221,18 +224,22 @@ window.Production14 = (() => {
       const managed=data[group]||[];
       const ids=new Set(managed.map(r=>r.id));
       const historical=previous.filter(r=>!ids.has(r.id)).map(r=>({...r,legacy:true}));
-      const rows=isReport?data:[...managed,...historical].sort((a,b)=>(b.saved_at||0)-(a.saved_at||0));
+      const rows=archive?previous:isReport?data:[...managed,...historical].sort((a,b)=>(b.saved_at||0)-(a.saved_at||0));
       const pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(pages,Math.max(1,page));
       const slice=rows.slice((page-1)*25,page*25);
-      const tableMarkup=isReport?table(["发布内容","平台","观测时间","原始表现"],slice.map(r=>[link(r.external_id,r.published_url),esc(names[r.platform]||r.platform),esc(when(r.observed_at)),esc(JSON.stringify(r.metrics))]),"尚无已记录的发布表现"):
+      const tableMarkup=archive?table(["脚本原文","版本","时长","保存时间","来源"],slice.map(r=>[
+          '<details><summary>'+esc(r.text?.slice(0,48)||r.id)+'</summary><pre>'+esc(r.text??"暂无文本")+'</pre></details>',
+          "v"+esc(r.version),r.duration_seconds==null?"—":esc(r.duration_seconds)+" 秒",esc(when(r.saved_at)),link("查看原文",r.source_url)
+        ]),"尚无已保存的脚本版本"):isReport?table(["发布内容","平台","观测时间","原始表现"],slice.map(r=>[link(r.external_id,r.published_url),esc(names[r.platform]||r.platform),esc(when(r.observed_at)),esc(JSON.stringify(r.metrics))]),"尚无已记录的发布表现"):
         table(["热点 / 产物","状态与版本",...(kind==="production"?["负责人","截止日期"]:["保存时间"])],slice.map(r=>[
           r.legacy?btn(r.idea||r.text?.slice(0,65)||"查看已保存记录","task",r.task_id||r.id,"link"):openButton((r.title||r.event_title)+(r.duration_seconds?" · "+r.duration_seconds+" 秒":""),r.event_id,group==="items"?"plans":group,r.id),
           r.legacy?esc("历史任务 · v"+r.version):esc(ref(r)),...(kind==="production"?[esc(r.owner),esc(r.due_date)]:[esc(when(r.saved_at))])]),"当前没有已保存的"+labels[kind]);
-      byId("workspace").innerHTML=intro(labels[kind])+Studio1820.entryPanel(kind,data,studio)+panel("共 "+rows.length+" 条",tableMarkup+
+      const content=archive?'<div data-script-history="'+page+'">'+tableMarkup+'</div>':tableMarkup;
+      byId("workspace").innerHTML=intro(heading)+(archive?"":Studio1820.entryPanel(kind,data,studio))+panel("共 "+rows.length+" 条",content+
         '<div class="prod-foot"><a href="#education">前往 AI 教培热榜</a>'+
         (page>1?'<button data-prod-page="'+(page-1)+'">上一页</button>':'')+'<span>'+page+' / '+pages+'</span>'+
         (page<pages?'<button data-prod-page="'+(page+1)+'">下一页</button>':'')+'</div>');
-      Studio1820.bindEntry(kind,data,open);
+      if(!archive)Studio1820.bindEntry(kind,data,open);
     }catch(err){if(seq===sectionId&&S.page===kind)byId("workspace").innerHTML=intro(labels[kind])+panel("读取失败",'<p role="alert">'+esc(err.message)+'</p><button data-prod-page="'+page+'">重试</button>')}
   }
   function bind(){/* Production buttons are delegated so that table and drawer refreshes retain navigation. */}

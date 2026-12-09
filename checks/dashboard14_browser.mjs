@@ -150,6 +150,10 @@ try {
       ['个人账号数据',['账号数据监测','视频数据分析','AI 趋势预测','内容复盘']],
       ['智能投流',['投流潜力分析','投流预算预测','投流策略生成','投流执行','投流效果复盘']]
     ];
+    if(readerOnly&&screenshotPath){
+      const image=await tab('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      await writeFile(screenshotPath,Buffer.from(image.data,'base64'),{mode:0o600});
+    }
     const groups=await run(()=>Array.from(document.querySelectorAll('#nav details.ops-nav-group'),group=>({
       title:group.querySelector('summary .ops-nav-label')?.textContent.trim(),
       number:group.querySelector('summary .ops-nav-number')?.textContent.trim(),
@@ -232,6 +236,34 @@ try {
     });
     if(!models)assert(page.includes('尚无可用的已验证模型'));
     await nav('overview');return {verifiedModels:models};
+  },{reader:true});
+  await stage('逐个打开编号分组的可用入口并刷新复核',async()=>{
+    const links=await run(()=>Array.from(document.querySelectorAll('#nav details:has(.ops-nav-number) a'),a=>a.hash.slice(1)));
+    assert(links.length>0);
+    for(const key of links){
+      await nav(key);
+      assert(await run(id=>location.hash==='#'+id&&document.querySelectorAll('#nav [aria-current="page"]').length===1,key));
+      if(key==='videoSearch')assert.equal(await textOf('#workspace h2'),'高表现候选');
+      if(key==='scriptAnalysis'||key==='frameAnalysis'){
+        assert.equal(await textOf('#workspace h2'),'已保存结构报告');
+        const report='#workspace [data-agent-action="report"]';
+        if(await run(s=>!!document.querySelector(s),report)){
+          await click(report);await ready('.agent-report');
+          const dimensions=await run(()=>Array.from(document.querySelector('.agent-report table').querySelectorAll('tbody td:first-child'),td=>td.textContent));
+          assert(dimensions.includes(key==='scriptAnalysis'?'叙事结构':'画面变化频率'),key+' 缺少报告维度 '+dimensions);
+          assert(!dimensions.includes(key==='scriptAnalysis'?'画面变化频率':'叙事结构'),key+' 混入其他维度 '+dimensions);
+          await click('#close');
+        }
+      }
+    }
+    await nav('centerAll');await reload();await expectReader();
+    assert(await run(()=>document.querySelector('#nav [aria-current="page"]').hash==='#centerAll'));
+    await nav('all');await nav('overview');
+    return {shortcuts:links.length};
+  },{reader:true});
+  if(readerOnly)await stage('游客访问原有 20 个页面',async()=>{
+    for(const page of originalPages)await nav(page);
+    return {pages:originalPages.length};
   },{reader:true});
   await stage('主动切换并使用专用角色文件登录',async()=>{
     await chooseRole();

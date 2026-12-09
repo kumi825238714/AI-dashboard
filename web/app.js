@@ -48,6 +48,21 @@ function contentTable(items){
  return table(["平台","内容","作者","播放","收藏",...(showGrowth?["抖音快速增长"]:[]),"观测时间"],items.map(r=>[br(r.platform),btn(r.body.title||r.body.publisher_label||r.external_id,"item",r.id,"link"),esc(r.body.author?.name||r.body.author||"—"),val(r.metrics.views),val(r.metrics.favorites),...(showGrowth?[growthLabel(r.derived.rapid_growth)]:[]),when(r.last_seen)]),"当前筛选下暂无采集记录");
 }
 function tasksTable(ts){return table(["任务","输入","状态","计划执行","任务记录"],ts.map(t=>[esc(kinds[t.kind]),esc([names[t.input.platform],scopes[t.input.scope],t.input.query||t.input.target||t.input.business_id].filter(Boolean).join(" · ")||"工作区"),badge(t.state),when(t.due),btn(t.id.slice(0,8),"task",t.id,"link")]),"暂无任务")}
+function taskList(){
+ const tokens=location.hash==="#tokenUsage";
+ if(!tokens&&location.hash!=="#aiSpend")return intro(window.Dashboard14?"Agent 运行中心":"任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"));
+ const tasks=S.tasks.filter(t=>["script","seedance_prompt"].includes(t.kind)&&t.input.workflow!=="dashboard_production");
+ return intro(tokens?"Token 消耗":"AI 使用成本",btn("刷新","refresh"))+
+   panel("按任务查看",'<p class="minor">从最近 300 条任务中筛选模型任务。点击任务记录查看'+(tokens?"输入与输出 Token":"实际费用与预留费用")+'。缺失的调用记录不计为零。</p>'+tasksTable(tasks));
+}
+function taskUsage(t){
+ if(!["#tokenUsage","#aiSpend"].includes(location.hash))return "";
+ const c=t.cost;
+ if(!c)return '<p class="minor">此任务暂无模型调用记录。</p>';
+ return location.hash==="#tokenUsage"?
+   table(["调用方","输入 Token","输出 Token"],[[esc(c.provider||"—"),val(c.input_tokens),val(c.output_tokens)]]):
+   table(["调用方","实际费用（美元）","预留费用（美元）"],[[esc(c.provider||"—"),esc(c.actual_usd??"—"),esc(c.reserved_usd??"—")]]);
+}
 function home(){
  const o=S.overview;
  const kpis=[["内容记录",o.content],["历史快照",o.snapshots],["待执行及运行中",o.queue],["待人工审核",o.reviews]];
@@ -55,8 +70,12 @@ function home(){
  const actions=S.tasks.find(t=>t.kind==="daily"&&t.state==="success")?.output?.actions||[];
  return intro("情报总览",canWrite()?btn("创建任务","newtask","","primary"):"")+`<div class="kpis">${kpis.map(([n,v])=>`<div class="kpi"><span>${n}</span><b>${val(v)}</b></div>`).join("")}</div>`+panel("平台采集状态",`<div class="feeds">${feeds}</div>`)+panel("最近采集",contentTable(S.items.slice(0,7)),btn("全部情报","nav","content","link"))+panel("每日行动",actions.length?`<div class="pad">${actions.map(a=>`<p>${esc(a.action)} ${a.source?btn("查看依据","item",a.source.content_id,"link"):""}</p>`).join("")}</div>`:'<div class="empty">等待每日行动任务生成建议。</div>',canWrite()?btn("生成建议","daily"):"");
 }
-function contents(){const platforms={"":"全部平台",...names};const filtered=S.items.filter(r=>(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
- return intro(S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
+function contents(){
+ const videos=location.hash==="#videoDetails";
+ const platforms={"":"全部平台",...names};
+ if(videos)delete platforms.webintel;
+ const filtered=S.items.filter(r=>(!videos||r.body.content_type==="video")&&(!S.platform||r.platform===S.platform)&&String(r.body.title||r.body.publisher_label||"").toLowerCase().includes(S.search.toLowerCase()));
+ return intro(videos?"热点视频详情":S.platform?names[S.platform]+"情报":"平台情报",canWrite()?btn("创建采集任务","newtask","","primary"):"")+`<div class="tools"><div class="filters">${Object.entries(platforms).map(([k,n])=>`<button data-action="filter" data-id="${k}" aria-current="${k===S.platform}">${n}</button>`).join("")}</div><input id="search" aria-label="筛选标题" placeholder="筛选已采集标题" value="${esc(S.search)}"></div>`+panel("内容与历史快照",contentTable(filtered));
 }
 const classLabels={A:"直接教培",B:"模型与工具",C:"AI 技术与行业",D:"有教学关联的社会热点",E:"仅监控"};
 const valueFactorNames = {
@@ -411,12 +430,12 @@ function keywords(){return intro("关键词中心",admin()?btn("管理分类","c
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
 function render(){
  if(window.Dashboard14){
-   const current=Dashboard14.route(S.page);
+   const current=Dashboard14.menuKey(S.page);
    if(location.hash!=="#"+current)history.replaceState(null,"",location.pathname+location.search+"#"+current);
    Dashboard14.navigation(S.page,nav);
    if(Dashboard14.handles(S.page))return Dashboard14.show(S.page);
  } else $("#nav").innerHTML=nav.map(([id,icon,n])=>`<button class="navbtn" aria-current="${id===S.page}" data-action="nav" data-id="${id}"><span aria-hidden="true" class="navicon">${icon}</span>${n}</button>`).join("");
- const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,competitors:peersPage,tasks:()=>intro(window.Dashboard14?"Agent 运行中心":"任务调度",canWrite()?btn("创建任务","newtask","","primary"):"")+panel("执行队列",tasksTable(S.tasks),btn("刷新","refresh"))};
+ const views={home,content:contents,keywords,settings,news,governance,hotspots:hotspotsPage,valueScores:valueScorePage,competitors:peersPage,tasks:taskList};
  $("#workspace").innerHTML=views[S.page]();
  if($("#peer-group-filter"))$("#peer-group-filter").onchange=e=>{peerView.group=e.target.value;render()};
  if($("#search"))$("#search").oninput=e=>{const pos=e.target.selectionStart;S.search=e.target.value;render();$("#search").focus();$("#search").setSelectionRange(pos,pos)};
@@ -515,7 +534,7 @@ async function task(id){const t=await api("tasks/"+id);const out=t.output||{};le
  if(!managed&&admin()&&["failed","blocked"].includes(t.state)&&!["script","seedance_prompt"].includes(t.kind))actions+=btn("重试","retry",id);
  if(!managed&&canWrite()&&["script","seedance_prompt"].includes(t.kind)&&["approval","failed","blocked","review"].includes(t.state))actions+=btn("编辑人工草稿","editdraft",id);
  actions+=btn("复制结果","copy",id)+btn("导出 JSON","export",id);if(out.evidence)actions+=btn("查看原始证据","evidence",out.evidence);
- modal(kinds[t.kind],`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
+ modal(kinds[t.kind],taskUsage(t)+`<div>${badge(t.state)} <code>${esc(id)}</code></div>${t.quote?"<p>DataXAPI 单次最高 US$"+esc(t.quote.max_usd)+" · "+esc(t.quote.endpoint)+"</p>":""}<div class="actions">${actions}</div>`+details("任务输入",t.input)+(t.prior_attempts?.length?details("历史尝试",t.prior_attempts):"")+(t.datax_billing?details("DataXAPI 扣费回执",t.datax_billing):"")+(t.cost?details("调用与费用记录",t.cost):"")+details("执行输出",out).replace("<details>","<details open>")+`<div>依赖 ${t.dependencies.map(d=>btn(d.slice(0,8),"task",d,"link")).join(" ")||"无"}</div>`+table(["时间","状态","日志"],t.logs.map(l=>[when(l.at),badge(l.state),esc(l.message)]),""));
 }
 async function action(a,id){
  if(a==="logout"){
@@ -526,8 +545,10 @@ async function action(a,id){
  if(a.startsWith("peer"))return peerAction(a,id);
  if(a==="nav"){
    const target=window.Dashboard14?Dashboard14.route(id):id;
+   const key=window.Dashboard14?Dashboard14.menuKey(target,id):target;
    S.page=target; S.search="";
-   if(window.Dashboard14 && location.hash!=="#"+target)history.pushState(null,"",location.pathname+location.search+"#"+target);
+   if(key==="videoDetails")S.platform="";
+   if(window.Dashboard14 && location.hash!=="#"+key)history.pushState(null,"",location.pathname+location.search+"#"+key);
    if(window.Dashboard14 && !Dashboard14.handles(target) && !S.legacyReady)await loadLegacyData();
    if(target==="competitors")await loadPeers();
    if(target==="valueScores")await loadValueScores();
@@ -592,8 +613,8 @@ async function action(a,id){
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(b)action(b.dataset.action,b.dataset.id).catch(err=>toast(err.message))});
 window.addEventListener("hashchange",()=>{
  if(window.Dashboard14 && S.overview && !$("#layout").hidden){
-   const page=Dashboard14.route(location.hash.slice(1));
-   if(page!==S.page)action("nav",page).catch(err=>toast(err.message));
+   const key=location.hash.slice(1);
+   if(Dashboard14.route(key)!==S.page||$("#nav").dataset.active!==key)action("nav",key).catch(err=>toast(err.message));
  }
 });
 const visit=location.hash.slice(1);

@@ -66,6 +66,9 @@ window.fetch=async(url,opts={})=>{
     if(k==='dashboard/presets')presets=[{id:'pv',name:body.name,filters:body.filters}];
     result={};
   } else if(k==='overview')result={role,budget:{},settings:{},sources:[]};
+  else if(k==='tasks')result=[{id:'cost-model',kind:'script',input:{},state:'success'}, {id:'no-model',kind:'script',input:{workflow:'dashboard_production'},state:'success'}];
+  else if(k==='tasks/cost-model')result={id:'cost-model',kind:'script',input:{},state:'success',dependencies:[],logs:[],
+    cost:{provider:'隔离测试',input_tokens:0,output_tokens:null,actual_usd:null,reserved_usd:0.002}};
   else if(k==='dashboard')result={items:p.get('q')==='空列表'?[]:[{...record,favorite,note}],total:p.get('q')==='空列表'?0:26,
     page:Number(p.get('page')||1),pages:2,options,kpis:{today:0,today_education:0,potential:1,total:26},
     distribution:{platform:[{label:'bilibili',count:2}]},trend:[{date:'2026-12-01',count:2},{date:'2026-12-02',count:4}]};
@@ -84,7 +87,10 @@ window.addEventListener('load',async()=>{
   const check=(v,s)=>{if(!v)throw Error(s);};
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
-    check(document.querySelectorAll('.ops-nav-group a').length===20 && one('a[href="#valueScores"]') && one('a[href="#collectionOverview"]'),'主导航与专项入口');
+    const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
+    check(groups.length===12 && groups.slice(1,9).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===38,'分组和子菜单');
+    check(groups[0].open && groups[11].querySelector('a[href="#valueScores"]') && groups[11].querySelector('a[href="#collectionOverview"]'),'工作台和系统运营');
+    check(document.querySelectorAll('#nav [aria-current="page"]').length===1,'唯一选中项');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
     check(!!(one('.ops-analytics').compareDocumentPosition(one('.ops-rank'))&Node.DOCUMENT_POSITION_FOLLOWING),'首页先展示趋势和平台分布');
     if(innerWidth>=1200)check(one('.ops-analytics').getBoundingClientRect().bottom<innerHeight&&one('.ops-rank').getBoundingClientRect().top<innerHeight&&
@@ -127,6 +133,17 @@ window.addEventListener('load',async()=>{
     await wait(()=>calls.some(x=>x[0]==='dashboard/export'&&new URLSearchParams(x[1]).get('q')==='工具'));
     const f2=one('#ops-filters');f2.elements.q.value='空列表';f2.requestSubmit();await wait(()=>one('.ops-grid')?.textContent.includes('没有热点'));
     btn('reset').click();await wait(()=>one('#ops-detail h3'));
+    await action('nav','centerAll');
+    check(location.hash==='#centerAll'&&S.page==='all'&&one('#nav [aria-current="page"]').closest('details')===groups[2]&&groups[2].open,'全网快捷入口');
+    await refresh();check(location.hash==='#centerAll'&&one('#workspace h1').textContent==='全网','刷新保留子菜单');
+    await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网热点','原有地址与快捷入口切换');
+    await action('nav','tokenUsage');
+    check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');
+    await action('task','cost-model');
+    check(one('#modalBody td:nth-child(2)').textContent==='0'&&one('#modalBody td:nth-child(3)').textContent==='—','实际零与用量缺失');
+    one('#close').click();await action('nav','aiSpend');await action('task','cost-model');
+    check(one('#modalBody td:nth-child(2)').textContent==='—'&&one('#modalBody td:nth-child(3)').textContent==='0.002','预留金额不等于实际支出');
+    one('#close').click();
     await action('nav','rising');check(one('#workspace h1').textContent==='飙升榜'&&location.hash==='#rising','专项路由');
     await action('nav','topics');check(one('#workspace').textContent==='topics','制作独立入口');
     await action('nav','collectionOverview');check(one('#workspace').textContent.includes('平台采集状态')&&one('#workspace').textContent.includes('每日行动'),'既有采集总览');
