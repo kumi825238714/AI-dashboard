@@ -28,7 +28,7 @@ const sections=[
   ["视频生产中心",[
     ["videoGeneration","AI 视频生成","seedance","仅提示词"],["editPlan","剪映制作方案","localOps"],["shootPlan","真人拍摄方案","localOps"],["takes","音频与配音管理","localOps"]]],
   ["个人账号数据",[
-    [null,"账号数据监测"],["videoMetrics","视频数据分析","retrospective","发布表现"],[null,"AI 趋势预测"],["review","内容复盘","retrospective"]]],
+    ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"]]],
   ["智能投流",[
     [null,"投流潜力分析"],[null,"投流预算预测"],[null,"投流策略生成"],[null,"投流执行"],[null,"投流效果复盘"]]]
 ];

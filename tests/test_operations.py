@@ -135,6 +135,34 @@ class OperationsTest(unittest.TestCase):
         with self.assertRaises(HTTPError):
             self.call("takes?listen="+key)
 
+    def test_07_snapshots_and_backtest(self):
+        account=dict(action="add",platform="bilibili",external_id="100",name="隔离账号",authorized=True)
+        aid=self.call("ownAccounts",account)["id"]
+        self.assertEqual(self.call("ownAccounts",account)["id"],aid)
+        rows=[dict(date=f"2025-01-{i:02d}",followers=i*100,views=None) for i in range(1,8)]
+        data=dict(action="record",account_id=aid,source="本地隔离测试",rows=rows)
+        self.assertEqual(self.call("ownAccounts",data)["inserted"],7)
+        self.assertEqual(self.call("ownAccounts",data)["unchanged"],7)
+        self.assertEqual(self.call("ownAccounts",role="viewer"),{"private":True})
+        f=self.call("accountForecast?account="+aid)["forecast"]
+        self.assertEqual(f["followers"]["prediction"],800)
+        self.assertGreater(f["followers"]["backtest_n"],0)
+        self.assertIsNone(f["views"]["prediction"])
+        with self.assertRaises(HTTPError):
+            self.call("ownAccounts",dict(data,rows=[dict(date="2025-01-08",followers=0),dict(rows[0],followers=0)]))
+        self.assertEqual(self.call("ownAccounts")["total"],7)
+        self.call("ownAccounts",dict(data,action="correct",version=1,rows=[dict(rows[-1],followers=0)]))
+        latest=self.call("ownAccounts")["latest"]
+        self.assertEqual((latest["followers"],latest["version"]),(0,2))
+
+    def test_07_browser(self):
+        self.browser("""
+          await go("ownAccounts");click("add");
+          await submit({platform:"bilibili",external_id:"777",name:"本地测试账号",consent:true});
+          click("record");await submit({date:"2025-01-02",followers:42,source:"隔离记录"});
+          await go("accountForecast");check(text().includes("证据不足"),"单条不得外推");
+        """)
+
     def test_navigation(self):
         self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
 
@@ -158,7 +186,7 @@ window.addEventListener("load",async()=>{
  function click(name){document.querySelector('[data-local="'+name+'"]').click();}
  async function submit(fields){
    document.body.dataset.step+="提交";const f=$("#modal form"),page=$(".local-page");
-   for(const [k,v] of Object.entries(fields))f.elements[k].value=v;
+   for(const [k,v] of Object.entries(fields)){const el=f.elements[k];if(el.type==="checkbox")el.checked=v;else el.value=v;}
    check(f.reportValidity(),"表单无效");f.requestSubmit();
    await wait(()=>!$("#modal").open&&!page.isConnected&&$(".local-page"));
  }
