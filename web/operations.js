@@ -12,6 +12,33 @@ window.LocalOps=(()=>{
   const stats=rows=>`<div class="local-stats">${rows.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value??"—")}</strong></div>`).join("")}</div>`;
   const pager=({page,pages,total})=>`<div class="local-pager">共 ${total} 条 ${page>1?button("上一页","page",page-1):""} 第 ${page} / ${pages||1} 页 ${page<pages?button("下一页","page",page+1):""}</div>`;
   const post=(key,data)=>api(path(key),"POST",data);
+  const shotSeconds=ms=>Number.isFinite(ms)?String(Math.round(ms)/1000):"—";
+  function shotTimeline(shots=[]){
+    // Position from actual timestamps, preserving gaps and unequal shot durations.
+    // SVG geometry attributes also work under the app's strict style-src CSP.
+    const valid=shots.map((shot,index)=>({shot,index})).filter(({shot:s})=>
+      Number.isFinite(s.start_ms)&&Number.isFinite(s.end_ms)&&s.start_ms>=0&&s.end_ms>s.start_ms);
+    if(!valid.length)return "";
+    const total=Math.max(...valid.map(({shot:s})=>s.end_ms));
+    return `<section class="shot-timeline" aria-label="分镜时长比例时间轴">
+      <div class="shot-timeline-head"><strong>分镜时间轴</strong><span>${shots.length} 镜 · ${shotSeconds(total)} 秒</span></div>
+      <svg class="shot-timeline-track" width="100%" height="40" role="img" aria-label="${esc(valid.map(({shot:s,index:i})=>`镜${i+1} · ${shotSeconds(s.start_ms)}–${shotSeconds(s.end_ms)}s`).join('，'))}">
+        ${valid.map(({shot:s,index:i})=>`<svg class="shot-timeline-segment shot-tone-${i%4}" x="${s.start_ms/total*100}%" width="${(s.end_ms-s.start_ms)/total*100}%" height="40"><title>${esc(`镜${i+1} · ${shotSeconds(s.start_ms)}–${shotSeconds(s.end_ms)}s · ${s.role||''}`)}</title><rect width="100%" height="40"/><text x="8" y="24">镜${i+1} · ${shotSeconds(s.start_ms)}–${shotSeconds(s.end_ms)}s</text></svg>`).join("")}
+      </svg><div class="shot-timeline-scale"><span>0s</span><span>${shotSeconds(total)}s</span></div>
+      <ol class="shot-timeline-legend">${valid.map(({shot:s,index:i})=>`<li class="shot-tone-${i%4}">镜${i+1} · ${shotSeconds(s.start_ms)}–${shotSeconds(s.end_ms)}s</li>`).join("")}</ol>
+    </section>`;
+  }
+  function shotCards(shots=[],className="original-shot",timingPolicy){
+    return `<div class="shot-cards">${shots.map((s,i)=>{
+      const budget=s.end_ms-s.start_ms-(s.narration?timingPolicy?.reserve_ms:0);
+      const timing=s.timing||(s.speech_estimate&&Number.isFinite(budget)?{...s.speech_estimate,budget_ms:budget,comfortable:s.speech_estimate.comfortable_ms<=budget}:null);
+      return `<article class="${className} shot-card shot-tone-${i%4}">
+      <div class="shot-card-head"><span class="shot-index">${String(i+1).padStart(2,"0")}</span><h3>${esc(s.role||"分镜")}</h3><span class="shot-time">${shotSeconds(s.start_ms)}–${shotSeconds(s.end_ms)}s</span></div>
+      <dl class="shot-card-facts"><div><dt>画面 / 录屏</dt><dd>${esc(s.visual||"尚未填写")}</dd></div><div><dt>主体动作</dt><dd>${esc(s.action||"尚未填写")}</dd></div><div class="shot-narration"><dt>口播台词</dt><dd>${esc(s.narration||"无")}</dd></div></dl>
+      <div class="shot-budget"><span class="ops-tag ${timing?(timing.comfortable?"ops-fresh":"ops-stale"):""}">${timing?(timing.comfortable?"口播预算可容纳":"建议精简口播"):"口播待测时"}</span>${timing?`<small>估算 ${esc(timing.fast_ms)}–${esc(timing.comfortable_ms)} ms / 预算 ${esc(timing.budget_ms)} ms · 非录音实测</small>`:""}</div>
+      <details class="shot-execution"><summary>字幕、音效与执行素材</summary><dl>${[["花字字幕",s.subtitle],["音效",s.sound],["转场",s.transition],["素材来源",s.material_source]].map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value||"无")}</dd></div>`).join("")}</dl></details>
+    </article>`;}).join("")}</div>`;
+  }
   function dialog(title,body,save,submit="保存"){
     modal(title,form('<div class="local-form">'+body+'</div>',submit));
     bindForm(f=>save(Object.fromEntries(new FormData(f)),f));
@@ -78,5 +105,5 @@ window.LocalOps=(()=>{
        !current.data||!document.querySelector("#workspace .local-page")||$("#modal").open)return;
     return pages.get(key).act(current,key==="voiceAnalysis"?"annotate":"add",id);
   }
-  return {define,show,editing,update,openObservation,button,field,pick,hint,filters,stats,pager,dialog,post,legacy:key=>legacyLibraries.has(key)};
+  return {define,show,editing,update,openObservation,button,field,pick,hint,filters,stats,pager,dialog,post,shotTimeline,shotCards,legacy:key=>legacyLibraries.has(key)};
 })();

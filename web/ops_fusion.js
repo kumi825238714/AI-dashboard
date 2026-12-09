@@ -76,19 +76,18 @@
  function referenceCards(p){
    return `<div class="original-reference-grid">${boxes.map(([key,label,path])=>{
      const r=p.references[key];
-     return `<section class="original-slot"><h3>${label}</h3>${r?source(r)+
-       hint(`冻结于 ${new Date(r.frozen_at*1000).toLocaleString()} · 片段 ${r.clip_start_sec??"—"}–${r.clip_end_sec??"—"} 秒 · ${r.carrier_type||"载体未标注"}`)+
-       hint(r.advice||"尚无拆解建议，请核对原片。")+
-       `<details><summary>冻结来源哈希与拆解依据</summary>${json({source_hash:r.source_hash,sha256:r.sha256,extracted:r.extracted??null,evidence:r.evidence})}</details>`:
+     return `<section class="original-slot original-slot-${key}"><div class="original-slot-heading"><span class="original-dimension">${String(boxes.findIndex(b=>b[0]===key)+1).padStart(2,"0")}</span><h3>${label}</h3></div>${r?
+       `<div class="original-slot-tags"><span class="ops-tag">冻结快照</span><span class="ops-tag">${esc(r.clip_start_sec??"—")}–${esc(r.clip_end_sec??"—")} 秒</span></div>`+
+       `<div class="original-slot-source">${link(r.title||"查看原视频",r.original_url)}</div>`+
+       hint(`${names[r.platform]||r.platform} · ${status(r)} · ${r.carrier_type||"载体未标注"}`)+
+       `<p class="original-slot-summary">${esc(r.advice||r.summary||"尚无拆解建议，请核对原片。")}</p>`+
+       `<details><summary>冻结来源哈希与拆解依据</summary>${hint(`冻结于 ${when(r.frozen_at)} · 观测于 ${when(r.observed_at)}`)}${r.reason?hint("保存备注 · "+r.reason):""}${json({snapshot_id:r.snapshot_id,source_hash:r.source_hash,sha256:r.sha256,summary:r.summary,advice:r.advice,extracted:r.extracted??null,evidence:r.evidence})}</details>`:
        hint("未绑定参考，可独立创作或从公共参考框选择。")}
        <a href="#${path}">管理公共${label}</a></section>`;
    }).join("")}</div>`;
  }
  function shotsView(shots){
-   return (shots||[]).map((s,i)=>`<article class="original-shot"><h3>${i+1}. ${esc(s.role)} · ${s.start_ms}–${s.end_ms} ms</h3>
-     <p>${esc(s.visual)}</p><p>动作 · ${esc(s.action)}</p><p>口播 · ${esc(s.narration||"无")}</p>
-     <p>花字 · ${esc(s.subtitle||"无")} ｜ 音效 · ${esc(s.sound||"无")} ｜ 转场 · ${esc(s.transition||"无")}</p>
-     ${s.timing?hint(`口播估算 ${s.timing.fast_ms}–${s.timing.comfortable_ms} ms / 预算 ${s.timing.budget_ms} ms · ${s.timing.comfortable?"舒适语速可容纳":"建议精简口播"} · 非录音实测`):""}</article>`).join("");
+   return LocalOps.shotTimeline(shots)+LocalOps.shotCards(shots||[]);
  }
  function versionDiff(history){
    if(history.length<2)return hint("保存新脚本后可逐镜对比历史版本。");
@@ -110,9 +109,9 @@
      `<details><summary>人物 / 服装 / 场景 / 光线 / 运动方向</summary>${json(p.continuity)}</details>`+
      (p.brief?currentNote(p.brief)+`<article><h3>融合方案 v${p.brief.version}</h3><p>${esc(p.brief.brief)}</p>`+
        hint("本地规则初稿，未调用生成模型。请完善原创细节并核验来源。")+
-       `<details open><summary>热点公开事实 / 待核对来源</summary>${json(p.brief.public_facts)}</details>`+
+       `<details><summary>热点公开事实 / 待核对来源</summary>${json(p.brief.public_facts)}</details>`+
        `<details><summary>借鉴的结构、动效与视觉手法</summary>${json(p.brief.borrowed_techniques)}</details>`+
-       `<details open><summary>本团队原创演示设计</summary>${json(p.brief.original_design)}</details></article>`:hint("完成定位和参考拼装后生成融合方案。"));
+       `<details><summary>本团队原创演示设计</summary>${json(p.brief.original_design)}</details></article>`:hint("完成定位和参考拼装后生成融合方案。"));
    if(stage==="script")return controls(writable?button(p.script?"按当前方案生成新版本":"一键生成初始逐镜脚本","project-script-generate")+(p.script?button("逐镜手工编辑","project-script-edit","","primary"):""):"")+
      (p.script?currentNote(p.script)+hint(`当前脚本 v${p.script.version} · 配方 v${p.script.recipe_version} · ${p.script.duration_seconds} 秒`)+shotsView(p.script.shots)+
        `<section class="original-history"><h3>完整历史与版本对比</h3>${versionDiff(p.history.script)}</section>`:hint("先生成融合方案，再保存项目独立脚本。"));

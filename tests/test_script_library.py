@@ -225,6 +225,11 @@ class ScriptLibraryTest(unittest.TestCase):
           click("star");await wait(()=>!!$('[data-local="unstar"]'));
           await go("scriptFavorites");check(text().includes("浏览器隔离脚本"),"冻结收藏");
           click("open");await wait(()=>!!$('[data-library="edit"]'));
+          const segments=[...document.querySelectorAll('.library-detail .shot-timeline-segment')];
+          const track=$('.library-detail .shot-timeline-track').getBoundingClientRect();
+          check(segments.length===3&&segments.every((segment,i)=>Math.abs(segment.querySelector('rect').getBoundingClientRect().width/track.width-[.2,.6,.2][i])<.005),"时间轴按真实 3/9/3 秒比例呈现");
+          check(document.querySelectorAll('.library-detail .shot-card').length===3,"结构化分镜卡片");
+          check(document.querySelector('.library-detail').scrollWidth<=document.querySelector('.library-detail').clientWidth,"详情弹窗无横向溢出");
           $('[data-library="edit"]').click();await submit({title:"浏览器第二版"});
           await go("scriptHistory");check(text().includes("浏览器第二版")&&text().includes("浏览器隔离脚本"),"双版本历史");
           click("open");await wait(()=>!!$('[data-library="diff"]'));$('[data-library="diff"]').click();

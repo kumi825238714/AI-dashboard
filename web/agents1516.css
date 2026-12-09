@@ -18,3 +18,12 @@
 .agent-inputs .ops-empty,.agent-card .ops-empty,.agent-report .ops-empty{padding:4px 0}
 @media(max-width:700px){.agent-card-fields,.agent-direction-choices{grid-template-columns:1fr}
   .agent-filters{gap:6px}.agent-filters label{flex:1;min-width:110px}.agent-report .tablewrap{max-width:100%}}
+
+.agent-tabs{display:flex;gap:5px;flex-wrap:wrap;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--ops-subtle)}
+.agent-tabs button{border-radius:7px;font-size:12px;background:transparent;border-color:transparent}
+.agent-tabs button[aria-pressed=true]{background:var(--ops-surface);color:var(--ops-accent);border-color:var(--border);box-shadow:var(--ops-shadow)}
+.agent-filters :is(input,select){min-height:34px;height:34px;font-size:13px;padding-block:5px}
+.agent-result{padding:10px 14px;border-color:color-mix(in srgb,var(--ops-accent) 20%,var(--border));border-radius:10px;font-size:13px}
+.agent-card-fields fieldset,.agent-direction-choices label{border:1px solid var(--border);border-radius:10px;background:var(--ops-subtle);padding:12px}
+.agent-report .tablewrap{border:1px solid var(--border);border-radius:10px}
+.agent-report h4,.agent-card h4{letter-spacing:-.01em}

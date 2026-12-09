@@ -1,0 +1,1534 @@
+{
+  "date": "2026-12-10",
+  "executor": "Codex",
+  "design": "方案 A · Linear / Vercel 极简现代 SaaS 双态工作台",
+  "files_modified": [
+    "web/style.css",
+    "web/dashboard14.css",
+    "web/operations.css",
+    "web/production14.css",
+    "web/agents1516.css",
+    "web/reference_search.css",
+    "web/operations.js",
+    "web/ops_fusion.js",
+    "web/ops_script_library.js",
+    "tests/test_script_library.py",
+    "tests/test_shot_timeline.py",
+    "docs/evidence/ui-linear-20261210.json"
+  ],
+  "changes": [
+    "集中定义浅色与深色 Token，Canvas 使用直接颜色值，移除指定旧绿色与旧深蓝",
+    "52px 毛玻璃顶栏、侧栏、胶囊子导航、紧凑筛选和首屏指标带",
+    "视频卡片、语义胶囊、保存到热点转原创按钮、详情评分证据及弹窗层次",
+    "四维冻结配方卡，来源哈希与 JSON 折叠展示",
+    "原创项目脚本/分镜与脚本库详情共用比例 SVG 时间轴、分镜卡及估算预算徽章"
+  ],
+  "api_changes": [],
+  "database_changes": [],
+  "new_dependencies": [],
+  "safety": {
+    "production_test_data_written": false,
+    "fixture": {
+      "origin": "http://127.0.0.1:63693",
+      "project_id": "1eb27dfc69d74b6f9ceb782d34e46852",
+      "library": {
+        "id": "c9a9017ea4184013a72a32d1a13a0cb6",
+        "version": 1
+      },
+      "database": "/tmp/original-projects-ap_sir1u/test.sqlite",
+      "note": "独立临时库中的测试夹具，仅验证 UI，不是真实业务项目。正式数据库未写入测试记录。",
+      "archived_database": "/tmp/ui-linear-20261210/isolated-fixture.sqlite"
+    },
+    "csp": "保持 style-src self；时间轴使用 SVG 几何属性，未放宽 CSP",
+    "contracts": "原有 ID、核心类、data 属性、表单字段、表格列与文本转义保留"
+  },
+  "validation": {
+    "unittest": {
+      "command": "PATH=\"/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH\" INTEL_FFMPEG=/private/tmp/hotspot-qa-crai9yxt/ffmpeg TMPDIR=/tmp python3 -B -m unittest discover -s tests -q",
+      "exit_code": 0,
+      "tests": 393,
+      "output": "----------------------------------------------------------------------\nRan 393 tests in 78.034s\n\nOK\n",
+      "log": "/tmp/ui-linear-20261210/unittest.log"
+    },
+    "browser": {
+      "command": "node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only",
+      "exit_code": 0,
+      "report": {
+        "checks": [
+          {
+            "name": "首次打开与刷新均可免密只读查看",
+            "page": "数据总览",
+            "visibleRows": 25
+          },
+          {
+            "name": "侧栏分组、二级菜单顺序与折叠",
+            "groups": 7,
+            "numberedItems": 16
+          },
+          {
+            "name": "手机展开导航并跳转后收起",
+            "width": 390,
+            "opened": "rising"
+          },
+          {
+            "name": "本机游客打开原创选题和结构库",
+            "visible_topic_records": 4,
+            "visible_structure_reports": 7
+          },
+          {
+            "name": "游客打开短视频编剧和 Seedance 提示词工作台",
+            "verifiedModels": 0
+          },
+          {
+            "name": "全部历史路由、唯一归属、顶部子标签及刷新复核",
+            "shortcuts": 69
+          },
+          {
+            "name": "热点中心三个分类的逐条原视频、指标与跳转",
+            "all": 58,
+            "ai_all": 54,
+            "education": 49
+          },
+          {
+            "name": "检索参考、核对原链接与七维拆解",
+            "count": 20
+          },
+          {
+            "name": "各平台独立前20与五种排序",
+            "likes": {
+              "douyin": 18,
+              "xiaohongshu": 20,
+              "bilibili": 20
+            },
+            "shares": {
+              "douyin": 6,
+              "xiaohongshu": 10,
+              "bilibili": 20
+            },
+            "comments": {
+              "douyin": 13,
+              "xiaohongshu": 20,
+              "bilibili": 20
+            },
+            "growth": {
+              "douyin": 2,
+              "xiaohongshu": 1,
+              "bilibili": 20
+            },
+            "heat": {
+              "douyin": 18,
+              "xiaohongshu": 20,
+              "bilibili": 20
+            }
+          },
+          {
+            "name": "游客访问原有 20 个页面",
+            "pages": 20
+          }
+        ]
+      },
+      "log": "/tmp/ui-linear-20261210/browser-reader.log"
+    },
+    "javascript_syntax": {
+      "command": "node --check (each modified JavaScript file)",
+      "files": [
+        "web/operations.js",
+        "web/ops_fusion.js",
+        "web/ops_script_library.js"
+      ],
+      "exit_code": 0
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    "responsive": {
+      "widths": [
+        390,
+        1440,
+        1536
+      ],
+      "checks": 207,
+      "failures": [],
+      "log": "/tmp/ui-linear-20261210/geometry.json",
+      "results": [
+        {
+          "route": "home",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "overview",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "rising",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "potential",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "low_followers",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "cross",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "models",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "tools",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "demand",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "courses",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "centerAI",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "centerAIAll",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "centerAll",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoDetails",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "education",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "ai_all",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "all",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "competitors",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "news",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "industries",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoSearch",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoStructures",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "motion",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "lighting",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "voiceAnalysis",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "musicAnalysis",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "frameAnalysis",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "scriptAnalysis",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "scripts",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "structureTemplates",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "originalScripts",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "scriptHistory",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "scriptFavorites",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "fusion",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "topicAgent",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "topics",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "hotspotReference",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "structureReference",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "motionRef",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "styleReference",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "seedance",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "production",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoGeneration",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "editPlan",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "shootPlan",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "takes",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "ownAccounts",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "accountForecast",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "retrospective",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "review",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoMetrics",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adPotential",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adBudget",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adStrategy",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adExecution",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adReview",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "videoCost",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "adCost",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "roi",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "tasks",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "tokenUsage",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "aiSpend",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "collectionOverview",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "keywords",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "settings",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "governance",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "hotspots",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "valueScores",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "content",
+          "width": 390,
+          "scrollWidth": 390,
+          "error": null
+        },
+        {
+          "route": "home",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "overview",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "rising",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "potential",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "low_followers",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "cross",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "models",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "tools",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "demand",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "courses",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "centerAI",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "centerAIAll",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "centerAll",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoDetails",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "education",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "ai_all",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "all",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "competitors",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "news",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "industries",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoSearch",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoStructures",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "motion",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "lighting",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "voiceAnalysis",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "musicAnalysis",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "frameAnalysis",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "scriptAnalysis",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "scripts",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "structureTemplates",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "originalScripts",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "scriptHistory",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "scriptFavorites",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "fusion",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "topicAgent",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "topics",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "hotspotReference",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "structureReference",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "motionRef",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "styleReference",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "seedance",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "production",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoGeneration",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "editPlan",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "shootPlan",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "takes",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "ownAccounts",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "accountForecast",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "retrospective",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "review",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoMetrics",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adPotential",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adBudget",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adStrategy",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adExecution",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adReview",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "videoCost",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "adCost",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "roi",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "tasks",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "tokenUsage",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "aiSpend",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "collectionOverview",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "keywords",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "settings",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "governance",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "hotspots",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "valueScores",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "content",
+          "width": 1440,
+          "scrollWidth": 1440,
+          "error": null
+        },
+        {
+          "route": "home",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "overview",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "rising",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "potential",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "low_followers",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "cross",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "models",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "tools",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "demand",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "courses",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "centerAI",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "centerAIAll",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "centerAll",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoDetails",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "education",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "ai_all",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "all",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "competitors",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "news",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "industries",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoSearch",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoStructures",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "motion",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "lighting",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "voiceAnalysis",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "musicAnalysis",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "frameAnalysis",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "scriptAnalysis",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "scripts",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "structureTemplates",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "originalScripts",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "scriptHistory",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "scriptFavorites",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "fusion",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "topicAgent",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "topics",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "hotspotReference",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "structureReference",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "motionRef",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "styleReference",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "seedance",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "production",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoGeneration",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "editPlan",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "shootPlan",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "takes",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "ownAccounts",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "accountForecast",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "retrospective",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "review",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoMetrics",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adPotential",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adBudget",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adStrategy",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adExecution",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adReview",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "videoCost",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "adCost",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "roi",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "tasks",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "tokenUsage",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "aiSpend",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "collectionOverview",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "keywords",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "settings",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "governance",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "hotspots",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "valueScores",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        },
+        {
+          "route": "content",
+          "width": 1536,
+          "scrollWidth": 1536,
+          "error": null
+        }
+      ]
+    },
+    "first_screen": [
+      {
+        "width": 1440,
+        "height": 1000,
+        "scrollWidth": 1440,
+        "headerHeight": 52,
+        "analyticsBottom": 607.1015625,
+        "rankTop": 657.6953125,
+        "detailTitleBottom": 571.7421875
+      },
+      {
+        "width": 1200,
+        "height": 800,
+        "scrollWidth": 1200,
+        "analyticsBottom": 599.3359375,
+        "rankTop": 649.9296875,
+        "detailTitleBottom": 587.7734375
+      }
+    ],
+    "theme_tokens": [
+      {
+        "theme": "light",
+        "colors": {
+          "--muted": "#64748b",
+          "--ops-line": "#eef2f6",
+          "--ops-accent": "#4f46e5",
+          "--ops-accent-bg": "#eef2ff"
+        },
+        "button": "#4f46e5"
+      },
+      {
+        "theme": "dark",
+        "colors": {
+          "--muted": "#94a3b8",
+          "--ops-line": "#1d2636",
+          "--ops-accent": "#818cf8",
+          "--ops-accent-bg": "rgba(99, 102, 241, 0.16)"
+        },
+        "button": "#6366f1"
+      }
+    ],
+    "isolated_mobile": {
+      "width": 390,
+      "scrollWidth": 390,
+      "recipe_slots": 4,
+      "recipe_details_collapsed": true,
+      "project_timeline_ratios": [
+        0.17647056579589843,
+        0.5294116973876953,
+        0.29411773681640624
+      ],
+      "script_library_modal_clientWidth": 354,
+      "script_library_modal_scrollWidth": 354
+    },
+    "timeline_regressions": [
+      "真实 3/9/3 秒宽度比例（桌面与移动端）",
+      "时间间隙不压缩",
+      "非法时间码不产生轨道",
+      "脚本字段转义",
+      "预算采用服务端预留时长"
+    ]
+  },
+  "screenshots": [
+    {
+      "path": "/tmp/ui-linear-20261210/fusion-recipe-isolated-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "6d07017abdeee7918acb15b1aa581550a598c5e9968b1f67d3c52434ee62be99",
+      "source": "isolated-fixture"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/fusion-timeline-isolated-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "40fecfb47bfa5131fe96239ec442014cbf47ca5b032bd99d84c45eb16a099ae5",
+      "source": "isolated-fixture"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/fusion-timeline-isolated-390.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "5064ed8e1f3f0319cc847f91e9abf9063122181d18234bd460ade9d8f90d9456",
+      "source": "isolated-fixture"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/hotspots-top20-light-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "780add21d36aee7d4738bcccd517cb092fd2d77ca8659a676ca04b02093a8417",
+      "source": "http://127.0.0.1:18746 (read-only)"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/overview-dark-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "cc2fc54bdc507a24d25448a00745d56b6cdf18322d9a7c0941e30e1ecf61fc36",
+      "source": "http://127.0.0.1:18746 (read-only)"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/overview-light-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "4e595f461612e56c195c9b4d9fb7450c0f24b9179c08fd2dd016bc866535b9fc",
+      "source": "http://127.0.0.1:18746 (read-only)"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/overview-light-390.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "ef0d98f0f8e28698d8f43122fb8c7d257108d12322cd2050ba8342b40178ef0f",
+      "source": "http://127.0.0.1:18746 (read-only)"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/reference-search-light-1440.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "8f8d2b391036fb33763870915cf9c89c828e95254feffc8a0651fb0fdb5115ad",
+      "source": "http://127.0.0.1:18746 (read-only)"
+    },
+    {
+      "path": "/tmp/ui-linear-20261210/scripts-timeline-isolated-1440.png",
+      "width": 1440,
+      "height": 1100,
+      "sha256": "c90cbeda534de5f999d71c07b457d0e30189933ad5d524a72f7b79c232c1f202",
+      "source": "isolated-fixture"
+    }
+  ],
+  "known_limitations": [
+    "正式库暂无原创项目，四维配方及时间轴截图来自独立临时库，并以 isolated 和界面标题明确标注",
+    "很短的镜头在窄屏轨道内可能裁切文字；下方图例完整保留所有时间码"
+  ],
+  "blockers": [],
+  "next_steps": [
+    "本地视觉升级已验收；上线部署属于另行审批范围"
+  ]
+}

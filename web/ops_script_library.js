@@ -85,10 +85,10 @@ window.ScriptLibrary=(()=>{
     <div class="library-actions">${libButton("复制提词器版","copyText")}${libButton("复制分镜表","copyBoard")}${canWrite()?libButton("修改新版本","edit")+libButton("抽离通用母版","extract")+libButton("套用热点 / 融合","apply")+libButton("登记发布表现","publish")+libButton("制作执行单","handoff")+libButton("真实试读测时","measure")+libButton(r.archived?"恢复使用":"停用归档","archive")+libButton("删除未引用草稿","delete"):""}${S.overview.role==="admin"?libButton("核准金标","promote"):""}</div>
     <h3>冻结版本与差异</h3><div class="library-actions">${data.history.map(v=>libButton("v"+v.version,"version",v.version)).join("")}${r.version>1?libButton("与上一版对比","diff"):""}</div><pre id="library-diff"></pre>
     <h3>前 3 秒 · ${esc(r.hook.type)}</h3><p>${esc(r.hook.formula)}</p><p>${esc(r.hook.first_frame)}</p>
-    <h3>中段槽位</h3><p>${r.slots.map(esc).join(" → ")}</p><h3>逐镜执行</h3><pre>${esc(data.storyboard)}</pre>
+    <h3>中段槽位</h3><p>${r.slots.map(esc).join(" → ")}</p><h3>逐镜执行</h3>${LocalOps.shotTimeline(r.shots)}${LocalOps.shotCards(r.shots,"library-shot",r.timing_policy)}<details><summary>完整分镜文本</summary><pre>${esc(data.storyboard)}</pre></details>
     <h3>结尾互动与教培转化</h3><p>${Object.values(r.ending).map(esc).join(" · ")}</p>
     <h3>试读与时长校验</h3>${hint(r.validation.measured_ok?"本版口播实测通过":"尚需本版真实试读；估算不等于实测")}${r.validation.warnings.map(w=>hint(w.message)).join("")}
-    <h3>来源与生产关联</h3><pre>${esc(JSON.stringify(r.source,null,2))}</pre>${data.links.map(l=>l.body.document?`<details><summary>查看执行单</summary><pre>${esc(l.body.document)}</pre></details>`:l.body.production_id?`<button data-prod-open="${esc(l.body.event_id)}" data-stage="scripts" data-item="${esc(l.body.production_id)}">进入生产审核工作台</button>`:hint("已生成热点草稿："+l.target_id)).join("")}
+    <h3>来源与生产关联</h3><details><summary>查看冻结来源</summary><pre>${esc(JSON.stringify(r.source,null,2))}</pre></details>${data.links.map(l=>l.body.document?`<details><summary>查看执行单</summary><pre>${esc(l.body.document)}</pre></details>`:l.body.production_id?`<button data-prod-open="${esc(l.body.event_id)}" data-stage="scripts" data-item="${esc(l.body.production_id)}">进入生产审核工作台</button>`:hint("已生成热点草稿："+l.target_id)).join("")}
     <h3>发布观测</h3>${data.publications.map(p=>`<article>${link(p.external_id,p.published_url)} · ${when(p.observed_at)}<p>${esc(p.provenance)}</p><pre>${esc(JSON.stringify(p.metrics,null,2))}</pre><small>回执 ID：${esc(p.id)}</small></article>`).join("")||hint("尚无可见的发布记录")}</div>`);
  }
  function apply(r){
