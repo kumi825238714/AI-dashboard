@@ -1,0 +1,108 @@
+"""Exercise the real loopback API and dashboard in a disposable Chrome profile."""
+import json
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+from intelligence import operations, service, store
+from tests.test_guest_lists import CHROME, ROOT
+
+
+class OperationsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.db = store.Store(self.root / "test.sqlite")
+        self.keys = {role:secrets.token_hex() for role in service.ROLES}
+        server = service.LocalServer(("127.0.0.1", 0), self.db, self.keys)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_port}/"
+
+    def call(self, page, data=None, role="admin"):
+        request = Request(self.base+"api/ops/"+page,headers={"Authorization":"Bearer "+self.keys[role],
+            "Content-Type":"application/json"},data=json.dumps(data).encode() if data is not None else None)
+        with urlopen(request) as resp:
+            return json.load(resp)
+
+    def test_all_routes_are_readable_and_protected(self):
+        for key in operations.ROUTES:
+            with self.subTest(page=key):
+                self.assertIsInstance(self.call(key,role="viewer"),dict)
+                with self.assertRaises(HTTPError) as denied:
+                    self.call(key,{},role="viewer")
+                self.assertEqual(denied.exception.code,403)
+        with self.assertRaises(HTTPError) as denied:
+            self.call("adCost",{},role="editor")
+        self.assertEqual(denied.exception.code,403)
+        with self.assertRaises(HTTPError) as invalid:
+            self.call("roi?currency=CNY&currency=USD")
+        self.assertEqual(invalid.exception.code,400)
+
+    def test_01_receipts(self):
+        self.browser("""
+        for(const [key,amount] of [["videoCost","8"],["adCost","2"],["roi","15"]]){
+          await go(key);
+          click("add");
+          await submit({date:"2025-01-10",project:"隔离验收",amount,source:"receipt-"+key});
+          await wait(()=>text().includes("receipt-"+key));
+        }
+        check(text().includes("50.00%"),"ROI");
+        await go("adCost");click("correct");await submit({amount:"4",reason:"账单更正"});
+        await go("roi");check(text().includes("25.00%"),"更正重算");
+        await go("videoCost");click("void");await submit({reason:"无效账单"});
+        await go("roi");check(!text().includes("25.00%"),"缺项");
+        """)
+        self.assertTrue(all("source" not in r for r in self.call("roi",role="viewer")["items"]))
+
+    def test_navigation(self):
+        self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+')await go(key);',guest=True)
+
+    def browser(self, steps, guest=False):
+        if not Path(CHROME).is_file():
+            self.skipTest("需要 Chrome")
+        web = self.root/"web"
+        shutil.copytree(ROOT/"web",web)
+        script = """
+window.addEventListener("load",async()=>{
+ document.body.dataset.step="加载";
+ const text=()=>$("#workspace").textContent;
+ function check(v,msg){if(!v)throw Error(msg);}
+ async function wait(fn){for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
+   throw Error("超时 "+location.hash+" "+text().slice(-180)+" "+$("#modalBody").textContent.slice(-120));}
+ async function go(key){
+   document.body.dataset.step=key;await action("nav",key);
+   check(location.hash==="#"+key&&!!$(".local-page")&&$("#nav [aria-current=page]").hash==="#"+key&&
+     $("#workspace h1").textContent===$("#nav [aria-current=page] .ops-nav-text").textContent,key+" "+text().slice(-200));
+ }
+ function click(name){document.querySelector('[data-local="'+name+'"]').click();}
+ async function submit(fields){
+   document.body.dataset.step+="提交";const f=$("#modal form"),page=$(".local-page");
+   for(const [k,v] of Object.entries(fields))f.elements[k].value=v;
+   check(f.reportValidity(),"表单无效");f.requestSubmit();
+   await wait(()=>!$("#modal").open&&!page.isConnected&&$(".local-page"));
+ }
+ try{
+   await wait(()=>$("#workspace h1")&&$(".local-page"));
+   LOGIN
+   STEPS
+   document.body.dataset.passed="yes";
+ }catch(e){document.body.dataset.problem=e.stack;}
+});
+"""
+        login = "" if guest else "await login("+json.dumps(self.keys["admin"])+");check(admin(),'管理员');"
+        with (web/"app.js").open("a") as js:
+            js.write("\n"+script.replace("LOGIN",login).replace("STEPS",steps))
+        with patch.object(service,"WEB",web):
+            result=subprocess.run(["node",ROOT/"checks"/"dashboard14_browser.mjs",self.base,"--ops-test"],
+                                  capture_output=True,text=True,timeout=45)
+        self.assertEqual(result.returncode,0,result.stderr)

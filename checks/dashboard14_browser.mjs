@@ -9,7 +9,8 @@ import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const [originArg, accessFile, screenshotPath] = process.argv.slice(2);
-const readerOnly=accessFile==='--reader-only';
+const opsTest=accessFile==='--ops-test';
+const readerOnly=accessFile==='--reader-only'||opsTest;
 if (!originArg || !accessFile) throw new Error('请提供本地看板地址，以及 --reader-only 或专用验收角色文件路径');
 const origin = new URL(originArg);
 assert(['127.0.0.1','localhost','[::1]'].includes(origin.hostname) && origin.protocol === 'http:'
@@ -26,7 +27,7 @@ try {
   browser=spawn(application, ['--headless=new','--remote-debugging-pipe','--no-first-run','--disable-sync',
     '--disable-default-apps','--disable-background-networking','--disable-component-update','--disable-extensions',
     '--disable-client-side-phishing-detection','--no-default-browser-check','--window-size=1536,960',
-    '--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--user-data-dir='+path.join(temp,'profile'),'about:blank'],
+    '--disable-background-timer-throttling','--disable-renderer-backgrounding','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', '--user-data-dir='+path.join(temp,'profile'),'about:blank'],
     {stdio:['ignore','ignore','ignore','pipe','pipe']});
   exitPromise=new Promise(resolve=>{browser.once('close',resolve);browser.once('error',resolve)});
   const pending=new Map();
@@ -77,7 +78,8 @@ try {
     }
     const hint=await run(()=>document.querySelector('#prod-error')?.textContent||document.querySelector('#loginerr')?.textContent||
       document.querySelector('#workspace .error')?.textContent||'');
-    const status=await run(()=>({title:document.title,ready:document.readyState,loginHidden:document.querySelector('#login')?.hidden}));
+    const status=await run(()=>({title:document.title,ready:document.readyState,loginHidden:document.querySelector('#login')?.hidden,step:document.body?.dataset.step,
+      view:document.querySelector('#workspace h1')?.textContent,problem:document.querySelector('#modal .error,#workspace .error')?.textContent,toast:document.querySelector('#toast')?.textContent}));
     throw new Error(label+'超时 '+JSON.stringify(status)+' '+exceptions.join(' / ')+(hint?'，页面反馈 '+hint.slice(0,160):''));
   }
   const ready=(selector)=>until(selector,()=>run(s=>Boolean(document.querySelector(s)),selector));
@@ -132,6 +134,16 @@ try {
     await click(switchRole);
     await ready('#login:not([hidden]) #keyfile');
   }
+  if(opsTest){
+    active='隔离业务页验收';
+    await tab('Emulation.setDeviceMetricsOverride',{width:412,height:890,deviceScaleFactor:1,mobile:true});
+    await tab('Page.navigate',{url:origin.href+'#videoCost'});
+    await until('业务页面',async()=>{
+      const result=await run(()=>[document.body?.dataset.passed,document.body?.dataset.problem]);
+      if(exceptions.length||result[1])throw Error(exceptions.concat(result[1]||[]).join(' '));
+      return result[0]==='yes';
+    },25000);
+  }else{
   await stage('首次打开与刷新均可免密只读查看',async()=>{
     const navigation=await tab('Page.navigate',{url:origin.href});if(navigation.errorText)throw new Error('导航失败 '+navigation.errorText);
     await expectReader();
@@ -442,6 +454,7 @@ try {
     await expectReader();await reload();await expectReader();
     return {};
   });
+  }
   assert.deepEqual(exceptions,[],'页面发生未处理的 JS 异常');
   console.log(JSON.stringify(report,null,2));
 } catch(err) {

@@ -1,0 +1,37 @@
+"""Local-only workbench routes. Each module uses the caller's database transaction."""
+from . import ops_costs
+from .store import stamp
+
+MODULES = {
+    ops_costs: ("videoCost", "adCost", "roi"),
+}
+ROUTES = {key: module for module, keys in MODULES.items() for key in keys}
+ASSETS = {"/operations.js", "/operations.css"} | {"/"+m.__name__.split(".")[-1]+".js" for m in MODULES}
+
+
+def initialize(c):
+    for module in MODULES:
+        c.executescript(module.SCHEMA)
+
+
+def handle(store, method, path, query, data, role):
+    page = path.removeprefix("/api/ops/")
+    module = ROUTES.get(page)
+    if module is None or method not in ("GET", "POST"):
+        raise LookupError()
+    if method == "GET":
+        if any(len(values) != 1 for values in query.values()):
+            raise ValueError("筛选条件不能重复")
+        with store.connect() as c:
+            c.execute("PRAGMA query_only=ON")
+            c.execute("BEGIN")
+            return module.read(c, page, {k:v[0] for k,v in query.items()}, role)
+    if role == "viewer" or (module is ops_costs and role != "admin"):
+        raise PermissionError("当前角色无权修改这些记录")
+    if query:
+        raise ValueError("写入参数请使用 JSON")
+    with store.tx() as c:
+        result = module.write(c, page, data, role)
+        c.execute("INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)",
+                  (stamp(), role, method, path))
+        return result

@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import catalog, insights, jobs, taxonomy, materials, xiaohongshu
+from . import catalog, insights, jobs, taxonomy, materials, xiaohongshu, operations
 from .store import config, day, keywords, log, pack, stamp, task_row
 
 WEB=Path(__file__).resolve().parent.parent/"web"
@@ -106,6 +106,7 @@ class LocalServer(ThreadingHTTPServer):
         from . import dashboard_workspace, production_courses, video_structures
         with store.connect() as c:
             dashboard_workspace.initialize(c)
+            operations.initialize(c)
             c.executescript(production_courses.SCHEMA + video_structures.SCHEMA)
         self.store=store
         self.keys=keys
@@ -168,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         path=parts.path.rstrip("/") or "/"
         method=self.command
         if not path.startswith("/api/"):
-            if method!="GET" or path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js"):
+            if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -210,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.lock:
                     self.server.sessions.pop(cookies["session"].value,None)
             return self.send(200,{"signed_out":True},extra={"Set-Cookie":"session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+        if path.startswith("/api/ops/"):
+            return self.send(200,operations.handle(self.server.store,method,path,parse_qs(parts.query),data,role))
         if method=="GET":
             with self.server.store.connect() as c:
                 result=self.read(c,path,parse_qs(parts.query),role)

@@ -10,7 +10,7 @@ const groups=[
 const sections=[
   ["经营总览",[
     ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
-    [null,"视频生成成本"],[null,"投流成本"],[null,"投入产出分析"]]],
+    ["videoCost","视频生成成本","localOps"],["adCost","投流成本","localOps"],["roi","投入产出分析","localOps"]]],
   ["热点中心",[
     ["centerAll","全网","all"],["centerAI","AI","education","教培热榜"],
     [null,"其他行业分类"],["videoDetails","热点视频详情","content"]]],
@@ -68,7 +68,7 @@ function params(obj){const query=new URLSearchParams();for(const [k,v] of Object
 function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page;}
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
-function handles(id){return agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
+function handles(id){return id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
   const current=document.documentElement.dataset.theme||"light";
@@ -322,6 +322,7 @@ function applyBody(data,queue,errorQueue){
  if(chart){const plot=()=>plotTrend(chart,data.trend);plot();chartObserver=new ResizeObserver(()=>{if(chart.isConnected)plot();});chartObserver.observe(chart); }
 }
 async function show(view){
+ if(view==="localOps"){state.epoch++;state.view=view;return LocalOps.show(menuKey(view),menuTitle(view));}
  if(agentPages.has(view)){state.epoch++;state.view=view;return window.Agents1516.show(view);}
  if(view==="collectionOverview"){
    state.epoch++;state.view=view;
@@ -419,7 +420,7 @@ document.addEventListener("change",e=>{
    state.filters={...defaultFilters,...Object.fromEntries(Object.entries(preset.filters||{}).filter(([k])=>Object.hasOwn(defaultFilters,k)))};state.page=1;show(state.view);
  }
 });
-const editing=()=>!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+const editing=()=>!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
 window.Dashboard14={handles,route,menuKey,menuTitle,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();
