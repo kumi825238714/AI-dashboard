@@ -15,7 +15,7 @@ const sections=[
     ["centerAll","全网","all"],["centerAIAll","AI全网","ai_all"],["centerAI","AI教培","education"],
     ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"]]],
   ["AI 视频搜索与拆解",[
-    ["videoSearch","智能寻找视频","videoStructures","高表现候选","candidates"],
+    ["videoSearch","智能寻找视频","referenceSearch"],
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"]]],
   ["短视频脚本库",[
@@ -71,7 +71,7 @@ function params(obj){const query=new URLSearchParams();for(const [k,v] of Object
 function menuKey(page,id=location.hash.slice(1)){return shortcuts.get(id)?.target===page?id:page==="ai_all"?"centerAIAll":page;}
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
-function handles(id){return id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
+function handles(id){return id==="referenceSearch"||id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
   const current=document.documentElement.dataset.theme||"light";
@@ -370,6 +370,8 @@ function applyBody(data,queue,errorQueue){
  if(chart){const plot=()=>plotTrend(chart,data.trend);plot();chartObserver=new ResizeObserver(()=>{if(chart.isConnected)plot();});chartObserver.observe(chart); }
 }
 async function show(view){
+ if(view==="referenceSearch"){state.epoch++;state.view=view;return window.ReferenceSearch.show();}
+ window.ReferenceSearch?.clear();
  if(view==="localOps"){state.epoch++;state.view=view;return LocalOps.show(menuKey(view),menuTitle(view));}
  if(agentPages.has(view)){state.epoch++;state.view=view;return window.Agents1516.show(view);}
  if(view==="collectionOverview"){
@@ -467,7 +469,7 @@ async function doAction(act,arg){
    const result=await api(base+"merge","POST",d);state.active=result.event_id||"";state.page=1;
  });
 }
-function clear(){window.Agents1516?.clear();state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;toggleRail(false);delete $("#nav").dataset.active;}
+function clear(){window.ReferenceSearch?.clear();window.Agents1516?.clear();state.epoch++;state.detailEpoch++;state.active="";state.view="";state.detail=null;state.data=null;state.presets=[];state.filters={...defaultFilters};state.page=1;$("#ops-menu").hidden=true;toggleRail(false);delete $("#nav").dataset.active;}
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-ops]");if(!b||b.disabled)return;
  b.disabled=true;Promise.resolve(doAction(b.dataset.ops,b.dataset.id)).catch(err=>toast(err.message)).finally(()=>{b.disabled=false;});
@@ -487,7 +489,7 @@ document.addEventListener("change",e=>{
    state.page=1;show(state.view);
  }
 });
-const editing=()=>!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+const editing=()=>!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
 window.Dashboard14={handles,route,menuKey,menuTitle,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

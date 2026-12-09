@@ -109,11 +109,11 @@ class LocalServer(ThreadingHTTPServer):
     request_queue_size=64
     daemon_threads=True
     def __init__(self,address,store,keys):
-        from . import dashboard_workspace, production_courses, video_structures
+        from . import dashboard_workspace, production_courses, video_structures, reference_schedule
         with store.connect() as c:
             dashboard_workspace.initialize(c)
             operations.initialize(c)
-            c.executescript(production_courses.SCHEMA + video_structures.SCHEMA)
+            c.executescript(production_courses.SCHEMA + video_structures.SCHEMA + reference_schedule.SCHEMA)
         self.store=store
         self.keys=keys
         self.sessions={}
@@ -177,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         path=parts.path.rstrip("/") or "/"
         method=self.command
         if not path.startswith("/api/"):
-            if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js"):
+            if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js","/reference_search.js","/reference_search.css","/reference_shelves.js"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -219,6 +219,21 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.lock:
                     self.server.sessions.pop(cookies["session"].value,None)
             return self.send(200,{"signed_out":True},extra={"Set-Cookie":"session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+        if path.startswith("/api/references/"):
+            from . import reference_schedule
+            endpoint=path[len("/api/references/"):]
+            if method=="GET":
+                with self.server.store.connect() as c:
+                    c.execute("PRAGMA query_only=ON")
+                    c.execute("BEGIN")
+                    result=reference_schedule.read(c,endpoint,parse_qs(parts.query,keep_blank_values=True))
+            elif method=="POST" and not parts.query:
+                result=reference_schedule.write(self.server.store,endpoint,data,role)
+                with self.server.store.tx() as c:
+                    c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))
+            else:
+                raise LookupError()
+            return self.send(200,result)
         if path.startswith("/api/ops/"):
             return self.send(200,operations.handle(self.server.store,method,path,parse_qs(parts.query),data,role))
         if method=="GET":

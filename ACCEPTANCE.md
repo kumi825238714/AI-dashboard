@@ -475,3 +475,33 @@ node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
 ```
 
 310 项测试通过。HTTP 隔离副本验收通过，复测时请使用新的目标文件。隔离 Chrome 只读验收 9 组通过。证据保存在本机 `data/hotspot-top20-20261210/`，包括 `tests-final.log`、`acceptance.json`、`browser-final.json`、`live-api.json`、`calls.jsonl`、`reused.json` 和 B 站采集记录。
+
+## 2026-12-10 · AI 视频搜索与拆解、本机定时搜集及热点转原创
+
+**交付范围**
+
+- `.agents/skills/video-reference-search/` 提供项目 Skill、界面描述与只读查询脚本。看板入口为 [智能寻找视频](http://127.0.0.1:18746/#videoSearch)。
+- `intelligence/reference_search.py`、`reference_schedule.py`、`reference_analysis.py` 和 `reference_boxes.py` 负责本地检索、调度、证据拆解和保存。接入了 `app.py`、`intelligence/jobs.py`、`service.py`、`ops_fusion.py`。新增 `reference_schedule`、`reference_run`、`reference_box_item`，无旧表重建。新增接口和参数见 README 中的 AI 视频搜索与拆解一节。
+- `web/reference_search.js`、`reference_search.css` 和 `reference_shelves.js` 提供搜索及参考框。入口、路由和原有页面联动涉及 `index.html`、`dashboard14.js`、`dashboard14.css`、`agents1516.js`、`operations.js`、`ops_fusion.js`。新增四组 reference 测试，扩充两份 dashboard14 验收脚本。
+
+**运行证据**
+
+本机工作库共有 202 条可查询视频，抖音 18 条、小红书 50 条、哔哩哔哩 134 条。五个示例依次匹配 19、2、4、90、1 条，每次最多返回 20 条。科普查询有 1 条达到同平台高互动标准。其余四类没有足够证据确认技巧出色，结果为待核验候选。缺少授权画面和独立人声材料时不会推测原片内容。音乐仅展示已有资料，不涉及音轨使用或授权判断。
+
+以用户示例「近期热门的知识科普类视频」为初始需求，本机已开启 60 分钟定时采集。12 月 10 日 01:02 上海时间，首次调度的关键词接口返回 HTTP 412，热榜返回 -352，状态为 blocked。新增 0 条，已保留历史结果。用户可修改定时需求或关闭开关。单次搜集限免费公开源，未使用新的付费额度。本机服务保持运行且设备唤醒时调度生效，未发布到生产。自动重入、暂停、超时恢复、仅领取自身任务和失败降级由隔离用例验证，未等待第二次实时时钟触发。
+
+另通过公开网页搜索找到一条[知识动画制作教程](https://www.bilibili.com/video/BV1di17z6ED2/)，按来源登记题名、链接、发布日期及简介的九个时间码，章节说明为摘要。原始索引未核实作者、封面和精确互动，相关字段为空。此条由人工检索流程导入，与定时请求分开记录。通过项目 Skill 搜索「知识动画 视频结构」查到快照 378 和七维证据，题名内的数字未计入播放量。后续可通过已有的授权素材分析入口补充实测证据。
+
+在当前真实库的隔离副本，访客写入被拒绝，内容运营将四条视频分别存入四个参考框并生成融合方案。逐一回读来源、快照和条目 ID 通过。验收前后均为 333 条原始内容、378 个快照、48 份来源证据、8 条既有 DataXAPI 调用，新增付费调用 0 次。正式工作库没有保存验收选择。
+
+**验证命令**
+
+```sh
+python3 -B -m unittest discover -s tests -v
+python3 -B checks/dashboard14_acceptance.py data/module-14/workspace/intelligence.sqlite 新验收副本.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
+python3 -B .agents/skills/video-reference-search/scripts/find.py '知识动画 视频结构' --limit 1
+python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py" .agents/skills/video-reference-search
+```
+
+完整回归配置了本机 INTEL_FFMPEG，332 项通过。验收副本必须使用新的文件名。本地 Chrome 实际页面通过 10 组验收，另有隔离浏览器用例覆盖 390 和 1440 像素宽度、手动搜集、定时开关、轮询及多选失败重试。浏览器验收禁止外部网络，未验证远端封面持续可用。Skill 校验使用本机已缓存的 PyYAML，通过。日志、脱敏验收摘要、浏览器输出及截图位于本机 `data/reference-search-20261210/`。

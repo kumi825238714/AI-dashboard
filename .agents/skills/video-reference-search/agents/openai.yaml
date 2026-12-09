@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 视频搜索与拆解"
+  short_description: "按创作需求找视频，核对七维证据并整理热点转原创参考素材"
+  default_prompt: "用 $video-reference-search 帮我找最近动效出色的教培视频，列出原链接、证据和可借鉴的做法。"

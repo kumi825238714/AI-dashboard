@@ -184,3 +184,7 @@ button.primary:hover,button.ops-accent:hover{background:#18543f;color:white}
 .hot-list [data-board] .ops-row-title{flex:1 1 240px}
 .hot-list [data-board] .hot-heading span{white-space:normal}
 .hot-list [data-board] .ops-empty{padding:12px}
+.ref-shelf .ops-panel-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.ref-shelf h2{font-size:15px;margin:0}.ref-shelf td{white-space:normal;overflow-wrap:anywhere;max-width:360px;min-width:100px}
+.ref-shelf td:first-child,.ref-shelf td:nth-child(2){min-width:196px}.ref-shelf summary{cursor:pointer}
+.ref-shelf .actions a{margin-inline:6px}.ref-shelf .muted{margin-top:5px}

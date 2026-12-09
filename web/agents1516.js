@@ -161,7 +161,7 @@ async function show(page){
  const seq=++epoch,root=$("#workspace");
  if(root.dataset.agentView!==page||!root.querySelector(".agent-tabs"))root.innerHTML=blank("正在读取内容生产数据…");
  root.dataset.agentView=page;
- try{const content=await (page==="topicAgent"?topicPage():structurePage());if(seq===epoch&&S.page===page)root.innerHTML=content;}
+ try{const content=await (page==="topicAgent"?topicPage():structurePage());if(seq===epoch&&S.page===page){root.innerHTML=content;await window.ReferenceShelves?.render(root,location.hash.slice(1));}}
  catch(e){if(seq===epoch&&S.page===page)root.innerHTML=blank("读取失败："+e.message)+button("重新读取","reload");}
 }
 function clear(){epoch++;reportEpoch++;Object.assign(topicState,{tab:"candidates",pool:"eligible",q:"",page:1,courses:[],batch:""});Object.assign(structState,{tab:"candidates",q:"",platform:"",page:1});}

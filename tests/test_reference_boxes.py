@@ -84,6 +84,15 @@ class ReferenceBoxesTest(unittest.TestCase):
         self.analysis.side_effect = LookupError()
         self.assertEqual(self.save()["status"], "pending")
 
+    def test_style_and_structure_keep_verified_lighting_and_voice(self):
+        self.analysis.return_value["dimensions"] = [
+            dict(key="lighting",status="verified",summary="亮度",evidence=["测量"]),
+            dict(key="visual",status="missing",evidence=[]),
+            dict(key="voice",status="verified",summary="人声",evidence=["人声记录"]),
+            dict(key="script",status="inferred",evidence=["题名"])]
+        self.assertEqual(self.save(box="style")["summary"],"亮度")
+        self.assertEqual(self.save(box="structure")["summary"],"人声")
+
     def test_replacing_a_snapshot_invalidates_old_selector(self):
         first = self.save()
         updated = self.c.execute("""INSERT INTO metric_snapshot(content,evidence,at,metrics,derived,raw,analysis)

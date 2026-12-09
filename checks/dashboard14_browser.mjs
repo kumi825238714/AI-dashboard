@@ -258,7 +258,14 @@ try {
     for(const key of links){
       await nav(key);
       assert(await run(id=>location.hash==='#'+id&&document.querySelectorAll('#nav [aria-current="page"]').length===1,key));
-      if(key==='videoSearch')assert.equal(await textOf('#workspace h2'),'高表现候选');
+      if(key==='videoSearch'){
+        await ready('#ref-results h2');
+        assert.match(await textOf('#ref-results h2'),/^推荐视频/);
+        assert.equal(await run(()=>document.querySelectorAll('.ref-examples [data-ref="example"]').length),5);
+      }
+      if(['hotspotReference','motionRef','structureReference','styleReference'].includes(key)){
+        await ready('[data-reference-shelf] a[href="#videoSearch"]');
+      }
       if(key==='scriptAnalysis'||key==='frameAnalysis'){
         assert.equal(await textOf('#workspace h2'),'已保存结构报告');
         const report='#workspace [data-agent-action="report"]';
@@ -308,6 +315,28 @@ try {
     }
     assert(counts.all>=counts.ai_all&&counts.ai_all>=counts.education,'视频范围应逐级包含');
     await nav('overview');return counts;
+  },{reader:true});
+  await stage('检索参考、核对原链接与七维拆解',async()=>{
+    await nav('videoSearch');
+    await ready('#ref-results h2');
+    await set('#ref-query','',false);
+    await click('#ref-form [type="submit"]');
+    await until('展示全库候选',()=>run(()=>document.querySelector('#ref-results h2') && !document.querySelector('#ref-results').hasAttribute('aria-busy') && !document.querySelector('#ref-feedback').textContent));
+    const count=await run(()=>document.querySelectorAll('.ref-result').length);
+    if(count){
+      assert(await run(()=>[...document.querySelectorAll('.ref-result')].every(r=>
+        r.querySelector('.hot-video-links a')?.href.startsWith('https://')&&
+        r.querySelectorAll('[data-metric]').length===6&&r.querySelector('.ref-reason')?.textContent.length>4)));
+      await click('.ref-result [data-ref="analysis"]');
+      await ready('.ref-analysis[data-loaded="yes"]');
+      assert.equal(await run(()=>document.querySelectorAll('.ref-analysis[data-loaded="yes"] section').length),7);
+      if(readerOnly&&screenshotPath){
+        const image=await tab('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        await writeFile(screenshotPath+'.references.png',Buffer.from(image.data,'base64'),{mode:0o600});
+      }
+    }
+    assert(await run(()=>document.querySelectorAll('#ref-boxes a').length===4));
+    await nav('overview');return {count};
   },{reader:true});
   await stage('各平台独立前20与五种排序',async()=>{
     await nav('centerAll');await ready('.hot-list[data-ranking=heat]');

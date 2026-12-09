@@ -94,6 +94,24 @@ def run(source, destination):
         assert 3<=len(state["topics"])<=5 and len({t["angle"] for t in state["topics"]})==len(state["topics"])
         assert request(path+"/production","POST",args,"editor")["revision"]==1
         topic=state["topics"][0]["id"]
+        # Exercise the real evidence path, never write reference selections to the source DB.
+        references={}
+        results=request("references/search?q=")
+        assert results["items"]
+        for index,box in enumerate(("hotspot","motion","style","structure")):
+            video=results["items"][index%len(results["items"])]
+            detail=request("references/analysis/"+video["content_id"])
+            assert detail["snapshot_id"]==video["snapshot_id"] and len(detail["dimensions"])==7
+            selection=dict(action="save",box=box,content_id=video["content_id"],
+                           snapshot_id=video["snapshot_id"],reason=video["reason"])
+            request("references/boxes","POST",selection,"viewer",403)
+            entry=request("references/boxes","POST",selection,"editor")["item"]
+            assert entry["original_url"]==video["original_url"] and entry["analysis_version"]==detail["version"]
+            references[box]=entry["id"]
+        plan=request("ops/fusion","POST",dict(action="compose",event_id=event,topic_id=topic,
+                     version=state["topics"][0]["version"],idea="用自有教学素材演示一个操作",references=references),"editor")
+        readback=next(row for row in request("ops/fusion")["items"] if row["id"]==plan["id"])
+        assert {key:row["id"] for key,row in readback["references"].items()}==references
         action("generate_script",expect=400,topic_id=topic,duration_seconds=15)
         assert request(path+"/production")["failures"]
         action("set_topic",topic_id=topic,decision="accepted")
@@ -141,7 +159,7 @@ def run(source, destination):
                 "duration":15,"shots":len(board["shots"]),"script_version":state["scripts"][0]["version"],
                 "prompt_version":state["prompts"][0]["version"],"revision":state["revision"],
                 "plan_id":state["plans"][0]["id"] if ready else None, "prompt_ready":ready,"expected_failures":len(state["failures"]),
-                "baseline":before,"final":after,"paid_call_delta":0}
+                "reference_boxes":list(references),"baseline":before,"final":after,"paid_call_delta":0}
     finally:
         server.shutdown()
         server.server_close()

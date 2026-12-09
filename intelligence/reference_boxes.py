@@ -77,14 +77,18 @@ def _analysis(c, cid):
 
 
 def _facts(c, box, video):
-    dimension = {"hotspot":"appeal", "motion":"motion", "structure":"script", "style":"visual"}[box]
+    dimensions = {"hotspot":("appeal",), "motion":("motion",),
+                  "structure":("script","voice"), "style":("visual","lighting")}[box]
     try:
         analysis = _analysis(c, video["content_id"])
     except LookupError:
         analysis = None
     if not analysis or any(analysis.get(k) != video[k] for k in ("content_id", "snapshot_id")):
         analysis = {}
-    detail = next((d for d in analysis.get("dimensions", []) if d["key"] == dimension), {})
+    records = {d["key"]: d for d in analysis.get("dimensions", [])}
+    options = [records[k] for k in dimensions if k in records]
+    detail = max(options, key=lambda d:(d.get("status")=="verified" and bool(d.get("evidence")),
+                                        d.get("status")=="inferred"), default={})
     status = detail.get("status", "missing")
     evidence = detail.get("evidence", [])
     observed = status == "verified" and bool(evidence)

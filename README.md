@@ -247,10 +247,10 @@ readlink /srv/edu-dashboard-public/current
 
 从热点详情选择“建立选题 / 查看制作”。每个可制作的热点默认生成四个不同角度的规则草稿。采纳后可生成 5 至 30 秒的逐镜头脚本。用本机语音或真人试读核对口播，再提交管理员审核。审核通过的脚本可建立分镜，审核过的分镜可进入提示词工作台。提示词通过模型和素材复验后可复制、导出或加入制作计划。已有产物可在对应库中查阅。
 
-本次本地运行使用已验收来源库的独立工作副本，复用原来的本机角色文件。重新启动该工作台可运行以下命令。浏览器访问 `http://127.0.0.1:18746/` 即可只读浏览，重开窗口或刷新也无需密钥。编辑及审核可在“切换角色”中使用本机的 `data/access.json`。此启动方式按需读取数据库，后台采集器关闭。
+本次本地运行使用已验收来源库的独立工作副本，复用原来的本机角色文件。重新启动该工作台可运行以下命令。浏览器访问 `http://127.0.0.1:18746/` 即可只读浏览，重开窗口或刷新也无需密钥。编辑及审核可在“切换角色”中使用本机的 `data/access.json`。此启动方式关闭通用后台任务，单独保留参考视频的定时检查。是否实际搜集由「智能寻找视频」的开关控制。
 
 ```sh
-python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-worker --port 18746
+python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-worker --reference-worker --port 18746
 ```
 
 | 接口 | 用途及权限 |
@@ -263,6 +263,33 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 | `POST /api/dashboard/events/{id}/production` | 运营或管理员按 `action` 和当前 `revision` 保存，可提供 `request_id` 幂等重试。脚本和分镜审核仅限管理员 |
 
 主榜与导出共用 `view`、`platform`、`window`、`q`、`category`、`lifecycle`、`min_score`、`quality`、`sort`。老事件从已有库读取。运营服务启动时增量创建 `dashboard_event_meta`、`dashboard_filter_preset`、`dashboard_action_failure`、`dashboard_production_event`、`dashboard_production_action`，并复用已有任务、依赖、日志、脚本版本与分镜表。
+
+## AI 视频搜索与拆解
+
+打开[智能寻找视频](http://127.0.0.1:18746/#videoSearch)，输入创作需求或点按五个示例。首次进入使用团队定时需求，清空搜索框后提交可以浏览全库。平台筛选只作用于本次查询。每次显示最多 20 条候选，保留原链接、指标、推荐理由和观测时间。
+
+- 搜索在本地按主题、时间及平台筛选，使用中文双字词组的 TF-IDF 余弦相似度、实测证据、文字线索、互动与时效排序。近期默认指实际发布的近 30 天，可写「近 7 天」。热门查询优先比较同平台已知互动量的百分位，沿用结构库样本门槛。标题提问只提示核对开头，不能证明前三秒留存。
+- 「查看七维拆解」展示动效、光影、画面、脚本、配音、爆款音乐与爆款原因。原始视频元数据、章节、时间码字幕、已授权画面分析及独立人声测量按来源匹配。缺失信息保留为空。音乐只核对已有曲目资料和授权记录。互动归因标记为假说。
+- 内容运营或管理员可选「立即采集」、开启或暂停每小时自动采集、更新定时需求。手动搜集可在开关关闭时运行。每次仅访问哔哩哔哩免费公开数据，搜索词由需求提取，请勿填写敏感信息。关键词接口受限或没有匹配快照时再尝试一次公开热榜。抖音、小红书搜索沿用已有真实记录。不会启动付费调用或模型中继。
+- 开启或更换定时主题后在下一次检查时搜集，同一需求的手动搜集会重置一小时间隔。服务关闭或设备休眠时暂停，恢复后只执行一次到期任务。通常的 `serve` 默认运行调度，使用 `--no-worker` 时需同时传入 `--reference-worker`。全新库默认关闭搜集。
+- 勾选一个或多个参考框并保存。动效、视觉风格、视频结构及热点参考各自保留保存时的来源和证据。到[AI 融合创作](http://127.0.0.1:18746/#fusion)选择当前选题和自有场景，每类可选一条。已保存方案保留引用版本，移除参考不会改写历史方案。
+
+项目 Skill 位于 `.agents/skills/video-reference-search/`。在已加载该 Skill 的项目会话中使用 `/video-reference-search 帮我找近期热门的知识科普视频`。也可在根目录运行只读查询。
+
+```sh
+python3 -B .agents/skills/video-reference-search/scripts/find.py '知识动画 视频结构' --limit 3
+```
+
+| 接口 | 用途与权限 |
+|---|---|
+| `GET /api/references/search?q=…&platform=…` | 各角色查询。省略 q 使用定时需求，显式空值查询全库 |
+| `GET /api/references/analysis/{content_id}` | 各角色读取当前快照的七维分析和证据 |
+| `GET /api/references/status` | 上一次结果、开关、下次运行时间与运行状态 |
+| `POST /api/references/settings`、`POST /api/references/collect` | 运营或管理员提交 enabled 与 query，或仅提交 query 立即搜集 |
+| `GET /api/references/boxes`、`POST /api/references/boxes` | 各角色查看。运营或管理员提交 action、box、content_id 与 snapshot_id 保存或移除 |
+| `POST /api/ops/fusion` | 创建方案时可传 references，按框名绑定已保存的条目 ID |
+
+启动时幂等增加 `reference_schedule`、`reference_run` 和 `reference_box_item`。调度设置保留时长和排序配置，ranking JSON 可调整 days、limit、evidence、similarity、heat、freshness、title 和 cue。运行记录关联采集任务，可追溯原始响应。每个参考框按框名和作品 ID 去重。既有素材与热点表无需回填。
 
 ## 15｜热点转原创选题 Agent
 

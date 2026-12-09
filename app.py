@@ -36,6 +36,7 @@ def main():
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
+    server.add_argument("--reference-worker",action="store_true",help="停用通用队列时仍运行免费的参考视频调度")
     en=sub.add_parser("enqueue")
     en.add_argument("kind",choices=jobs.KINDS)
     en.add_argument("input",help="JSON 对象或 @本地文件")
@@ -80,6 +81,9 @@ def main():
                 event.wait(1)
         if not args.no_worker:
             threading.Thread(target=loop,daemon=True).start()
+        if not args.no_worker or args.reference_worker:
+            from intelligence import reference_schedule
+            threading.Thread(target=reference_schedule.loop,args=(store,event),daemon=True).start()
         print(f"http://127.0.0.1:{http.server_port}  本机访问密钥文件：{base/'access.json'}",flush=True)
         try:
             http.serve_forever()

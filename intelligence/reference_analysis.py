@@ -226,8 +226,10 @@ def _script(row, materials, add, has_script):
         entries = [p for p in chapters if isinstance(p, dict) and quality._number(p.get("start"))
                    and (duration is None or p["start"] < duration) and _text(p.get("label"))]
         if len(entries) >= 2 and all(a["start"] < b["start"] for a, b in zip(entries, entries[1:])):
-            add("script", f"作者在简介中列出 {len(entries)} 个章节，可按时间码检查内容推进。",
-                snapshot, "章节起点为" + "、".join(f"{p['start']:g} 秒" for p in entries[:5]) + "。")
+            picks = entries if len(entries) <= 4 else [entries[0],entries[1],entries[len(entries)//2],entries[-1]]
+            outline = " → ".join(f"{p['start']:g} 秒 {_text(p['label'], 24)}" for p in picks)
+            add("script", f"简介列出 {len(entries)} 个章节。{outline}。",
+                snapshot, "依据为简介章节时间码，尚不能确认逐字台词或观众留存。")
             return
     for field, name in (("title", "标题"), ("description", "简介"), ("summary", "摘要")):
         text = _text(body.get(field), 800)

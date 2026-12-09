@@ -147,6 +147,7 @@ class ReferenceAnalysisTests(unittest.TestCase):
                    analysis={"description_chapters":[{"start":0,"label":"问题"},{"start":8,"label":"回答"}]})
         dims = self.dims("av1")
         self.assertIn("章节", dims["script"]["summary"])
+        self.assertIn("0 秒 问题 → 8 秒 回答", dims["script"]["summary"])
         self.assertEqual(dims["music"]["status"], "missing")
 
     def test_music_metadata_corrections_never_infer_license_or_hotness(self):

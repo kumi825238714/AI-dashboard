@@ -39,7 +39,7 @@ function layout(){
     </form>
     <div class="ref-monitor">
       <div id="ref-status" aria-live="polite">正在读取采集状态…</div>
-      <div class="ref-muted">仅搜索本地库已采集的抖音、小红书和哔哩哔哩视频。手动与定时采集会读取 B 站免费公开热榜，并将提取的关键词发给 B 站搜索。请勿填写敏感信息。平台受限时沿用历史记录。${canWrite()?"":" 当前为只读模式，可搜索和查看拆解。"}</div>
+      <div class="ref-muted">仅搜索本地库已采集的抖音、小红书和哔哩哔哩视频。手动与定时采集会读取 B 站免费公开热榜，并将提取的关键词发给 B 站搜索。请勿填写敏感信息。平台受限时沿用历史记录。${canWrite()?"":" 当前为只读模式。右上角切换到内容运营或管理员后，可控制采集和保存参考。"}</div>
     </div>
   </section>
   <nav id="ref-boxes" aria-label="热点转原创参考框" class="ref-line"></nav>
