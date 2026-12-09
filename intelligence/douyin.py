@@ -10,7 +10,7 @@ from .video_metrics import OPTIONAL_METRICS, metric_withheld, withheld_fields
 BILLBOARD = 'https://www.douyin.com/share/billboard'
 PUBLIC = 'https://www.douyin.com'
 FIELDS = {'views': ('play_count', 'plays'), 'likes': ('digg_count', 'like_count'), 'comments': ('comment_count',),
-          'favorites': ('collect_count', 'favorite_count'), 'shares': ('share_count', 'reposts'),
+          'favorites': ('collect_count', 'favorite_count'), 'shares': ('share_count', 'shareCount'),
           'followers': ('follower_count',), 'hot_level': ()}
 OBSERVED_METRICS = {**FIELDS, **OPTIONAL_METRICS}
 WORK_PATH = re.compile(r'/(?:share/)?(?:video|note)/([1-9][0-9]{0,19})/?')
@@ -133,7 +133,9 @@ def normalize_record(record, withheld=()):
     for name, aliases in OBSERVED_METRICS.items():
         groups = (metrics, stats, record, profile) if name == 'followers' else (metrics, stats, record)
         candidates = (group[key] for group in groups for key in (name, *aliases) if key in group)
-        values[name] = None if metric_withheld(withheld, name, aliases) else _number(next(candidates, None))
+        values[name] = None if metric_withheld(withheld, name, aliases) else next((n for n in map(_number,candidates) if n is not None),None)
+        if name == 'shares' and values[name] is None and not metric_withheld(withheld, name, (*aliases, 'reposts')):
+            values[name] = _number(next((g['reposts'] for g in groups if 'reposts' in g), None))
     if withheld & {'author.followers', 'author.follower_count', 'author'}:
         values['followers'] = None
     tags = record.get('tags')
@@ -210,6 +212,10 @@ def datax_request(job):
         endpoint = 'douyin.users.videos.list' if scope == 'account' else 'douyin.videos.get'
     else:
         raise ValueError('不支持的抖音任务范围')
+    if job.get('cursor') is not None:
+        if scope not in ('hot', 'keyword', 'account') or not _string(job['cursor']):
+            raise ValueError('无效的分页游标')
+        params['cursor'] = job['cursor']
     return endpoint, params
 
 

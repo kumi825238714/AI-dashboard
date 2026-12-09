@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS dashboard_action_failure(
  id INTEGER PRIMARY KEY, event_id TEXT NOT NULL, action TEXT NOT NULL, message TEXT NOT NULL, at REAL NOT NULL, target_id TEXT);
 CREATE INDEX IF NOT EXISTS dashboard_failure_event ON dashboard_action_failure(event_id,id);
 """
-FILTERS = {"view","window","platform","content_type","q","category","lifecycle","min_score","quality","sort","page"}
+FILTERS = {"view","window","platform","content_type","q","category","lifecycle","min_score","quality","sort","page","search_batch"}
 
 
 def initialize(c):
@@ -85,6 +85,13 @@ def _decorate(rows, queue):
 
 def read(c,path,query):
     c.execute("BEGIN")
+    if path=='/api/dashboard/collect-douyin-three-way':
+        from . import douyin_three_way
+        if set(query)-{'id'} or any(len(v)!=1 for v in query.values()):
+            raise ValueError('无效的批次查询')
+        if query.get('id'):
+            return douyin_three_way.describe(c,query['id'][0])
+        return {'items':[douyin_three_way.describe(c,r[0]) for r in c.execute('SELECT id FROM douyin_search_batch ORDER BY created_at DESC LIMIT 20')]}
     if path in ("/api/dashboard","/api/dashboard/export"):
         result = dashboard14.list_view(c,_filters(query),export=path.endswith("/export"))
         queue = _queue(c)
@@ -154,6 +161,13 @@ def write(store,method,path,data,role):
     bits = path.strip("/").split("/")
     if role not in ("editor","admin"):
         raise PermissionError("此操作需要内容运营权限")
+    if method=='POST' and path=='/api/dashboard/collect-douyin-three-way':
+        from . import douyin_three_way
+        if data.get('action','create')=='create':
+            return douyin_three_way.create(store,data)
+        if data.get('action')=='approve_run' and set(data)=={'action','id'}:
+            return douyin_three_way.run(store,data['id'],role)
+        raise ValueError('请选择创建批次或批准执行')
     if method=="POST" and len(bits)==5 and bits[2]=="video-tasks" and bits[4]=="run":
         from . import video_collection
         if role!="admin":

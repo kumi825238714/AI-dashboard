@@ -161,5 +161,26 @@
 #reference-search [data-ref="recent-watches"][aria-pressed="true"]{background:var(--ops-button)}
 .ref-save-dialog{border-radius:14px;box-shadow:var(--ops-shadow-lg)}
 .ref-save-dialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(4px)}
+.ref-save-form code{overflow-wrap:anywhere;white-space:normal}
+.ref-save-form input:not([type=checkbox]):not([type=radio]){width:100%;min-width:0;box-sizing:border-box}
+.ref-manual-choice{padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--ops-accent-bg)}
+.ref-batch-tags,.manual-tags,.manual-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ref-batch-tags:empty{display:none}
+.ref-batch-tags{margin:8px 0}
+.video-heat{grid-column:1/-1;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.video-heat small{margin-left:8px;font-size:11px}
+.manual-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+.manual-card{min-width:0;padding:18px;background:var(--ops-surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--ops-shadow)}
+.manual-note{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0;color:var(--ink);font-size:13px;line-height:1.7}
+.manual-meta{font-size:11px;color:var(--muted);margin:12px 0}
+.manual-actions{padding-top:12px;border-top:1px solid var(--border)}
+.manual-actions button{font-size:12px;padding:6px 9px}
+.manual-projects{font-size:12px;overflow-wrap:anywhere}
+.hot-video-counts{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hot-video-counts div:nth-child(5){border-left:0}
+.hot-video-counts div:nth-child(-n+4) dd{font-size:15px}
+.hot-video-counts div:nth-child(n+5){opacity:.7}
+@media(max-width:1050px){.manual-grid{grid-template-columns:1fr}}
+@media(max-width:480px){.manual-card{padding:12px}.hot-video-counts{grid-template-columns:repeat(4,minmax(0,1fr));font-size:11px}.hot-video-counts dd{overflow-wrap:anywhere}.hot-video-counts div:nth-child(4){border-left:1px solid var(--ops-line)}}
 .ref-save-form>.ref-line:first-child{position:sticky;top:-24px;z-index:2;background:color-mix(in srgb,var(--ops-surface) 92%,transparent);backdrop-filter:blur(12px);padding:12px 0;border-bottom:1px solid var(--ops-line)}
 @media(max-width:480px){.ref-save-form>.ref-line:first-child{top:-14px}.ref-elements{min-width:0}.ref-save-times{gap:8px}}

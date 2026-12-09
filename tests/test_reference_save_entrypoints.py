@@ -149,8 +149,8 @@ window.addEventListener('load',async()=>{
     f.querySelector('[value="project"]').click();f.elements.project_id.value=cfg.project;
     f.requestSubmit();f.requestSubmit();
     await until(()=>!document.querySelector('.ref-save-dialog'),'保存并绑定');
-    const saved=writes.filter(w=>w.url==='/api/references/boxes');assert(saved.length===1&&saved[0].body.boxes.length===2,'单次原子多框保存及防重');
-    const binding=writes.find(w=>w.body.action==='bind_references');assert(binding&&binding.body.project_id===cfg.project&&binding.body.references.motion,'真实项目绑定');
+    const saved=writes.filter(w=>w.url==='/api/references/manual');assert(saved.length===1&&saved[0].body.boxes.length===2&&saved[0].body.manual,'单次原子多框保存及防重');
+    assert(saved[0].body.project_id===cfg.project,'同一请求原子绑定项目');
     const fusion=await api('ops/fusion?project_id='+cfg.project);assert((fusion.data||fusion).project.references.motion,'项目中可读冻结参考');
     await nav('motionRef','[data-reference-shelf="motion"]');await until(()=>document.querySelector('[data-sync]'),'动效货架');
     assert(document.querySelector('[data-reference-shelf]').textContent.includes('1–4 秒'),'时间段标签');
@@ -167,9 +167,10 @@ window.addEventListener('load',async()=>{
     assert(empty.querySelector('[value="project"]').disabled&&empty.textContent.includes('暂无原创项目，将先存入公共参考池'),'无项目降级提示');close();emptyProjects=false;
     const failed=await ReferenceShelves.openSaveModal({content_id:cfg.cid,carrier_type:'video',duration_seconds:20});f=failed.querySelector('form');
     f.querySelector('[value="project"]').click();f.elements.project_id.options[1].value='missing-project';f.elements.project_id.value='missing-project';f.requestSubmit();
-    await until(()=>f.querySelector('[role="alert"]').textContent.includes('参考已存入公共池'),'绑定失败保留公共池');close();
-    role='viewer';await refresh();await ReferenceShelves.openSaveModal({content_id:cfg.cid});assert(!document.querySelector('.ref-save-dialog'),'只读角色不可提交');
-    assert([...document.querySelectorAll('#workspace [data-reference-save]')].every(b=>b.disabled),'只读入口禁用');
+    await until(()=>f.querySelector('[role="alert"]').textContent.includes('保存失败'),'绑定失败原子回滚');close();
+    role='viewer';await refresh();await ReferenceShelves.openSaveModal({content_id:cfg.cid});assert(document.querySelector('.ref-login-dialog [name="token"]'),'只读角色打开登录衔接');
+    assert([...document.querySelectorAll('#workspace [data-reference-save]')].every(b=>!b.disabled),'只读入口可点击引导');
+    document.querySelector('.ref-login-dialog [data-cancel]').click();
     document.body.dataset.referenceEntrypoints='passed';
   }catch(e){document.body.dataset.referenceEntrypoints='failed';document.body.append('UI 测试失败 '+e.stack);}
 });

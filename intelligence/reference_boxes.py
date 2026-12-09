@@ -50,21 +50,32 @@ def select(c, choices):
 
 
 def _video(c, cid, sid):
-    # raw_content.body is the latest observation only. Reject stale selections
-    # instead of attaching a new title or URL to a historical snapshot.
+    # Use the latest *successful evidenced* observation, including after a failed refresh.
     now = stamp()
     row = c.execute("""
-        SELECT r.platform,r.external_id,r.body,s.id snapshot_id,s.at observed_at,s.metrics,s.analysis,
+        SELECT r.platform,r.external_id,r.body,r.last_seen,s.raw,s.id snapshot_id,s.at observed_at,s.metrics,s.analysis,
                e.id evidence_id,e.sha256,e.collected_at,e.source_url
-        FROM raw_content r JOIN metric_snapshot s ON s.content=r.id AND s.at=r.last_seen
+        FROM raw_content r JOIN metric_snapshot s ON s.content=r.id
         JOIN source_evidence e ON e.id=s.evidence AND e.platform=r.platform
         JOIN collection_status cs ON cs.task=e.task AND cs.evidence=e.id AND cs.platform=r.platform
         WHERE r.id=? AND cs.status IN ('success','partial') AND cs.count>0
           AND e.source_url IS NOT NULL AND s.at<=? AND e.collected_at<=?
-    """, (cid, now, now)).fetchone()
-    if not row or (sid is not None and row["snapshot_id"] != sid):
+        ORDER BY s.at DESC,s.id DESC
+    """, (cid, now, now))
+    row = next((r for r in row if re.fullmatch("[a-f0-9]{64}", r["sha256"] or "")), None)
+    if not row or (sid is not None and row["snapshot_id"] != sid and row["observed_at"] == row["last_seen"]):
         raise ValueError("没有匹配的有效内容快照，请刷新后重试")
     body = json.loads(row["body"])
+    if row["observed_at"] != row["last_seen"]:
+        body = json.loads(row["analysis"]).get("source_content")
+        if not body:
+            from . import douyin, xiaohongshu, bilibili
+            raw = json.loads(row["raw"])
+            try:
+                module = {"douyin":douyin,"xiaohongshu":xiaohongshu,"bilibili":bilibili}[row["platform"]]
+                body = module._datax_row(raw, False, ()) if row["platform"] == "douyin" and raw.get("id") else module.normalize_record(raw)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                body = {"external_id":row["external_id"],"content_type":None}
     platform, ext = row["platform"], row["external_id"]
     carrier = body.get("content_type") or "article"
     if (body.get("external_id") != ext or not re.fullmatch("[a-f0-9]{64}", row["sha256"] or "")):
@@ -74,7 +85,7 @@ def _video(c, cid, sid):
         if not social_url(platform, ext, "video"):
             raise ValueError("仅支持来源可追溯且可访问原始链接的视频")
     else:
-        video["original_url"] = url(body.get("url") or body.get("original_url"))
+        video["original_url"] = url(body.get("url") or body.get("original_url") or video['original_url'])
     return {**video, "carrier_type":carrier, "duration_seconds":body.get("duration_seconds"),
             **{k:row[k] for k in ("snapshot_id", "observed_at", "evidence_id", "collected_at", "sha256", "source_url")}}
 
@@ -239,7 +250,11 @@ def _extract(c, box, video, analysis, report):
            "note_scope":"借鉴备注为人工输入，不充当客观观测证据。"}
     if box == "hotspot":
         from . import hotspots
-        member = hotspots._member(c, video["content_id"], keywords(c), config(c), stamp())
+        member = hotspots._member(c, video["content_id"], keywords(c), config(c), video['observed_at'])
+        # Never attach failed-refresh text or evidence to a successful fallback snapshot.
+        if member['ref']['snapshot_id'] != video['snapshot_id'] or member['ref'].get('title') != video['title']:
+            member = dict(member, excerpt=None, questions=[], result={})
+            member['ref'] = {k:video.get(k) for k in ('content_id','snapshot_id','evidence_id','source_url','original_url','observed_at','title')}
         proof = [member["ref"]]
         verified_questions=[]
         for q in member["questions"]:

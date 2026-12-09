@@ -62,9 +62,10 @@ class Store:
         self.path = str(Path(path).resolve())
         Path(self.path).parent.mkdir(parents=True,exist_ok=True)
         from . import events, entities, hotspots, evaluation, value_scoring, competitors
+        from . import douyin_three_way, manual_library
         with self.connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
-            con.executescript(SCHEMA + taxonomy.SCHEMA)
+            con.executescript(SCHEMA + taxonomy.SCHEMA + douyin_three_way.SCHEMA + manual_library.SCHEMA)
         with self.tx() as con:
             if "discovered" not in {r["name"] for r in con.execute("pragma table_info(raw_content)")}:
                 con.execute("alter table raw_content add column discovered real")

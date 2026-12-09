@@ -208,10 +208,16 @@ def _dataset(c, window, event_id=None):
     bodies = {r["id"]:json.loads(r["body"]) for r in c.execute(
         "SELECT id,body FROM raw_content WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
     rows = []
+    manual={r[0] for r in c.execute('SELECT content_id FROM manual_reference_library')}
+    batches={}
+    for membership in c.execute('SELECT DISTINCT content_id,route FROM video_search_membership ORDER BY route'):
+        batches.setdefault(membership['content_id'],[]).append(membership['route'])
     for card in cards:
         saved = scores.get(card["id"])
         score = _score(c,card,saved,policy,now)
         row = _item(card,score,history,rates,terms,meta,bodies)
+        for video in row['videos']:
+            video.update(search_batches=batches.get(video['content_id'],[]),in_manual_library=video['content_id'] in manual)
         rows.append((row,card,score))
     return now, since, history, rates, rows
 
@@ -308,6 +314,11 @@ def list_view(c, filters, *, export=False):
     filters = dict(filters)
     view, window = filters.get("view") or "overview", filters.get("window") or "all"
     videos_only = view in video_scope.SCOPES
+    from . import douyin_three_way
+    batch=filters.get('search_batch')
+    if batch not in (None,'','all',*douyin_three_way.ROUTES):
+        raise ValueError('未知检索来源')
+    selected_members=douyin_three_way.latest_members(c,batch) if batch in douyin_three_way.ROUTES else None
     sorts = video_ranking.SORTS if videos_only else SORTS
     sort = filters.get("sort") or ("heat" if videos_only else "growth" if view=="rising" else "score")
     if videos_only and sort in SORTS and sort not in sorts:
@@ -340,7 +351,9 @@ def list_view(c, filters, *, export=False):
     rows = []
     platform = filters.get("platform")
     for row in all_rows:
-        if view in video_scope.SCOPES and not _select_videos(row,view,platform,since if window!="all" else None):
+        if selected_members is not None:
+            row['videos']=[v for v in row['videos'] if v['content_id'] in selected_members]
+        if view in video_scope.SCOPES and not _select_videos(row,'all' if selected_members is not None else view,platform,since if window!="all" else None):
             continue
         if not _view(row,view) or (window != "all" and (row["last_seen"] is None or row["last_seen"] < since)):
             continue

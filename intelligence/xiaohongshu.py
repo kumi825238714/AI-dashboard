@@ -12,7 +12,7 @@ PLAY_KEYS = ("play_count", "playCount", "plays")
 METRICS = {
     "views": ("view_count", "viewCount", *PLAY_KEYS), "likes": ("liked_count", "likedCount"),
     "comments": ("comment_count", "commentCount"), "favorites": ("collected_count", "collectedCount"),
-    "shares": ("share_count", "shareCount", "reposts"), "followers": ("fans_count", "fansCount"),
+    "shares": ("share_count", "shareCount"), "followers": ("fans_count", "fansCount"),
 }
 OBSERVED_METRICS = {**METRICS, **OPTIONAL_METRICS}
 QUESTION_GROUPS = {
@@ -198,6 +198,8 @@ def normalize_record(record, withheld=()):
         if key == "followers":
             candidates.append(first(user, "followers", "fans_count", "fansCount"))
         metrics[key] = next((n for n in (exact_count(v) for v in candidates) if n is not None), None)
+        if key == "shares" and metrics[key] is None and not metric_withheld(withheld, key, (*aliases, "reposts")):
+            metrics[key] = next((n for n in (exact_count(s.get("reposts")) for s in sources) if n is not None), None)
         if (metric_withheld(withheld, key, aliases) or
                 (key == "followers" and withheld & {"author.followers", "author"})):
             metrics[key] = None

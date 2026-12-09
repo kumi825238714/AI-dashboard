@@ -51,7 +51,7 @@ class VideoRankingTests(unittest.TestCase):
                             rows = [r for r in data["items"] if r["ranking"]["platform"]==p]
                             self.assertEqual([r["ranking"]["rank"] for r in rows],list(range(1,21)))
                             self.assertTrue(all(len(r["videos"])==1 and r["videos"][0]["original_url"] for r in rows))
-                            expected = {"heat":23,"likes":23,"shares":0,"comments":19,"growth":19}
+                            expected = {"heat":23,"likes":23,"shares":0,"comments":19,"favorites":23,"growth":19}
                             self.assertTrue(rows[0]["title"].endswith(" "+str(expected[sort])))
                             vals = [r["ranking"]["value"] for r in rows]
                             self.assertEqual(vals,sorted(vals,reverse=True))

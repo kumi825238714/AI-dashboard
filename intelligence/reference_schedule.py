@@ -146,6 +146,16 @@ def overview(c):
 
 def read(c, path, params):
     from . import reference_boxes
+    if path in ('manual','resolve'):
+        from . import manual_library
+        if any(len(v)!=1 for v in params.values()):
+            raise ValueError('筛选参数不能重复')
+        data={k:v[0] for k,v in params.items()}
+        if path=='resolve':
+            if set(data)-{'content_id','event_id'}:
+                raise ValueError('请提供内容或热点 ID')
+            return manual_library.resolve(c,data)
+        return manual_library.listing(c,data)
     if any(len(values)!=1 for values in params.values()) or set(params)-({"q","platform","watched","work"} if path=="search" else set()):
         raise ValueError("搜索条件重复或不受支持")
     if path == "status":
@@ -172,6 +182,12 @@ def write(store, path, data, role):
         return reference_primary.handle(store,path,data,role)
     if role not in ("editor","admin"):
         raise PermissionError("需要内容运营或管理员权限")
+    if path=='manual':
+        from . import manual_library
+        if data.get('action')=='register_existing':
+            return manual_library.register_existing(store,data,role)
+        with store.tx() as c:
+            return manual_library.write(c,data,role)
     if path in ("watch","credential") and role!="admin":
         raise PermissionError("仅管理员可管理模型密钥和批准单片分析")
     if path == "watch":

@@ -43,7 +43,7 @@ function growthLabel(g){
  const reasons={not_applicable:"不适用（榜单词条）",no_previous_snapshot:"未知（首次观测）",short_window:"未知（窗口过短）",missing_counts:"未知（互动数缺失）",counter_decrease:"未知（计数回落）"};
  return reasons[g.reason]||"未知";
 }
-const videoMetrics={impressions:"曝光量",views:"播放量",likes:"点赞量",shares:"转发量",comments:"评论量",favorites:"收藏量"};
+const videoMetrics={likes:"点赞量",comments:"评论量",favorites:"收藏量",shares:"转发量",impressions:"曝光量",views:"播放量"};
 const videoValue=value=>Number.isFinite(value)&&value>=0?val(value):"暂无数据";
 function videoUrl(value,cover=false){
  try{
@@ -67,10 +67,11 @@ function videoCard(video,{heading="",history=true}={}){
  return `<article class="hot-video" data-video="${esc(video.content_id)}">
    <div class="hot-video-cover">${image}<span>封面暂无数据</span></div>
    <div class="hot-video-info">${title}
+     <div class="ref-batch-tags">${(video.search_batches||[]).map(k=>`<span class="ops-tag">${esc({douyin_hot_top20:"抖音热榜 Top20",kw_ai_top20:"AI 关键词 Top20",kw_ai_edu_top20:"AI教培 Top20"}[k]||k)}</span>`).join("")}${video.in_manual_library?'<span class="ops-tag ops-fresh">已入手动库</span>':""}</div>
      <div class="hot-video-byline"><b>${esc(names[video.platform]||video.platform||"暂无数据")}</b>
        <span>${esc(typeof author==="string"&&author.trim()?author:"暂无数据")}</span><span>发布于 ${published}</span></div>
      <div class="hot-video-links">${original}${history?btn("历史快照","item",video.content_id,"link"):""}</div>
-   </div><dl class="hot-video-counts">${counts}</dl>
+   </div><dl class="hot-video-counts">${counts}</dl><div class="video-heat">综合热度 ${["likes","comments","favorites","shares"].some(k=>Number.isFinite(video.metrics?.[k]))?val(["likes","comments","favorites","shares"].reduce((n,k)=>n+(Number.isFinite(video.metrics?.[k])?video.metrics[k]:0),0)):"暂无数据"} <small>已提供的四项互动数之和</small></div>
  </article>`;
 }
 document.addEventListener("error",event=>{

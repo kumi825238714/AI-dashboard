@@ -23,7 +23,7 @@ DEFAULT_SETTINGS = {
     "web_monitor": {"sources": [], "minutes": 360, "limit": 30},
     "douyin_growth": {"min_window_minutes": 60, "min_interactions_per_hour": 100},
     "low_follower_limit": 10000, "priority_weight": 1, "growth_weight": 1, "demand_weight": 1,
-    "datax_daily_usd":0.062,"datax_max_call_usd":0.02,"daily_model_usd": 1.0, "input_usd_per_million": 2.0, "output_usd_per_million": 10.0,
+    "datax_daily_usd":0.30,"datax_max_call_usd":0.02,"daily_model_usd": 1.0, "input_usd_per_million": 2.0, "output_usd_per_million": 10.0,
 }
 
 def seed_terms():

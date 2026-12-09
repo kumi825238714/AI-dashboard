@@ -16,7 +16,7 @@ MODULES = {
     ops_script_library: ('scripts',),
 }
 ROUTES = {key: module for module, keys in MODULES.items() for key in keys}
-ASSETS = {"/operations.js", "/operations.css"} | {"/"+m.__name__.split(".")[-1]+".js" for m in MODULES}
+ASSETS = {"/operations.js", "/operations.css", "/manual_library.js"} | {"/"+m.__name__.split(".")[-1]+".js" for m in MODULES}
 
 
 def initialize(c):
@@ -26,6 +26,19 @@ def initialize(c):
 
 def handle(store, method, path, query, data, role):
     page = path.removeprefix("/api/ops/")
+    if page=='manualLibrary':
+        from . import reference_schedule
+        if method=='GET':
+            with store.connect() as c:
+                c.execute('PRAGMA query_only=ON')
+                c.execute('BEGIN')
+                return reference_schedule.read(c,'manual',query)
+        if method=='POST' and not query:
+            result=reference_schedule.write(store,'manual',data,role)
+            with store.tx() as c:
+                c.execute('INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)',(stamp(),role,method,path))
+            return result
+        raise ValueError('无效的手动库请求')
     if page == 'scriptLibrary':
         page = 'scripts'
     module = ROUTES.get(page)

@@ -3,7 +3,7 @@ import math
 from .insights import INTERACTION_FIELDS
 
 LIMIT = 20
-SORTS = ("heat", "likes", "shares", "comments", "growth")
+SORTS = ("heat", "likes", "shares", "comments", "favorites", "growth")
 
 
 def _valid(value):

@@ -11,6 +11,7 @@ const shortcuts=new Map([
     ["centerAll","全网","all"],["centerAIAll","AI全网","ai_all"],["centerAI","AI教培","education"],
     ["industries","其他行业分类","localOps"],["videoDetails","热点视频详情","content"],
     ["videoSearch","智能寻找视频","referenceSearch"],
+    ["manualLibrary","手动保存库","localOps"],
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"],
     ["structureTemplates","爆款结构模板","localOps"],
@@ -40,6 +41,7 @@ const sections=[
     ["scripts","脚本与结构母版",[["scripts","全部脚本"],["structureTemplates","爆款结构模板"],["originalScripts","原创脚本"],["scriptHistory","历史脚本"]]],
     ["scriptFavorites","优质脚本收藏"]]],
   ["热点转原创",[
+    ["manualLibrary","手动保存库"],
     ["fusion","原创视频项目工作区"],
     ["topicAgent","热点选题与公司课程",[["topicAgent","热点选题与公司课程"],["topics","原创选题记录"]]],
     ["hotspotReference","四维参考素材池",[["hotspotReference","热点参考"],["structureReference","视频结构参考"],["motionRef","动效参考"],["styleReference","视觉风格参考"]]]]],
@@ -72,9 +74,10 @@ const categories={A:"A · 直接教培",B:"B · 模型与工具",C:"C · 技术�
 const periods={all:"所有时间",today:"今日", "1d":"近 24 小时","7d":"近 7 天","30d":"近 30 天"};
 const qualities={fresh:"新鲜",stale:"待更新",partial:"部分可用",failed:"失败"};
 const sortNames={score:"综合分",growth:"增长百分位",relevance:"教培相关度",demand:"学习需求",newest:"最近观测",confidence:"置信度"};
-const videoSortNames={heat:"综合热度",likes:"点赞量",shares:"转发量",comments:"评论量",growth:"热度增长"};
+const videoSortNames={heat:"综合热度",likes:"点赞量",shares:"转发量",comments:"评论量",favorites:"收藏量",growth:"热度增长"};
+const batchNames={douyin_hot_top20:"抖音热榜前20",kw_ai_top20:"AI 关键词前20",kw_ai_edu_top20:"AI教培 关键词前20"};
 const metricNames={views:"播放",likes:"点赞",favorites:"收藏",shares:"分享",comments:"评论",coins:"投币",danmaku:"弹幕",followers:"粉丝",reposts:"转发"};
-const defaultFilters={platform:"",window:"all",q:"",category:"",lifecycle:"",min_score:"",quality:"",sort:"score",content_type:""};
+const defaultFilters={platform:"",window:"all",q:"",category:"",lifecycle:"",min_score:"",quality:"",sort:"score",content_type:"",search_batch:""};
 const preferredSort={all:"heat",ai_all:"heat",rising:"growth",education:"heat",demand:"demand"};
 const state={filters:{...defaultFilters},page:1,view:"",active:"",tab:"detail",data:null,detail:null,presets:[],epoch:0,detailEpoch:0,drawerWindow:"7d"};
 let chartObserver;
@@ -381,7 +384,7 @@ function applyBody(data,queue,errorQueue){
  const title=menuTitle(state.view,titles[state.view]);
  const parent=$("#nav .is-current .ops-nav-label")?.textContent||"数据总览";
  const videos=videoViews.has(state.view);
- const collect=videos&&canWrite()?button("采集"+(platformNames[state.filters.platform]||"各平台")+"前20","collect-videos"):"";
+ const collect=videos?button("DataX 抖音三路检索","collect-three-way")+(canWrite()?button("采集"+(platformNames[state.filters.platform]||"各平台")+"前20","collect-videos"):"")+`<label class="ops-inline-label">检索来源<select id="ops-search-batch">${optionTags(["",...Object.keys(batchNames)],{"":"全部来源",...batchNames},state.filters.search_batch,null)}</select></label>`:"";
  const scope=videos?`<div class="ops-breadcrumb" data-video-total="${num(data.video_total)}">${videoDescriptions[state.view]} · 共 ${num(data.video_total)} 条视频${canWrite()?" · 抖音、小红书采集需审批费用":""}</div>`:"";
  const intro=`<div class="ops-intro"><div class="ops-breadcrumb">${html(parent)} <span>/</span> ${html(titles[state.view])}</div><div class="ops-intro-line"><h1>${html(title)}</h1><div class="ops-actions">${collect}${button("刷新数据","reload")}</div></div>${scope}</div>`;
  const queueHTML=state.view==="overview"?(errorQueue?section("生产队列",info("生产队列读取失败："+errorQueue)+button("重试","reload")):window.Production14?.queueHTML(queue)||section("生产队列",info("暂无生产记录。"))):"";
@@ -462,7 +465,22 @@ async function exportRows(){
  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
  const a=document.createElement("a");a.href=url;a.download="热点数据-"+state.view+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+async function openThreeWay(view){
+ const batch=await api("dashboard/collect-douyin-three-way","POST",{view});
+ function draw(b){
+   modal("DataX 抖音三路检索",`<div class="ref-save-form"><p>固定按下列顺序检索，每路最多 20 条有效视频；最多 ${b.max_pages} 页 / 路。</p><ol>${b.routes.map(r=>`<li>${html(r.label)} · 单页上限 $${r.unit_usd.toFixed(3)} · 已保存 ${r.count}/20</li>`).join("")}</ol><p>热榜缺失互动指标逐条补全：$${b.hydration_unit_usd.toFixed(3)} / 条，最多 20 条。</p><div class="local-stats"><div><span>本批次费用上限</span><strong>$${b.cap_usd.toFixed(3)}</strong></div><div><span>当日预算剩余</span><strong>$${b.remaining_daily_usd.toFixed(3)}</strong></div></div><p>已预留 / 结算 $${b.spent_usd.toFixed(3)} · ${html(b.message)} · ${b.budget_ready?"预算充足":"预算不足，请在调度设置中调整"}</p><p role="status" id="three-way-status"></p><button type="button" id="three-way-run" class="primary" ${["success","partial","running"].includes(b.state)?"disabled":""}>${admin()?b.approved_at?"继续原批次（复用计费请求）":"一键批准并顺序执行":"切换管理员以批准执行"}</button><a href="#tasks">任务与账单</a></div>`);
+   document.querySelector("#three-way-run").onclick=()=>window.ReferenceShelves.requireRole(async()=>{
+     const button=document.querySelector("#three-way-run");if(button)button.disabled=true;
+     document.querySelector("#three-way-status").textContent="正在顺序检索与补全，请稍候。每次调用遵循供应商间隔和回执核对。";
+     try{const result=await api("dashboard/collect-douyin-three-way","POST",{action:"approve_run",id:b.id});await show(view);draw(result);}
+     catch(err){document.querySelector("#three-way-status").textContent=err.message;if(button)button.disabled=false;}
+   },"admin");
+ }
+ draw(batch);
+}
+document.addEventListener("manual-library-saved",()=>{if(videoViews.has(state.view))show(state.view);});
 async function doAction(act,arg){
+ if(act==="collect-three-way")return window.ReferenceShelves.requireRole(()=>openThreeWay(state.view));
  if(act==="reset"){state.filters={...defaultFilters,sort:preferredSort[state.view]||"score"};state.page=1;return show(state.view);}
  if(act==="reload")return show(S.page);
  if(act==="board"){
@@ -511,6 +529,7 @@ document.addEventListener("submit",e=>{
 });
 document.addEventListener("change",e=>{
  if(e.target.id==="ops-sort"){state.filters.sort=e.target.value;state.page=1;show(state.view);}
+ if(e.target.id==="ops-search-batch"){state.filters.search_batch=e.target.value;state.page=1;show(state.view);}
  if(e.target.id==="ops-window"){state.drawerWindow=e.target.value;choose(state.active,false);}
  if(e.target.matches('#ops-filters [name=preset]')){
    const preset=state.presets.find(x=>x.id===e.target.value);if(!preset)return;

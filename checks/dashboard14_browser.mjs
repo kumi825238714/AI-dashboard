@@ -217,7 +217,7 @@ try {
       await tab('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await tab('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       assert(await run(()=>!document.body.classList.contains('rail-open')&&document.activeElement.id==='ops-menu'),'Escape 未收起抽屉或恢复焦点');
-      for(const name of ['overview','centerAI','news','videoStructures','scripts','hotspotReference','seedance','editPlan','ownAccounts','adPotential','tasks','keywords','governance']){
+      for(const name of ['overview','centerAI','news','videoStructures','scripts','manualLibrary','hotspotReference','seedance','editPlan','ownAccounts','adPotential','tasks','keywords','governance']){
         await nav(name);
         assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
           !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
@@ -364,7 +364,7 @@ try {
   await stage('各平台独立前20与五种排序',async()=>{
     await nav('centerAll');await ready('.hot-list[data-ranking=heat]');
     const stats={};
-    for(const sort of ['likes','shares','comments','growth','heat']){
+    for(const sort of ['likes','shares','comments','favorites','growth','heat']){
       await set('#ops-sort',sort);
       await ready('.hot-list[data-ranking="'+sort+'"]');
       const res=await run(async key=>{

@@ -97,7 +97,7 @@ window.addEventListener('load',async()=>{
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
     const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
-    check(groups.length===7 && groups.slice(0,6).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===16,'分组和子菜单');
+    check(groups.length===7 && groups.slice(0,6).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===17,'分组和子菜单');
     check(one('#nav > a').hash==='#overview'&&!groups[6].open&&groups[6].classList.contains('ops-nav-tail'),'置顶总览和折叠后台');
     check(groups.map(g=>g.querySelector('.ops-nav-label').textContent).join('|')==='热点与同行情报|视频搜索与拆解|短视频脚本库|热点转原创|视频生产交付|账号复盘与投流|后台与采集配置','六步业务流');
     check(one('#ops-subviews').children.length===9&&one('#ops-subviews [aria-current="page"]').hash==='#overview','总览趋势胶囊');
@@ -158,8 +158,8 @@ window.addEventListener('load',async()=>{
         first.querySelector('a').rel.includes('noopener')&&!second.querySelector('a')&&!first.querySelector('img'),'原始链接和安全回退');
       check(first.textContent.includes('原发布者 <img>')&&first.textContent.includes('哔哩哔哩')&&first.textContent.includes('2026/7/2')&&
         first.closest('tr').textContent.includes('隔离证据')&&second.closest('tr').textContent.includes('另一条原视频'),'视频发布信息及上海时间');
-      check([...first.querySelectorAll('dt')].map(x=>x.textContent).join()==='曝光量,播放量,点赞量,转发量,评论量,收藏量','视频指标');
-      check([...first.querySelectorAll('dd')].map(x=>x.textContent).join()==='暂无数据,0,81,7,3,4'&&
+      check([...first.querySelectorAll('dt')].map(x=>x.textContent).join()==='点赞量,评论量,收藏量,转发量,曝光量,播放量','视频指标');
+      check([...first.querySelectorAll('dd')].map(x=>x.textContent).join()==='81,3,4,7,暂无数据,0'&&
         second.querySelector('[data-metric=impressions]').textContent==='123'&&second.querySelector('[data-metric=views]').textContent==='暂无数据','独立计数');
       check(first.scrollWidth<=first.clientWidth+1&&one('.hot-list').scrollWidth<=one('.hot-list').clientWidth+1,'视频卡片无横向溢出');
       const collect=btn('collect-videos');

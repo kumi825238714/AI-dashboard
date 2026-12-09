@@ -42,7 +42,7 @@ def permalink(platform, external_id, body):
             if host == "v.douyin.com" and re.fullmatch(r"/[\w-]+", path):
                 return value
             if host in ("douyin.com", "www.douyin.com", "www.iesdouyin.com") and path in (
-                    "/video/" + ext, "/share/video/" + ext):
+                    "/video/" + ext, "/share/video/" + ext, "/note/" + ext, "/share/note/" + ext):
                 return value
         if platform == "bilibili" and host in ("bilibili.com", "www.bilibili.com", "m.bilibili.com"):
             if path == "/video/" + ext or (body.get("video_id_alias") and path == "/video/" + body["video_id_alias"]):

@@ -395,6 +395,7 @@ def record_collection(c,task,data,result,cfg):
         if scope_filter:
             analysis = dict(analysis, video_board=ranking[ext])
         meta={k:v for k,v in obj.items() if k not in ("analysis","raw","metrics")}
+        analysis = dict(analysis, source_content=meta)
         for key in ("views","likes","comments","favorites","shares","followers"):
             metrics.setdefault(key,None)
         existing=c.execute("select id,body from raw_content where platform=? and external_id=?",(p,str(ext))).fetchone()

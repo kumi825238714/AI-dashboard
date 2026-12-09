@@ -6,13 +6,33 @@ window.ReferenceShelves=(()=>{
   function button(target){
     const compact={};
     for(const k of ["event_id","content_id","snapshot_id","script_id","script_version","report_id","carrier_type","duration_seconds","title","clip_start_sec","clip_end_sec","reason","query","boxes"])if(target[k]!=null)compact[k]=target[k];
-    return `<button type="button" data-reference-save="${esc(JSON.stringify(compact))}" ${canWrite()?"":'disabled title="请登录内容运营或管理员角色"'}>保存到热点转原创</button>`;
+    return `<button type="button" data-reference-save="${esc(JSON.stringify(compact))}" ${canWrite()?"":'title="切换至内容运营或管理员角色以继续操作"'}>保存到热点转原创</button>`;
+  }
+  async function requireRole(continueAction,required="editor"){
+    if(required==="admin"?admin():canWrite())return continueAction();
+    document.querySelector(".ref-login-dialog")?.remove();
+    const dialog=document.createElement("dialog");dialog.className="ref-save-dialog ref-login-dialog";
+    dialog.innerHTML=`<form class="ref-save-form"><div class="ref-line"><h2>切换角色以继续操作</h2><button type="button" data-cancel aria-label="关闭">×</button></div><p>当前为${esc(roles[S.overview?.role]||"只读查看")}。请切换至${required==="admin"?"管理员":"内容运营 / 管理员"}角色。</p><p>使用本机密钥文件 <code>data/module-14/workspace/access.json</code> 中对应角色的密钥。登录后将继续刚才的操作。</p><label>角色密钥<input name="token" type="password" autocomplete="current-password" required></label><p role="alert" class="ref-error"></p><div class="ref-line"><button type="submit" class="primary">登录并继续</button><button type="button" data-cancel>取消</button></div></form>`;
+    document.body.append(dialog);dialog.showModal();
+    dialog.onclose=()=>dialog.remove();
+    dialog.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>dialog.close());
+    dialog.querySelector("form").onsubmit=async e=>{
+      e.preventDefault();const submit=e.target.querySelector('[type="submit"]');submit.disabled=true;
+      try{
+        const response=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:e.target.elements.token.value.trim()})});
+        const result=await response.json();if(!response.ok)throw Error(result.error||"登录失败");
+        await refresh();
+        if(required==="admin"?!admin():!canWrite())throw Error("此密钥权限不足，请使用"+(required==="admin"?"管理员":"内容运营或管理员")+"密钥");
+        dialog.close();await continueAction();
+      }catch(err){dialog.querySelector('[role="alert"]').textContent=err.message;}
+      finally{submit.disabled=false;}
+    };
+    return dialog;
   }
   async function resolve(target){
     const t={...target};
     if(t.event_id&&!t.content_id){
-      const d=await api("dashboard/events/"+encodeURIComponent(t.event_id));
-      const source=(d.sources||d.card?.sources||[]).find(x=>x.content_id&&x.snapshot_id);
+      const source=await api("references/resolve?event_id="+encodeURIComponent(t.event_id));
       if(!source)throw Error("此热点没有可追溯的来源快照，暂不能归集");
       Object.assign(t,{content_id:source.content_id,snapshot_id:source.snapshot_id,title:source.title});
     }
@@ -27,7 +47,7 @@ window.ReferenceShelves=(()=>{
     return t;
   }
   async function openSaveModal(target){
-    if(!canWrite()){toast("请登录内容运营或管理员角色后保存参考");return;}
+    if(!canWrite())return requireRole(()=>openSaveModal(target));
     document.querySelectorAll(".ref-save-dialog").forEach(old=>{old.close();old.remove();});
     const dialog=document.createElement("dialog");dialog.className="ref-save-dialog";
     dialog.innerHTML='<p role="status">正在读取来源与原创项目…</p><button type="button" data-close>取消</button>';
@@ -47,10 +67,12 @@ window.ReferenceShelves=(()=>{
       const projectHint=projectResult.status==="rejected"?"原创项目读取失败，可先存入公共参考池":"暂无原创项目，将先存入公共参考池";
       dialog.innerHTML=`<form class="ref-save-form"><div class="ref-line"><h2>保存到热点转原创</h2><button type="button" data-close aria-label="关闭">×</button></div>
         <p>${esc(t.title||"已保存来源")} <span class="ops-tag">${template?"结构母版":video?"视频":"图文 / 资讯"}</span></p>
-        <fieldset><legend>参考维度（可多选）</legend><div class="ref-save-choices">${Object.entries(labels).map(([key,label])=>`<label><input name="boxes" type="checkbox" value="${key}" ${defaults.has(key)?"checked":""} ${!allowed.includes(key)||template||!video&&key==="hotspot"?"disabled":""}>${label}</label>`).join("")}</div>
+        ${template?"":'<label class="ref-manual-choice"><input type="checkbox" name="manual" checked>存入热点转原创 · 手动保存库</label>'}
+        <fieldset><legend>参考维度（可多选，也可仅存入手动库）</legend><div class="ref-save-choices">${Object.entries(labels).map(([key,label])=>`<label><input name="boxes" type="checkbox" value="${key}" ${defaults.has(key)?"checked":""} ${!allowed.includes(key)||template||!video&&key==="hotspot"?"disabled":""}>${label}</label>`).join("")}</div>
           <small>${template?"脚本与结构报告仅作为视频结构母版。":video?"可选择 1–4 个参考框，缺失拆解会标为待核验。":"图文资讯存入热点参考；有授权封面实测时可选择视觉风格。"}</small></fieldset>
         <fieldset ${!video&&!template?"disabled":""}><legend>重点时间段（选填，开始秒–结束秒）</legend><div class="ref-save-times"><label>开始秒<input type="number" name="clip_start_sec" min="0" step="any" value="${esc(t.clip_start_sec??"")}"></label><label>结束秒<input type="number" name="clip_end_sec" min="0" step="any" value="${esc(t.clip_end_sec??"")}" ${Number.isFinite(t.duration_seconds)?`max="${t.duration_seconds}"`:""}></label></div><small>${Number.isFinite(t.duration_seconds)?`已知时长 ${esc(t.duration_seconds)} 秒。`:"未取得片长，服务器将按已有证据校验。"}</small></fieldset>
-        <label>借鉴要点备注（选填）<textarea name="reason" maxlength="1000" rows="3" placeholder="记录借鉴要点，备注不作为客观观测证据">${esc(t.reason||"")}</textarea></label>
+        <label>人工标签（逗号分隔）<input name="tags" maxlength="1000" placeholder="选题备选、爆款开头、AI实操" value="${esc((target.tags||[]).join(", "))}"></label>
+        <label>借鉴要点备注（选填）<textarea name="reason" maxlength="1000" rows="3" placeholder="记录借鉴要点，备注不作为客观观测证据">${esc(target.note||t.reason||"")}</textarea></label>
         <fieldset><legend>归属目标</legend><label><input type="radio" name="destination" value="pool" checked>存入公共参考池</label><label><input type="radio" name="destination" value="project" ${available.length?"":"disabled"}>直接加入已有原创项目</label><select name="project_id" aria-label="选择原创项目" disabled><option value="">${available.length?"选择项目":projectHint}</option>${available.map(p=>`<option value="${esc(p.id)}">${esc(p.title||p.name||p.id)}</option>`).join("")}</select></fieldset>
         <p role="alert" class="ref-error"></p><div class="ref-line"><button type="submit" class="primary">确认保存</button><button type="button" data-close>取消</button></div></form>`;
       const form=dialog.querySelector("form"),error=form.querySelector('[role="alert"]');let busy=false;
@@ -60,7 +82,8 @@ window.ReferenceShelves=(()=>{
         if(!canWrite()){error.textContent="权限已变更，请登录内容运营或管理员角色";return;}
         const boxes=[...form.querySelectorAll('[name="boxes"]:checked')].map(el=>el.value).filter(k=>allowed.includes(k));
         const start=form.elements.clip_start_sec.value,end=form.elements.clip_end_sec.value;
-        if(!boxes.length){error.textContent="至少选择一个参考框";return;}
+        const manual=!!form.elements.manual?.checked;
+        if(!boxes.length&&!manual&&form.elements.destination.value!=="project"){error.textContent="请选择手动保存库、参考框或原创项目";return;}
         if((start!==""||end!=="")&&(start===""||end===""||Number(start)<0||Number(start)>=Number(end))){error.textContent="重点时间段须同时填写，且 0 ≤ 开始 < 结束";return;}
         const project=form.elements.destination.value==="project"?form.elements.project_id.value:null;
         if(project===""){error.textContent="请选择一个原创项目";return;}
@@ -68,10 +91,11 @@ window.ReferenceShelves=(()=>{
         for(const k of ["content_id","snapshot_id","script_id","script_version","report_id","query"])if(t[k]!=null)payload[k]=t[k];
         busy=true;const submit=form.querySelector('[type="submit"]');submit.disabled=true;error.textContent="";let saved=false;
         try{
-          const result=await api("references/boxes","POST",payload);saved=true;
+          const result=await api(template?"references/boxes":"references/manual","POST",template?payload:{...payload,manual,tags:form.elements.tags.value.split(/[,，、\n]/).map(s=>s.trim()).filter(Boolean),project_id:project});saved=true;
           document.dispatchEvent(new CustomEvent("reference-boxes-saved",{detail:result}));
-          if(project)await api("ops/fusion","POST",{action:"bind_references",project_id:project,references:Object.fromEntries(Object.entries(result.items).map(([box,item])=>[box,item.id]))});
-          toast(project?"已保存参考并加入原创项目":"已保存到公共参考池");dismiss();
+          if(project&&template)await api("ops/fusion","POST",{action:"bind_references",project_id:project,references:Object.fromEntries(Object.entries(result.items).map(([box,item])=>[box,item.id]))});
+          document.dispatchEvent(new CustomEvent("manual-library-saved",{detail:result}));
+          toast(project?"已保存参考并加入原创项目":manual?"已入手动保存库":"已保存到公共参考池");dismiss();
         }catch(err){error.textContent=(saved?"参考已存入公共池，但加入项目失败；可重试绑定。":"保存失败：")+err.message;}
         finally{busy=false;submit.disabled=false;}
       };
@@ -139,5 +163,5 @@ window.ReferenceShelves=(()=>{
   }
   function observe(){const root=document.querySelector("#workspace");if(!root)return;new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1&&!n.matches?.("[data-reference-save]"))))attachScriptEntries();}).observe(root,{childList:true,subtree:true});attachScriptEntries();}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",observe,{once:true});else observe();
-  return {render,openSaveModal,button,attachScriptEntries};
+  return {render,openSaveModal,button,attachScriptEntries,requireRole};
 })();
