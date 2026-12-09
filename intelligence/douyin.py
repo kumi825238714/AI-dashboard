@@ -188,6 +188,10 @@ def datax_request(job):
         if not query:
             raise ValueError('抖音搜索需要关键词')
         params['query'] = query
+        if job.get('sort') is not None:
+            if job['sort'] not in ('relevance', 'latest', 'popular'):
+                raise ValueError('不支持的抖音视频排序')
+            params['sort'] = job['sort']
         endpoint = 'douyin.videos.search'
     elif scope in ('account', 'snapshot'):
         target = _string(job.get('target'))

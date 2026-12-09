@@ -1,0 +1,66 @@
+"""Dispatch hotspot video jobs without running unrelated or unapproved work."""
+import json
+
+from . import jobs, video_scope
+
+
+PLATFORMS = {"douyin":"抖音", "xiaohongshu":"小红书", "bilibili":"B 站"}
+SORTS = ("heat", "likes", "shares", "comments", "growth")
+QUERIES = {"all":"热点", "ai_all":"AI", "education":"AI 教程"}
+
+
+def _inputs(platform, view, sort):
+    data = {"platform":platform, "video_scope":view, "video_sort":sort}
+    if platform == "bilibili":
+        return dict(data, scope="hot")
+    if platform == "douyin" and view == "all":
+        return dict(data, scope="hot", board="high_like")
+    # Both providers have keyword search. Only Xiaohongshu can ask for
+    # comment order upstream. Keep that separate from our local ranking.
+    order = "most_comments" if platform == "xiaohongshu" and sort == "comments" else "popular"
+    return dict(data, scope="keyword", query=QUERIES[view], sort=order)
+
+
+def _paid_request(store, data):
+    # Compare decoded inputs, since jobs.create may reorder the board/sort
+    # defaults. The immediate transaction also protects against double clicks.
+    with store.tx() as db:
+        pending = db.execute("""
+            SELECT id,input,state FROM tasks WHERE kind='collect'
+            AND state IN ('approval','queued','running')
+            AND json_extract(input,'$.platform')=? AND json_extract(input,'$.video_scope')=?
+            ORDER BY created DESC
+        """, (data["platform"], data["video_scope"]))
+        existing = next((row for row in pending if json.loads(row["input"]) == data), None)
+        if existing:
+            task, state = existing["id"], existing["state"]
+        else:
+            task, state = jobs.create(db, "collect", data), "approval"
+    source = "高赞视频榜" if data["scope"] == "hot" else f"「{data['query']}」搜索结果"
+    if data["platform"] == "xiaohongshu" and data["video_scope"] == "all":
+        source += "（仅覆盖关键词样本）"
+    progress = {"approval":"待费用审批", "queued":"已排队", "running":"执行中"}[state]
+    message = f"{source}，{'沿用已有任务，' if existing else ''}{progress}"
+    return {"task":task, "input":data, "state":state, "count":0,
+            "message":message, "reused":existing is not None}
+
+
+def collect(store, view, platform, sort):
+    """One independently evidenced or approval-gated request per platform."""
+    if view not in video_scope.SCOPES or platform not in ("all", *PLATFORMS) or sort not in SORTS:
+        raise ValueError("请选择支持的视频分类、平台和排序")
+    results = []
+    for name in PLATFORMS if platform == "all" else (platform,):
+        data = _inputs(name, view, sort)
+        try:
+            if jobs.is_paid("collect", data):
+                result = _paid_request(store, data)
+            else:
+                result = jobs.run_free(store, "collect", data)
+        except ValueError as error:
+            if platform != "all":
+                raise
+            result = {"task":None, "input":data, "state":"blocked", "count":0, "message":str(error)}
+        results.append(dict(result, platform=name))
+    summary = "；".join(f"{PLATFORMS[r['platform']]} {r['message']}" for r in results)
+    return {"results":results, "message":summary}
