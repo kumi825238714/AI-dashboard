@@ -22,9 +22,9 @@ const sections=[
     ["structureTemplates","爆款结构模板","videoStructures","结构库","reports"],
     ["originalScripts","原创脚本","scripts"],["scriptHistory","历史脚本","scripts"],["scriptFavorites","优质脚本收藏","localOps"]]],
   ["热点转原创",[
-    ["hotspotReference","热点参考","topicAgent","","candidates"],[null,"动效参考"],
+    ["hotspotReference","热点参考","topicAgent","","candidates"],["motionRef","动效参考","localOps"],
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],
-    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],[null,"AI 融合创作"]]],
+    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"]]],
   ["视频生产中心",[
     ["videoGeneration","AI 视频生成","seedance","仅提示词"],[null,"剪映制作方案"],[null,"真人拍摄方案"],[null,"音频与配音管理"]]],
   ["个人账号数据",[

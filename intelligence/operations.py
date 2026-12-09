@@ -1,8 +1,9 @@
 """Local-only workbench routes. Each module uses the caller's database transaction."""
-from . import ops_costs, ops_favorites, ops_audio, ops_optics, ops_industry
+from . import ops_costs, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry
 from .store import stamp
 
 MODULES = {
+    ops_fusion: ('motionRef', 'fusion'),
     ops_favorites: ('scriptFavorites',),
     ops_audio: ('voiceAnalysis', 'musicAnalysis'),
     ops_optics: ('motion', 'lighting'),
