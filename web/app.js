@@ -4,7 +4,7 @@ const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const names={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",webintel:"行业资讯"};
 const marks={douyin:"抖",xiaohongshu:"红",bilibili:"B",webintel:"讯"};
 const states={fresh:"新鲜",success:"成功",partial:"部分可用",blocked:"受限",failed:"失败",idle:"尚未运行",queued:"待执行",running:"执行中",approval:"待费用审批",review:"待内容审核",rejected:"已驳回",stale:"历史数据"};
-const kinds={video_structure:"视频结构拆解",competitor_scan:"同行库存分析",competitor_research:"同行异常作品研究",score:"热点价值评分",classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
+const kinds={reference_page:"本机网页搜集",reference_vision:"全片视觉分析",video_structure:"视频结构拆解",competitor_scan:"同行库存分析",competitor_research:"同行异常作品研究",score:"热点价值评分",classify:"热点分类",collect:"平台采集",import:"来源导入",trend:"趋势分析",market:"市场研究",topics:"选题筛选",daily:"每日行动",script:"短视频脚本",seedance_prompt:"视频生成提示词"};
 const scopes={hot:"热点榜单",keyword:"关键词",account:"指定账号",snapshot:"补拍快照",import:"导入",topic:"指定话题",comments:"笔记评论"};
 const roles={viewer:"只读查看",editor:"内容运营",admin:"管理员"};
 const nav=[["home","▦","情报总览"],["content","▤","平台情报"],["news","◎","行业资讯"],["governance","◫","数据治理"],["hotspots","◇","教培热点"],["valueScores","Σ","热点价值评分"],["competitors","◎","同行监控"],["tasks","◷","任务调度"],["keywords","⌗","关键词中心"],["settings","⚙","调度设置"]];

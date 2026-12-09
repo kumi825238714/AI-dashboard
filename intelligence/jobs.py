@@ -44,11 +44,7 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
     if kind == "score" and (set(data) - {"scope"} or data.get("scope", "all") not in ("all", "public_ai")):
         raise ValueError("评分任务仅支持 all 或 public_ai 范围")
     if "reference_query" in data:
-        from .reference_search import clean
-        if (kind != "collect" or data.get("platform") != "bilibili" or data.get("video_scope") != "all"
-                or data.get("scope") not in ("keyword","hot")):
-            raise ValueError("参考搜集仅支持哔哩哔哩公开视频")
-        clean(data["reference_query"])
+        raise ValueError("请从智能寻找视频使用本机网页搜集")
     if kind in ("collect","import"):
         if data.get("platform") not in (*catalog.PLATFORMS, "webintel"):
             raise ValueError("请选择支持的平台")
@@ -205,7 +201,7 @@ def retry(c,task):
         raise ValueError("任务不存在")
     if row["state"] in ("queued","running") and c.execute("select 1 from attempts where task=?",(task,)).fetchone():
         return task
-    if row["kind"] in GEN or row["state"] not in ("failed","blocked"):
+    if "reference_query" in json.loads(row["input"]) or row["kind"] in (*GEN,"reference_page","reference_vision") or row["state"] not in ("failed","blocked"):
         raise ValueError("仅受限或失败的非生成任务可重试")
     status=c.execute("select * from collection_status where task=?",(task,)).fetchone()
     evidence=c.execute("select * from source_evidence where task=?",(task,)).fetchone()
@@ -222,7 +218,7 @@ def retry(c,task):
 
 def claim(store):
     with store.tx() as c:
-        for row in c.execute("select id,kind,input from tasks where state='running' and started<?",(stamp()-600,)).fetchall():
+        for row in c.execute("select id,kind,input from tasks where state='running' and kind!='reference_vision' and started<?",(stamp()-600,)).fetchall():
             data=json.loads(row["input"])
             if row["kind"] in ("collect","import"):
                 record_collection(c,row["id"],data,{"status":"failed","items":[],"message":"执行进程中断","source_url":None,"response":None},config(c))
@@ -355,19 +351,12 @@ def record_collection(c,task,data,result,cfg):
     scope_filter=data.get("video_scope")
     if scope_filter:
         from .video_scope import classify_video, matches
-    plan = None
-    if "reference_query" in data:
-        from . import reference_search, reference_schedule
-        plan = reference_search.intent(data["reference_query"], reference_schedule.policy(c))
     candidates = []
     for obj in result.get("items",[]):
         if not obj:
             skipped+=1
             continue
         if scope_filter and (obj.get("content_type") != "video" or not matches(scope_filter, classify_video(obj))):
-            filtered+=1
-            continue
-        if plan and not reference_search.matches(obj, plan, at):
             filtered+=1
             continue
         try:
@@ -398,16 +387,12 @@ def record_collection(c,task,data,result,cfg):
         candidates.append((obj, str(ext), item_at, metrics))
 
     ranking = {}
-    if plan:
-        candidates = reference_search.select_collected(candidates,plan)
-    elif scope_filter:
+    if scope_filter:
         candidates, ranking = _top_videos(c, p, candidates, data.get("video_sort", "heat"))
     for obj, ext, item_at, metrics in candidates:
         analysis=obj.get("analysis") or {}
         raw=obj.get("raw")
-        if plan:
-            analysis = dict(analysis, reference_match=True)
-        elif scope_filter:
+        if scope_filter:
             analysis = dict(analysis, video_board=ranking[ext])
         meta={k:v for k,v in obj.items() if k not in ("analysis","raw","metrics")}
         for key in ("views","likes","comments","favorites","shares","followers"):
@@ -454,13 +439,11 @@ def record_collection(c,task,data,result,cfg):
             corrected=insights.snapshot_metrics(json.loads(later["metrics"]),{"at":item_at,"metrics":pack(metrics)},later["at"],None)
             corrected["content_age_seconds"]=json.loads(later["derived"]).get("content_age_seconds")
             c.execute("update metric_snapshot set derived=? where id=?",(pack(corrected),later["id"]))
-        if "reference_query" not in data and p != "webintel" and relevant and (saved or high or analysis.get("demand_signals")) and obj.get("content_type") not in ("hot_topic","comment"):
+        if data.get("scope") != "browser" and p != "webintel" and relevant and (saved or high or analysis.get("demand_signals")) and obj.get("content_type") not in ("hot_topic","comment"):
             track(c,row,cfg)
         count+=1
     message=result.get("message","")
-    if plan and status in ("success","partial"):
-        message+=f"；按创作需求筛选，新增 {count} 条视频快照"
-    elif scope_filter and status in ("success","partial"):
+    if scope_filter and status in ("success","partial"):
         ranked = sum(r["rank"] is not None for r in ranking.values())
         message+=f"；范围外 {filtered} 条，入榜 {ranked}/{video_ranking.LIMIT}，新增 {count} 条视频快照"
         if len(ranking)>ranked:

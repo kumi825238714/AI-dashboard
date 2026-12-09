@@ -3,7 +3,7 @@ import json
 import sys
 import threading
 
-from . import jobs, reference_search
+from . import jobs, reference_search, reference_local, reference_watch
 from .store import pack, stamp
 
 SCHEMA = """
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS reference_run(
  tasks TEXT NOT NULL DEFAULT '[]');
 CREATE UNIQUE INDEX IF NOT EXISTS reference_one_run ON reference_run(state) WHERE state='running';
 """
+SCHEMA += reference_local.SCHEMA + reference_watch.SCHEMA
 LEASE_SECONDS = 600
 
 
@@ -44,6 +45,8 @@ def settings(c, enabled, query):
     if type(enabled) is not bool:
         raise ValueError("请指定是否每小时搜集")
     query = reference_search.clean(query)
+    if enabled and not query:
+        raise ValueError("请填写网页搜集需求")
     previous = status(c)
     next_at = None
     if enabled:
@@ -52,7 +55,7 @@ def settings(c, enabled, query):
     return status(c)
 
 
-def _claim(store, manual):
+def _claim(store, manual, platform=""):
     with store.tx() as c:
         now = stamp()
         c.execute("""UPDATE reference_run SET state='failed',ended_at=?,message='上次搜集中断，已保留历史结果'
@@ -66,58 +69,49 @@ def _claim(store, manual):
             return None, state
         query = state["query"] if manual is None else manual
         run = c.execute("""INSERT INTO reference_run(trigger_kind,query,started_at,state,message)
-                           VALUES(?,?,?,'running','正在查询哔哩哔哩公开数据')""",
+                           VALUES(?,?,?,'running','正在本机 Chrome 搜索视频')""",
                         ("hourly" if manual is None else "manual",query,now)).lastrowid
-        if state["enabled"] and state["query"] == query:
+        if not platform and state["enabled"] and state["query"] == query:
             c.execute("UPDATE reference_schedule SET next_at=? WHERE id=1", (now+state["interval_minutes"]*60,))
         return run, status(c)
 
 
-def _run(store, run, query, fetch):
-    tasks = []
-    count = 0
-    state, message = "failed", "公开源搜集失败，已保留历史结果"
+def _run(store, run, query, platform, send):
+    results = []
+    state,message = "failed","本机网页搜集失败，已保留历史结果"
     try:
         with store.connect() as c:
-            plan = reference_search.intent(query, policy(c))
-        term = reference_search.keyword(plan)
-        request = {"platform":"bilibili","video_scope":"all","video_sort":"heat","reference_query":query}
-        if term:
-            search_request = dict(request,scope="keyword",query=term)
-            if plan["recent"]:
-                search_request["order"] = "pubdate"
-            tasks.append(jobs.run_free(store,"collect",search_request,fetch=fetch))
-        if not tasks or not tasks[-1]["count"]:
-            tasks.append(jobs.run_free(store,"collect",dict(request,scope="hot"),fetch=fetch))
-        result = tasks[-1]
-        count = sum(t["count"] for t in tasks)
-        state = result["state"]
-        prefix = ""
-        if len(tasks)>1:
-            prefix = "关键词接口"+("受限" if tasks[0]["state"]=="blocked" else
-                     "失败" if tasks[0]["state"]=="failed" else "未取得匹配视频")+"，已尝试公开热榜。"
-        if state in ("success","partial"):
-            if not count or prefix:
-                state = "partial"
-            message = prefix + (f"本轮记录 {count} 条视频快照，已更新本地候选。" if count else "本轮没有匹配的新快照，已保留历史结果。")
-        else:
-            message = prefix + (result.get("message") or "公开源暂不可用")[:150] + "。已保留历史结果。"
-    except Exception as exc:
-        message = "搜集未完成，已保留历史结果（"+type(exc).__name__+"）"
+            plan = reference_search.intent(query,policy(c))
+        term = reference_search.keyword(plan) or "热门视频"
+        for site in ([platform] if platform else reference_local.PLATFORMS):
+            try:
+                results.append(reference_local.collect(store,run,site,term,send))
+            except Exception as exc:
+                results.append(dict(state="failed",count=0,message=reference_local.PLATFORMS[site]+" 未完成（"+type(exc).__name__+"）"))
+        states = {r["state"] for r in results}
+        state = results[0]["state"] if len(states)==1 else "partial"
+        message = " · ".join(r["message"] for r in results)
+        if state!="success":
+            message += "。已保留历史结果。"
     finally:
         with store.tx() as c:
             c.execute("""UPDATE reference_run SET ended_at=?,state=?,message=?,count=?,tasks=?
                          WHERE id=? AND state='running'""",
-                      (stamp(),state,message,count,pack([t["task"] for t in tasks]),run))
+                      (stamp(),state,message,sum(t["count"] for t in results),
+                       pack([t["task"] for t in results if t.get("task")]),run))
 
 
-def start(store, manual=None, *, fetch=None, background=True):
+def start(store, manual=None, *, platform="", send=None, background=True):
+    if platform not in ("",*reference_local.PLATFORMS):
+        raise ValueError("请选择已接入的平台")
     if manual is not None:
         manual = reference_search.clean(manual)
-    run, state = _claim(store, manual)
+        if not manual:
+            raise ValueError("请填写网页搜集需求")
+    run, state = _claim(store, manual, platform)
     if not run:
         return state
-    args = store,run,state["last_run"]["query"],fetch
+    args = store,run,state["last_run"]["query"],platform,send
     if background:
         threading.Thread(target=_run,args=args,name="reference-collect",daemon=True).start()
         return state
@@ -131,6 +125,11 @@ def loop(store, stop):
         try:
             with store.connect() as c:
                 status_now = status(c)
+                stale = c.execute("SELECT 1 FROM reference_watch WHERE state IN ('watching','analyzing') AND updated_at<?",
+                                  (stamp()-reference_watch.LEASE,)).fetchone()
+            if stale:
+                with store.tx() as c:
+                    reference_watch.recover(c)
             last = status_now["last_run"]
             if (status_now["enabled"] and (status_now["next_at"] or 0) <= stamp()
                     or status_now["running"] and last["started_at"] <= stamp()-LEASE_SECONDS):
@@ -140,35 +139,62 @@ def loop(store, stop):
         stop.wait(10)
 
 
+def overview(c):
+    return dict(status(c),browser=reference_local.status(c),providers=reference_watch.providers(c),
+                vision=reference_watch.limits(c))
+
+
 def read(c, path, params):
-    from . import reference_analysis, reference_boxes
-    if any(len(values)!=1 for values in params.values()) or set(params)-({"q","platform"} if path=="search" else set()):
+    from . import reference_boxes
+    if any(len(values)!=1 for values in params.values()) or set(params)-({"q","platform","watched","work"} if path=="search" else set()):
         raise ValueError("搜索条件重复或不受支持")
     if path == "status":
-        return status(c)
+        return overview(c)
     if path == "boxes":
         return reference_boxes.list_boxes(c)
     if path == "search":
-        query = params["q"][0] if "q" in params else status(c)["query"]
-        return reference_search.search(c,query,params.get("platform",[""])[0],policy=policy(c))
+        watched=params.get("watched",["0"])[0]
+        work=params.get("work",[""])[0]
+        if watched not in ("0","1") or "work" in params and (not work or len(work)>128):
+            raise ValueError("观片记录筛选无效")
+        query = params["q"][0] if "q" in params else ("" if watched=="1" or work else status(c)["query"])
+        return reference_search.search(c,query,params.get("platform",[""])[0],policy=policy(c),
+                                       watched=watched=="1",work=work)
     if path.startswith("analysis/") and path.count("/")==1:
-        return reference_analysis.analyze(c,path.split("/")[1])
+        return reference_watch.analysis(c,path.split("/")[1])
     raise LookupError()
 
 
 def write(store, path, data, role):
     from . import reference_boxes
+    if path in ("browser","next","reply"):
+        from . import reference_primary
+        return reference_primary.handle(store,path,data,role)
     if role not in ("editor","admin"):
         raise PermissionError("需要内容运营或管理员权限")
+    if path in ("watch","credential") and role!="admin":
+        raise PermissionError("仅管理员可管理模型密钥和批准单片分析")
+    if path == "watch":
+        return reference_watch.start(store,data)
+    if path == "open":
+        if set(data)!={"platform"}:
+            raise ValueError("请仅提交平台名称")
+        return reference_local.open_page(store,data["platform"])
     if path == "collect":
-        if set(data)!={"query"}:
-            raise ValueError("请仅提交搜集需求")
-        return start(store,reference_search.clean(data["query"]))
+        if set(data) not in ({"query"},{"query","platform"}):
+            raise ValueError("请提交搜集需求及可选平台")
+        start(store,reference_search.clean(data["query"]),platform=data.get("platform",""))
+        with store.connect() as c:
+            return overview(c)
     with store.tx() as c:
+        if path == "credential":
+            reference_local.credential(c,data)
+            return overview(c)
         if path == "settings":
             if set(data)!={"enabled","query"}:
                 raise ValueError("请提交搜集开关和需求")
-            return settings(c,data["enabled"],data["query"])
+            settings(c,data["enabled"],data["query"])
+            return overview(c)
         if path == "boxes":
             return reference_boxes.write(c,data,role)
     raise LookupError()

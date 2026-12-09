@@ -505,3 +505,41 @@ python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py"
 ```
 
 完整回归配置了本机 INTEL_FFMPEG，332 项通过。验收副本必须使用新的文件名。本地 Chrome 实际页面通过 10 组验收，另有隔离浏览器用例覆盖 390 和 1440 像素宽度、手动搜集、定时开关、轮询及多选失败重试。浏览器验收禁止外部网络，未验证远端封面持续可用。Skill 校验使用本机已缓存的 PyYAML，通过。日志、脱敏验收摘要、浏览器输出及截图位于本机 `data/reference-search-20261210/`。
+
+## 2026-12-10｜指定 Chrome 账号搜集和全片视觉拆解
+
+**范围和接口**
+
+- 项目 Skill、`web/reference_search.js` 与样式、`intelligence/reference_search.py`、`reference_schedule.py`、`reference_boxes.py` 和 `jobs.py` 已将候选筛选、手动或每小时搜集、实际观看、保存证据分开。标题和简介不进入视觉模型。观片记录支持按作品直达，未完成时无七维结论。
+- `chrome-reference/` 和 `intelligence/reference_primary.py` 负责「AI教培专用」的配对、受限任务领取和回传。独立窗口由 `reference_local.py`、`reference_browser.mjs` 管理。两种方式共用网页卡片识别、连续播放核对和无声取帧。网页侧不调用平台数据 API，不复制其他账号登录凭据。
+- `reference_watch.py`、`reference_vision.py`、`reference_codex.py` 负责单片审批、分段、时间码校验、预算和报告。默认使用本机 ChatGPT 登录的 Codex。Kimi 和 DeepSeek 官方模型列表鉴权成功。未实测这两个备选服务的付费推理。
+- `intelligence/service.py` 增加扩展专属鉴权。浏览器只有 next 与 reply 权限，管理员控制 browser、credential、watch，运营可调用 open、collect、settings。GET search 支持 watched 和 work，GET analysis 返回当前观片记录、观察依据与报告。完整契约见 README。
+- 新表为 `reference_page`、`reference_hit`、`reference_browser_choice`、`reference_profile_binding`、`reference_watch`、`reference_vision_policy`、`reference_vision_call`。没有覆盖旧视频快照。模型密钥、Chrome 用户目录、数据库和验收输出均不纳入 Git。
+
+**真实运行证据**
+
+Chrome 的「AI教培专用」资料已加载本项目扩展。按用户授权在这个窗口启用开发者模式。手动核对三站各 20 条后，在看板提交「近期热门的知识科普类视频」。第 5 轮由扩展领取并交回 3 个网页任务，共 60 条，每个平台各 20 个不重复作品 ID、20 个原链接、20 个封面地址和 20 个发布者。按平台及作品去重后新增 11 条。此为平台搜索结果，不能据此断定实际热度排名。采集未调用模型。专用账号连接在服务重启后恢复。
+
+自制 2.23 秒无声几何短片经 Chrome 连续播放取得 5 帧，本机 Codex 在未收到标题或简介的情况下识别了深蓝背景和橙色方块向右移动。真实 B 站样片首次播放在约 48 秒时中断，系统阻止提交，调用数为 0。第二次播放完整覆盖 50 秒，经校验得到 53 帧。
+
+[本机单片报告](http://127.0.0.1:18746/?reference=d3a724b98a144fcfb86b14a0ce09a8be#videoSearch)对应 [B 站原片](https://www.bilibili.com/video/BV1WvCizTEQv/)。本机 Codex 使用 gpt-6.2-astra，两段各 30 帧和 24 帧，共用 26.634 秒处的边界帧，53 个不重复采样时刻覆盖 0 至 49.869 秒。两段分析加一次汇总共 3 次 ChatGPT 账号请求，未调用按量付费 API。画面、光影、动效与可见脚本有时间码证据，爆款原因明确标为假说，配音和音乐缺失。Chrome 专用账号实测「观片记录」与报告直达链接，Skill 也回读到成功状态与七个维度。
+
+全量测试 338 项通过，本机浏览器只读验收 10 组通过。真实数据隔离副本共 438 条原始内容、483 个快照、60 份来源，18 个页面及四类参考框通过，付费调用增量为零。扩展权限、跨账号拒绝、单次领取、防重放、服务重启重连、未完整观片阻断和缺失值均已覆盖。
+
+**复验命令**
+
+```sh
+python3 -B -m unittest discover -s tests -v
+node checks/reference_browser_test.mjs
+node checks/reference_primary_test.mjs
+python3 -B checks/dashboard14_acceptance.py data/module-14/workspace/intelligence.sqlite 新的验收副本.sqlite
+node checks/dashboard14_browser.mjs http://127.0.0.1:18746 --reader-only
+python3 -B .agents/skills/video-reference-search/scripts/find.py '近期热门的知识科普类视频' --platform bilibili --limit 3
+python3 -B "$HOME/.codex/skills/.system/skill-creator/scripts/quick_validate.py" .agents/skills/video-reference-search
+```
+
+独立浏览器验证使用自制无声图形。扩展单元测试使用模拟 Chrome API。主账号与专用账号的真实网页检查另行记录。测试设置了本机 INTEL_FFMPEG，Skill 验证使用已缓存的 PyYAML。仅本机交付，未部署线上。工作区 `data/reference-vision-20261210/` 保存验收结果与截图。
+
+**运行限制**
+
+保持「AI教培专用」内的本机看板标签页打开并保持 Mac 唤醒。网页验证、背景标签休眠、平台禁止画面读取或画面证据不全会导致任务中止。前三秒约每半秒、之后约每秒取一帧，默认上限 180 秒。快速转场可能未采到。报告只评价可见情节和画面，配音和音乐未分析，吸引力为可验证假说。未逐站验证抖音和小红书真片拆解。后续可使用各站有权分析的样片分别验收。

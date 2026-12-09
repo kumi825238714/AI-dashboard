@@ -101,7 +101,7 @@ def run(source, destination):
         for index,box in enumerate(("hotspot","motion","style","structure")):
             video=results["items"][index%len(results["items"])]
             detail=request("references/analysis/"+video["content_id"])
-            assert detail["snapshot_id"]==video["snapshot_id"] and len(detail["dimensions"])==7
+            assert detail["snapshot_id"]==video["snapshot_id"] and len(detail["dimensions"])==(7 if detail["vision"]["state"]=="success" else 0)
             selection=dict(action="save",box=box,content_id=video["content_id"],
                            snapshot_id=video["snapshot_id"],reason=video["reason"])
             request("references/boxes","POST",selection,"viewer",403)

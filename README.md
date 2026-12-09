@@ -266,30 +266,42 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 
 ## AI 视频搜索与拆解
 
-打开[智能寻找视频](http://127.0.0.1:18746/#videoSearch)，输入创作需求或点按五个示例。首次进入使用团队定时需求，清空搜索框后提交可以浏览全库。平台筛选只作用于本次查询。每次显示最多 20 条候选，保留原链接、指标、推荐理由和观测时间。
+打开[智能寻找视频](http://127.0.0.1:18746/#videoSearch)，输入创作需求或选择示例。「搜索本地库」读取已有记录。「立即采集」在所选平台的网页里寻找新视频。每站最多收录 20 个不同作品，综合推荐默认显示前 20 条，可切换平台分别查看。标题、简介和互动只用于筛选候选。全片报告只来自实际播放期间的视觉证据。
 
-- 搜索在本地按主题、时间及平台筛选，使用中文双字词组的 TF-IDF 余弦相似度、实测证据、文字线索、互动与时效排序。近期默认指实际发布的近 30 天，可写「近 7 天」。热门查询优先比较同平台已知互动量的百分位，沿用结构库样本门槛。标题提问只提示核对开头，不能证明前三秒留存。
-- 「查看七维拆解」展示动效、光影、画面、脚本、配音、爆款音乐与爆款原因。原始视频元数据、章节、时间码字幕、已授权画面分析及独立人声测量按来源匹配。缺失信息保留为空。音乐只核对已有曲目资料和授权记录。互动归因标记为假说。
-- 内容运营或管理员可选「立即采集」、开启或暂停每小时自动采集、更新定时需求。手动搜集可在开关关闭时运行。每次仅访问哔哩哔哩免费公开数据，搜索词由需求提取，请勿填写敏感信息。关键词接口受限或没有匹配快照时再尝试一次公开热榜。抖音、小红书搜索沿用已有真实记录。不会启动付费调用或模型中继。
-- 开启或更换定时主题后在下一次检查时搜集，同一需求的手动搜集会重置一小时间隔。服务关闭或设备休眠时暂停，恢复后只执行一次到期任务。通常的 `serve` 默认运行调度，使用 `--no-worker` 时需同时传入 `--reference-worker`。全新库默认关闭搜集。
-- 勾选一个或多个参考框并保存。动效、视觉风格、视频结构及热点参考各自保留保存时的来源和证据。到[AI 融合创作](http://127.0.0.1:18746/#fusion)选择当前选题和自有场景，每类可选一条。已保存方案保留引用版本，移除参考不会改写历史方案。
+### 连接本机 Chrome
 
-项目 Skill 位于 `.agents/skills/video-reference-search/`。在已加载该 Skill 的项目会话中使用 `/video-reference-search 帮我找近期热门的知识科普视频`。也可在根目录运行只读查询。
+- 此工作区使用「AI教培专用」Chrome 个人资料。首次配置时仅在该窗口加载项目的 `chrome-reference` 文件夹，打开 `http://127.0.0.1:18746/#videoSearch`，管理员在「绑定『AI教培专用』账号」里核对配对指纹并确认绑定。只有该资料中的扩展能领取和回传网页任务。请保留该窗口的看板标签页，完成配对后可使用只读身份。服务重启后扩展自动重连，浏览器关闭、网络断开或标签页休眠时本轮可能受限，不会转用 Subs。浏览器不会收到模型密钥。
+- 扩展只操作看板新建的三站任务标签页，不读取 Cookie、密码或个人浏览历史。专属随机凭据存在该 Chrome 资料的扩展本地存储中，服务端只保存 SHA-256 指纹。凭据仅适用于任务领取与回传，不授予管理、修改开关、审批模型或读取看板其他数据的权限。扩展重装后指纹会改变，必须重新绑定。
+- 未绑定的全新工作区可用独立 Chrome 目录，首次点「打开登录」在各平台登录，需本机 Chrome 与支持内置 Web API 的 Node.js。两个浏览器目录的登录状态相互独立。已绑定的工作区只有管理员主动解绑才会切回独立窗口。
+- 运营或管理员可更改每小时搜集需求和开关。定时搜集覆盖三站，关闭时仍可手动搜集。开启或更换主题后在下次调度检查时执行。同主题的全平台手动搜集重置一小时间隔。常规服务默认有调度，使用 `--no-worker` 时需同时传入 `--reference-worker`。全新库默认关闭。服务关闭或设备休眠时暂停，恢复后至多执行一次到期任务。搜集不触发模型、不走三站数据 API，不提交敏感查询。
+- 按本地主题、时间、中文双字 TF-IDF 相似度、全片证据、同平台互动和时效排序。近期默认 30 天，可指定「近 7 天」。网页缺失发布时间的候选标为待核对。平台显示的缩略数字不换算成精确计数，未知值存为空。链接或封面可能过期，重新搜集可取得新的作品页链接。
+
+### 观看与拆解
+
+1. 管理员打开候选的「全片拆解」，核对画面使用权限、模型、当日剩余次数和单片请求上限。默认优先使用已通过 ChatGPT 登录的本机 Codex，画面经网络发送到所选服务。Codex 使用账号额度，无需 OpenAI API 密钥。备选 Kimi、DeepSeek 仅在手动选中并批准后按量调用，失败不会自动切换。密钥保存在服务端数据库同目录的 `reference-models.json`，文件权限 0600。环境变量 `MOONSHOT_API_KEY` 或 `KIMI_API_KEY`、`DEEPSEEK_API_KEY` 优先。
+2. 浏览器从头静音播放至片尾，核对作品 ID、时长、进度、首尾覆盖和跳播。前三秒约每半秒取一帧，之后约每秒一帧，最长边 576 像素。快速切换可能落在两帧之间。默认片长上限 180 秒。网页限制、跨域保护、缺帧、长片超限或无法确认片尾时停止，不能用标题或简介补写报告。
+3. 点「观片记录」可按最近提交时间查看本次状态与已有报告。报告内的「单独查看本片拆解」可在本机直达该作品，按当前快照读取。每段最多 30 帧，相邻分段重叠一帧，多段另发一次汇总请求。模型需按顺序返回每帧观察，引用片内已有时间点。未通过校验时不展示报告。报告区分画面、动效、光影、可见脚本及吸引力假说。未分析音轨，配音与音乐缺失时标记为暂无数据。仅持久保存观察、时间、摘要、校验值及调用记录，临时帧随任务清理。
+4. 配置项包括 `INTEL_CODEX_VISION_MODEL`、`INTEL_KIMI_VISION_MODEL`、`INTEL_DEEPSEEK_VISION_MODEL`、`INTEL_VISION_BATCH_FRAMES`。默认型号依次为 `gpt-6.2-astra`、`kimi-k3.1-pro-highspeed`、`deepseek-flash`。单片策略在 `reference_vision_policy`，受每日调用和预算设置约束。API 费用预留不等同于服务商实际扣款，需核对账单。已发起的付费任务不会自动重试。
+5. 可多选保存到动效、视觉风格、视频结构或热点参考框。在报告完成后可更新先前保存的证据。[AI 融合创作](http://127.0.0.1:18746/#fusion)按选题和自有场景选用，历史方案保留引用时的版本。
+
+项目 Skill 位于 `.agents/skills/video-reference-search/`。使用 `/video-reference-search 帮我找近期热门的知识科普视频`。也可在项目根目录运行只读查询。
 
 ```sh
-python3 -B .agents/skills/video-reference-search/scripts/find.py '知识动画 视频结构' --limit 3
+python3 -B .agents/skills/video-reference-search/scripts/find.py '近期热门的知识科普类视频' --platform douyin --limit 3
 ```
 
 | 接口 | 用途与权限 |
 |---|---|
-| `GET /api/references/search?q=…&platform=…` | 各角色查询。省略 q 使用定时需求，显式空值查询全库 |
-| `GET /api/references/analysis/{content_id}` | 各角色读取当前快照的七维分析和证据 |
-| `GET /api/references/status` | 上一次结果、开关、下次运行时间与运行状态 |
-| `POST /api/references/settings`、`POST /api/references/collect` | 运营或管理员提交 enabled 与 query，或仅提交 query 立即搜集 |
-| `GET /api/references/boxes`、`POST /api/references/boxes` | 各角色查看。运营或管理员提交 action、box、content_id 与 snapshot_id 保存或移除 |
-| `POST /api/ops/fusion` | 创建方案时可传 references，按框名绑定已保存的条目 ID |
+| `GET /api/references/search?q=…&platform=…` | 省略 q 使用定时需求，显式空值查询全库。watched=1 查观片记录，work 指定作品 |
+| `GET /api/references/analysis/{content_id}` | 当前快照的观看状态和分段证据，成功前 dimensions 为空 |
+| `GET /api/references/status` | 三站结果、开关、下次运行、浏览器状态、模型就绪状态与可用次数 |
+| `POST /api/references/open`、`collect`、`settings` | 运营或管理员打开指定官网、立即搜集或设置定时需求 |
+| `POST /api/references/browser`、`next`、`reply` | 管理员选择浏览器。扩展以专属凭据领取及交回单次任务 |
+| `POST /api/references/credential`、`watch` | 管理员配置备选密钥，或提交 content_id、snapshot_id、provider、authorized、approve_calls |
+| `GET /api/references/boxes`、`POST /api/references/boxes` | 各角色查看。运营或管理员保存、更新或移除参考 |
+| `POST /api/ops/fusion` | 可传 references，按框名绑定已保存条目 ID |
 
-启动时幂等增加 `reference_schedule`、`reference_run` 和 `reference_box_item`。调度设置保留时长和排序配置，ranking JSON 可调整 days、limit、evidence、similarity、heat、freshness、title 和 cue。运行记录关联采集任务，可追溯原始响应。每个参考框按框名和作品 ID 去重。既有素材与热点表无需回填。
+启动时幂等增加 `reference_page`、`reference_hit`、`reference_browser_choice`、`reference_profile_binding`、`reference_watch`、`reference_vision_policy` 和 `reference_vision_call`。沿用 `reference_schedule`、`reference_run`、`reference_box_item`、来源证据、快照、任务及费用账本。旧快照不回填模型结论。按平台和作品 ID 去重，重复搜到的卡片随来源证据保存，保留已有完整指标。按作品和快照防止重复提交分析。
 
 ## 15｜热点转原创选题 Agent
 

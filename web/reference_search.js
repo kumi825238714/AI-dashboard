@@ -14,13 +14,22 @@ const examples=[
 const times=t=>t?esc(when(t)):"暂无记录";
 const badge=(text,level="")=>`<span class="ref-tag ${level}">${esc(text)}</span>`;
 const button=(id,text,attr="")=>`<button type="button" data-ref="${id}" ${attr}>${text}</button>`;
+const platforms={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩"};
+const providerNames={codex:"本机 Codex",kimi:"Kimi",deepseek:"DeepSeek"};
+const stages={idle:"尚未观看",watching:"正在观看全片",analyzing:"正在分析画面",success:"已完成全片画面分析",failed:"拆解失败",blocked:"暂时受限",partial:"观看或分析不完整"};
+const busy=stage=>stage==="watching"||stage==="analyzing";
+const timecode=n=>Number.isFinite(n)?Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0"):"—";
 let session=null;
 function active(s){return !!s&&s===session&&S.page==="referenceSearch"&&s.root.isConnected&&s.role===S.overview?.role;}
-function clear(){clearTimeout(session?.timer);session=null;}
+function clear(){
+  clearTimeout(session?.timer);
+  session?.polls.forEach(timer=>clearTimeout(timer));
+  session=null;
+}
 function editing(){
   const s=session;
-  return active(s)&&!!(s.searching||s.posting||s.saving||s.input.value.trim()!==s.query||
-    s.root.querySelector('[data-dirty], [aria-expanded="true"]'));
+  return active(s)&&!!(s.searching||s.posting||s.saving||s.credentialBusy||s.opening||s.sending.size||s.input.value.trim()!==s.query||
+    s.root.querySelector('[data-dirty], [aria-expanded="true"], #ref-config[open]'));
 }
 function layout(){
   return `<div class="ops-intro">
@@ -33,23 +42,74 @@ function layout(){
       <div class="ref-fields">
         <input type="search" id="ref-query" maxlength="200" placeholder="描述主题、受众或想借鉴的效果" autocomplete="off">
         <select id="ref-platform" aria-label="筛选视频平台"><option value="">全部平台</option><option value="bilibili">哔哩哔哩</option><option value="douyin">抖音</option><option value="xiaohongshu">小红书</option></select>
-        <button class="primary" type="submit">搜索参考视频</button>
+        <button type="submit" class="${canWrite()?"":"primary"}">搜索本地库</button>
+        ${canWrite()?button("collect","立即采集",'class="primary" disabled'):""}
       </div>
       <div class="ref-line ref-examples">试试这些${examples.map(([label,text],i)=>button("example",label,`data-index="${i}" title="${text}"`)).join("")}</div>
     </form>
     <div class="ref-monitor">
+      <div id="ref-browser"></div>
+      ${admin()?`<details class="ref-profile"><summary>绑定「AI教培专用」账号</summary>
+        <p>首次使用请在AI教培专用加载项目的 chrome-reference 扩展，再刷新本页。它只操作看板新建的三站标签页。管理员配对一次后可切回只读，需保持此账号的看板标签页打开。</p>
+        <div class="ref-line">${button("connect-main","绑定当前账号为 AI教培专用")}${button("dedicated","解绑并使用独立窗口")}</div>
+        <div id="ref-profile-note" role="status"></div>
+      </details>`:""}
+      <div id="ref-open-note" role="status" class="ref-message"></div>
       <div id="ref-status" aria-live="polite">正在读取采集状态…</div>
-      <div class="ref-muted">仅搜索本地库已采集的抖音、小红书和哔哩哔哩视频。手动与定时采集会读取 B 站免费公开热榜，并将提取的关键词发给 B 站搜索。请勿填写敏感信息。平台受限时沿用历史记录。${canWrite()?"":" 当前为只读模式。右上角切换到内容运营或管理员后，可控制采集和保存参考。"}</div>
+      <div class="ref-muted">立即采集使用所选平台，每小时采集覆盖三站。关键词会发到平台网页，请勿填写敏感信息。采集不调用视觉模型，受限时保留历史结果。${canWrite()?"":" 当前只读。切换到内容运营或管理员后可登录、采集和保存参考。"}</div>
+    </div>
+    <div class="ref-models">
+      <div id="ref-providers" class="ref-line"></div>
+      ${admin()?`<details id="ref-config"><summary>管理模型密钥</summary>
+        <form id="ref-credentials" autocomplete="off">
+          <label>模型服务<select name="provider" aria-label="密钥所属服务"><option value="kimi">Kimi</option><option value="deepseek">DeepSeek</option></select></label>
+          <label>API 密钥<input type="password" name="key" required maxlength="512" autocomplete="new-password" spellcheck="false" placeholder="仅用于本机服务"></label>
+          <button type="submit">保存密钥</button>${button("delete-key","删除本机密钥")}
+        </form>
+        <div class="ref-muted">密钥仅保存在本机服务端，文件权限为 0600，不会回显。服务端环境变量优先，删除本机文件中的密钥不会清除环境变量。</div>
+        <div id="ref-config-note" role="status"></div>
+      </details>`:""}
     </div>
   </section>
   <nav id="ref-boxes" aria-label="热点转原创参考框" class="ref-line"></nav>
+  <div class="ref-line ref-history">${button("recent-watches","观片记录",'aria-pressed="false"')}${button("return-search","返回搜索结果","hidden")}</div>
   <div id="ref-feedback" role="status"></div>
   <div id="ref-results"></div>`;
+}
+function paintSources(s,d){
+  const browser=d.browser||{},providers=d.providers||[];
+  const main=s.find('[data-ref="connect-main"]');
+  if(main){
+    const ready=document.documentElement.dataset.referenceExtension==="ready";
+    main.disabled=!ready||d.running;
+    s.find('[data-ref="dedicated"]').disabled=!browser.primary||d.running;
+    s.find("#ref-profile-note").textContent=!ready?"未检测到本机看板扩展。":document.documentElement.dataset.referenceNotice||"已检测到本机看板扩展。";
+  }
+  const statuses={idle:"待检查",success:"采集成功",partial:"部分可用",blocked:"需处理",failed:"采集失败",running:"采集中",login_required:"待登录"};
+  s.find("#ref-browser").innerHTML=`<div class="ref-line"><strong>本机 Chrome · ${browser.primary?"AI教培专用":"独立窗口"}</strong>
+    <span class="ref-muted">${esc(browser.message||"首次使用请在专用浏览器窗口完成登录。")}</span></div>
+    ${document.documentElement.dataset.referenceFingerprint?`<details class="ref-profile"><summary>当前窗口的配对指纹 · ${esc(document.documentElement.dataset.referenceFingerprint.slice(0,12))}</summary><code style="overflow-wrap:anywhere">${esc(document.documentElement.dataset.referenceFingerprint)}</code></details>`:""}
+    <div class="ref-sites">${Object.entries(platforms).map(([id,label])=>{
+      const info=browser.platforms?.find(p=>p.id===id)||{};
+      return `<div class="ref-site"><div class="ref-line"><strong>${label}</strong>
+        ${badge(statuses[info.state]||"待检查",info.state==="success"?"accent":["blocked","failed","login_required"].includes(info.state)?"warn":"")}
+        ${canWrite()?button("open","打开登录",`data-platform="${id}" aria-label="打开${label}登录页" ${!browser.available||s.opening?"disabled":""}`):""}</div>
+        ${info.message?`<div class="ref-muted">${esc(info.message)}</div>`:""}</div>`;
+    }).join("")}</div>`;
+  s.find("#ref-providers").innerHTML=`<strong>多模态拆解</strong>
+    ${providers.map(p=>badge((providerNames[p.id]||p.label)+" · "+(p.configured?"已配置":"未配置"),p.configured?"accent":"warn")).join("")}
+    <span class="ref-muted">${providers.some(p=>p.configured)?"优先使用本机 Codex 的 ChatGPT 登录，模型推理需联网。其他模型仅在手动选中后调用。":admin()?"请在本机登录 Codex，或配置备选模型。":"请管理员配置模型并逐片审批。"}</span>`;
 }
 function paintStatus(s,error){
   const d=s.status,node=s.find("#ref-status");
   if(!d){node.innerHTML=`采集状态暂不可用 · ${esc(error)} ${button("retry-status","重试")}`;return;}
+  paintSources(s,d);
   const run=d.last_run;
+  const collect=s.find('[data-ref="collect"]');
+  if(collect){
+    collect.disabled=!!(s.posting||d.running||error||!d.browser?.available);
+    collect.textContent=s.posting?"提交中…":d.running?"采集中…":"立即采集";
+  }
   const names={running:"采集中",success:"已完成",completed:"已完成",partial:"部分完成",blocked:"平台受限",failed:"采集失败",stale:"数据待更新",skipped:"已跳过"};
   const state=d.running?"running":run?.state;
   const disabled=s.posting||d.running||error?"disabled":"";
@@ -57,11 +117,11 @@ function paintStatus(s,error){
   const monitor=write?button("toggle",d.enabled?"已开启":"已关闭",`class="ref-switch" role="switch" aria-checked="${!!d.enabled}" aria-label="每小时自动采集" ${disabled}`):(d.enabled?"已开启":"已关闭");
   node.innerHTML=`<div class="ref-line">
     <strong>每小时自动采集</strong>${monitor}
-    ${write?button("update","更新定时需求",disabled)+button("collect",s.posting?"提交中…":d.running?"采集中…":"立即采集",disabled):""}
+    ${write?button("update","更新定时需求",disabled):""}
     ${state?badge(names[state]||state,["failed","partial","stale","blocked"].includes(state)?"warn":"accent"):""}
     </div>
     <div class="ref-line ref-muted">
-      <span>定时需求 · ${esc(d.query||"公开热榜")}</span>
+      <span>三站定时需求 · ${esc(d.query||"未指定")}</span>
       <span>上次采集 · ${times(run?.ended_at||run?.started_at)}${run?.count!=null?` · ${esc(run.count)} 条`:""}</span>
       <span>下次采集 · ${d.enabled?d.next_at?times(d.next_at):"等待调度":"已关闭"}</span>
     </div>
@@ -95,9 +155,11 @@ async function changeCollection(s,action){
   if(!canWrite()||s.posting||!s.status||s.status.running)return;
   const collect=action==="collect",enabled=action==="update"||!s.status.enabled;
   const query=collect||enabled?s.input.value.trim():s.status.query;
+  const platform=s.find("#ref-platform").value;
+  if((collect||enabled)&&!query){toast("请先填写要在网页搜索的创作需求");s.input.focus();return;}
   s.posting=true;s.statusId++;clearTimeout(s.timer);paintStatus(s);
   try{
-    const d=await api(collect?"references/collect":"references/settings","POST",collect?{query}:{enabled,query});
+    const d=await api(collect?"references/collect":"references/settings","POST",collect?{query,platform}:{enabled,query});
     if(!active(s))return;
     s.status=d;
     toast(collect?d.running?"已开始采集":d.last_run?.message||"采集请求已提交":d.enabled?"已保存每小时采集设置":"已关闭每小时自动采集");
@@ -107,6 +169,35 @@ async function changeCollection(s,action){
   }finally{
     if(active(s)){s.posting=false;paintStatus(s);planPoll(s);}
   }
+}
+async function openSite(s,platform){
+  if(!canWrite()||s.opening||!s.status?.browser?.available||!Object.hasOwn(platforms,platform))return;
+  const note=s.find("#ref-open-note");
+  s.opening=true;paintStatus(s);note.textContent="正在打开本机 Chrome…";
+  try{
+    const d=await api("references/open","POST",{platform});
+    if(active(s))note.textContent=d.message||"请在新打开的窗口中完成登录，返回看板后点击立即采集。";
+  }catch(e){if(active(s))note.textContent="无法打开登录页 · "+e.message;}
+  finally{if(active(s)){s.opening=false;paintStatus(s);}}
+}
+async function saveCredential(s,remove){
+  if(!admin()||s.credentialBusy)return;
+  const f=s.find("#ref-credentials"),note=s.find("#ref-config-note"),provider=f.elements.provider.value;
+  const field=f.elements.key,key=remove?"":field.value.trim();
+  if(remove&&!confirm("确认删除本机保存的 "+providerNames[provider]+" 密钥？"))return;
+  if(!remove&&!key){note.textContent="请填写有效的 API 密钥。";return;}
+  field.value="";s.credentialBusy=true;s.statusId++;note.textContent="正在更新…";
+  Array.from(f.elements).forEach(el=>el.disabled=true);
+  try{
+    const d=await api("references/credential","POST",{provider,key});
+    if(!active(s))return;
+    s.status=d;paintStatus(s);planPoll(s);
+    note.textContent=providerNames[provider]+(remove?" 本机密钥已删除。":" 密钥已保存，首次调用时验证。");
+    for(const body of s.root.querySelectorAll(".ref-analysis:not([hidden])")){
+      if(!busy(body.dataset.state)&&!body.hasAttribute("data-sending"))readVision(s,body.closest(".ref-result"));
+    }
+  }catch(e){if(active(s))note.textContent="密钥未更新，请核对服务和权限后重试。";}
+  finally{if(active(s)){s.credentialBusy=false;Array.from(f.elements).forEach(el=>el.disabled=false);}}
 }
 function paintBoxes(s){
   s.find("#ref-boxes").innerHTML=`<strong>热点转原创</strong>${boxes.map(([key,name,hash])=>
@@ -118,7 +209,7 @@ async function readBoxes(s){
   try{
     const data=await api("references/boxes");
     if(!active(s)||s.boxId!==seq)return;
-    s.saved=Object.fromEntries(boxes.map(([key])=>[key,new Set((data[key]||[]).map(v=>v.content_id))]));
+    s.saved=Object.fromEntries(boxes.map(([key])=>[key,new Map((data[key]||[]).map(v=>[v.content_id,v]))]));
     s.boxError="";
   }catch(e){
     if(!active(s)||s.boxId!==seq)return;
@@ -132,9 +223,11 @@ function paintOptions(s,row){
   const selected=new Set([...area.querySelectorAll("input:checked:not(:disabled)")].map(el=>el.value));
   const writable=canWrite()&&!!s.saved;
   const choices=boxes.map(([key,name])=>{
-    const saved=s.saved?.[key].has(item.content_id),suggested=item.suggested_boxes?.includes(key);
+    const prior=s.saved?.[key].get(item.content_id),suggested=item.suggested_boxes?.includes(key);
+    const update=prior&&(prior.snapshot_id!==item.snapshot_id||item.vision_state==="success"&&prior.vision_state!=="success");
+    const saved=prior&&!update;
     const checked=saved||(writable&&(row.hasAttribute("data-dirty")?selected.has(key):suggested));
-    return `<label class="${saved?"ref-saved":""}"><input type="checkbox" value="${key}" ${checked?"checked":""} ${!writable||saved?"disabled":""}>${name}${saved?" · 已存":suggested?" · 推荐":""}</label>`;
+    return `<label class="${saved?"ref-saved":""}"><input type="checkbox" value="${key}" ${checked?"checked":""} ${!writable||saved?"disabled":""}>${name}${saved?" · 已存":update?" · 更新证据":suggested?" · 推荐":""}</label>`;
   }).join("");
   area.innerHTML=`<div class="ref-line">${choices}</div>${canWrite()?button("save","保存到参考框"):""}`;
   const save=area.querySelector("button");
@@ -149,14 +242,14 @@ async function saveBoxes(s,row){
   s.saving++;s.boxId++;row.dataset.busy="";
   const save=row.querySelector('[data-ref="save"]');
   save.disabled=true;save.textContent="保存中…";
-  row.querySelectorAll("input").forEach(input=>input.disabled=true);
+  row.querySelectorAll(".ref-options input").forEach(input=>input.disabled=true);
   const errors=[];
   for(const el of choices){
     if(!active(s)||!canWrite())return;
     const box=el.value;
     try{
-      await api("references/boxes","POST",{action:"save",box,content_id:item.content_id,snapshot_id:item.snapshot_id,reason:item.reason,query});
-      s.saved[box].add(item.content_id);
+      const result=await api("references/boxes","POST",{action:"save",box,content_id:item.content_id,snapshot_id:item.snapshot_id,reason:item.reason,query});
+      s.saved[box].set(item.content_id,result.item||item);
     }catch(e){errors.push(boxes.find(b=>b[0]===box)[1]+" · "+e.message);}
   }
   if(!active(s))return;
@@ -173,48 +266,143 @@ function resultHTML(v,index){
   return `<section class="ops-panel ref-result" data-index="${index}">
     <div class="ref-line ref-result-top">
       <b>${String(index+1).padStart(2,"0")}</b>
-      ${v.status==="verified"?badge("有匹配证据","accent"):badge("候选 · 待核实","warn")}
+      <span class="ref-stage">${stageBadge(v.vision_state)}</span>
       ${(v.matched||[]).map(m=>badge(m)).join("")}
       <span class="ref-muted">采集于 ${times(v.observed_at)}</span>
     </div>
     ${videoCard(v,{history:false})}
     <div class="ref-reason"><strong>推荐理由</strong>${esc(v.reason||"暂无数据")}</div>
-    <div class="ref-action">${button("analysis","查看七维拆解",`aria-expanded="false" aria-controls="ref-analysis-${index}"`)}</div>
+    <div class="ref-action">${button("analysis","全片拆解",`aria-expanded="false" aria-controls="ref-analysis-${index}"`)}</div>
     <div class="ref-analysis" id="ref-analysis-${index}" hidden></div>
     <div class="ref-options" role="group" aria-label="选择参考框"></div>
     <div class="ref-save-note" role="status"></div>
   </section>`;
 }
-async function toggleAnalysis(s,row,b){
+function stageBadge(state){
+  return badge(stages[state]||stages.idle, state==="success"?"accent":busy(state)?"":"warn");
+}
+function consent(s){
+  if(!admin())return '<div class="ref-muted">请管理员核对作品授权和本片请求上限后启动拆解。</div>';
+  const providers=s.status?.providers||[],limits=s.status?.vision||{};
+  const activeProvider=providers.find(p=>p.configured)?.id;
+  const max=Math.min(limits.max_calls,activeProvider==="codex"?limits.codex_remaining:limits.remaining);
+  if(!s.status?.browser?.available)return '<div class="ref-error">请先检查本机 Chrome 状态，再打开平台登录页。</div>';
+  if(!providers.some(p=>p.configured))return '<div class="ref-muted">请先登录本机 Codex，或在「管理模型密钥」中配置 Kimi 或 DeepSeek。</div>';
+  if(!Number.isInteger(max)||max<1)return '<div class="ref-error">当前没有可用请求额度，请核对当日预算和单片上限。</div>';
+  return `<form class="ref-consent">
+    <div class="ref-consent-fields"><label>视觉模型
+      <select name="provider" required>${providers.filter(p=>Object.hasOwn(providerNames,p.id)).map(p=>
+        `<option value="${esc(p.id)}" ${p.configured?"":"disabled"}>${esc(providerNames[p.id])} · ${esc(p.model)}${p.configured?"":" · 未配置"}</option>`).join("")}</select>
+    </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" required></label></div>
+    <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒，按约 ${esc(limits.step)} 秒间隔取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
+    <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面提交给所选模型服务进行分析。</span></label>
+    <label class="ref-check"><input type="checkbox" name="paid" required><span data-ref-billing>${billing(activeProvider)}</span></label>
+    <button class="primary" type="submit" data-ref="watch" disabled>确认授权并拆解本片</button>
+  </form>`;
+}
+function paintVision(s,row,data){
   const body=row.querySelector(".ref-analysis"),item=s.items[row.dataset.index];
-  body.hidden=!body.hidden;b.setAttribute("aria-expanded",String(!body.hidden));
-  b.textContent=body.hidden?"查看七维拆解":"收起七维拆解";
-  if(body.hidden||body.dataset.loaded)return;
-  body.textContent="正在读取拆解证据…";body.dataset.loaded="loading";
-  try{
-    const data=await api("references/analysis/"+encodeURIComponent(item.content_id));
-    if(!active(s)||!body.isConnected)return;
-    if(data.content_id!==item.content_id||data.snapshot_id!==item.snapshot_id)throw Error("视频快照已更新，请刷新数据");
-    const levels={verified:badge("有证据","accent"),inferred:badge("推断","warn"),missing:badge("暂无数据")};
-    body.innerHTML=`<div class="ref-muted">拆解依据已采集的证据。缺少画面、音轨或脚本时，请打开原视频核实。</div>`+
-      data.dimensions.map(d=>`<section>
-        <div class="ref-line"><strong>${esc(d.label)}</strong>${levels[d.status]||levels.missing}</div>
-        <div>${esc(d.summary||"暂无数据")}</div>
-        ${d.evidence?.length?`<div class="ref-muted">依据 · ${esc(d.evidence.join("、"))}</div>`:""}
-        ${d.advice?`<div class="ref-tip">建议 · ${esc(d.advice)}</div>`:""}
-      </section>`).join("");
-    body.dataset.loaded="yes";
-  }catch(e){
-    if(!active(s)||!body.isConnected)return;
-    delete body.dataset.loaded;
-    body.innerHTML=`<div class="ref-error">${esc(e.message)} ${button("retry-analysis","重试")}</div>`;
+  if(data.content_id!==item.content_id||data.snapshot_id!==item.snapshot_id)throw Error("视频快照已更新，请刷新数据");
+  const v=data.vision||{},state=Object.hasOwn(stages,v.state)?v.state:"idle";
+  const timeline=Array.isArray(v.segments)?v.segments:[];
+  const complete=state==="success"&&v.duration>0&&v.frame_count>0&&timeline.length&&data.dimensions?.length===7;
+  const stage=state==="success"&&!complete?"partial":state;
+  const details=[v.model||providerNames[v.provider],v.duration>0?timecode(v.duration):"",v.frame_count>0?v.frame_count+" 帧":"",
+    Number.isInteger(v.calls)?v.calls+" 次请求":""].filter(Boolean);
+  row.querySelector(".ref-stage").innerHTML=stageBadge(stage);
+  const message=stage==="idle"?"搜索结果只用于筛选候选。须完整观看并分析画面后才能查看报告。":
+    stage!==state?"缺少全片证据，暂不显示报告。":v.message||"";
+  body.dataset.loaded="yes";body.dataset.state=stage;
+  body.innerHTML=`<div class="ref-vision-state" role="status">
+      <div class="ref-line">${stageBadge(stage)}<span class="ref-muted">${esc(details.join(" · "))}</span></div>
+      ${message?`<div>${esc(message)}</div>`:""}
+      ${busy(stage)?'<progress aria-label="正在处理本片"></progress>':""}
+      ${stage==="blocked"?'<div class="ref-muted">请核对平台登录、视频是否可观看和模型配置。平台要求验证时请在所选 Chrome 窗口内完成。</div>':""}
+    </div>`;
+  if(!complete){
+    if(!busy(stage))body.insertAdjacentHTML("beforeend",v.locked||state==="success"?
+      '<div class="ref-muted">本片已锁定。请先核对模型服务商的调用记录与费用，避免重复扣费。</div>':consent(s));
+    return;
   }
+  item.vision_state="success";paintOptions(s,row);
+  const levels={verified:badge("画面证据","accent"),inferred:badge("推断","warn"),missing:badge("暂无数据")};
+  body.insertAdjacentHTML("beforeend",`<div class="ref-muted">视觉模型读取从开头到结尾的采样画面。全程静音，未分析音轨。</div>
+    ${v.summary?`<h3>全片概览</h3><div>${esc(v.summary)}</div>`:""}
+    <a class="ref-report-link" href="?reference=${encodeURIComponent(item.content_id)}#videoSearch">单独查看本片拆解</a>
+    <h3>分段观察</h3>
+    <ol class="ref-timeline">${timeline.map(seg=>`<li>
+      <span>${timecode(seg.start)}–${timecode(seg.end)}</span><div>${esc(seg.summary)}
+      ${seg.readings?.length?`<details><summary>查看 ${seg.readings.length} 帧依据</summary>${seg.readings.map(x=>`<p>${esc(x.at)} 秒 · ${esc(x.note)}</p>`).join("")}</details>`:""}</div></li>`).join("")}</ol>
+    <h3>七维拆解</h3>`+data.dimensions.map(d=>`<section>
+      <div class="ref-line"><strong>${esc(d.label)}</strong>${levels[d.status]||levels.missing}</div>
+      <div>${esc(d.summary||"暂无数据")}</div>
+      ${d.evidence?.length?`<ul class="ref-muted ref-evidence">${d.evidence.map(note=>`<li>${esc(note)}</li>`).join("")}</ul>`:""}
+      ${d.advice?`<div class="ref-tip">建议 · ${esc(d.advice)}</div>`:""}
+    </section>`).join(""));
+}
+function stopPoll(s,body){
+  clearTimeout(s.polls.get(body));s.polls.delete(body);
+}
+async function readVision(s,row,approval){
+  const body=row.querySelector(".ref-analysis"),item=s.items[row.dataset.index];
+  if(!active(s)||!body.isConnected||!item||s.sending.has(item.content_id))return;
+  stopPoll(s,body);
+  const request=String(Number(body.dataset.request||0)+1);body.dataset.request=request;
+  if(approval){
+    s.sending.add(item.content_id);body.dataset.sending="";
+    body.textContent="正在提交本片授权…";
+  }else if(!body.dataset.loaded){body.textContent="正在核对全片观看记录…";}
+  try{
+    const data=await (approval?api("references/watch","POST",approval):api("references/analysis/"+encodeURIComponent(item.content_id)));
+    if(!active(s)||!body.isConnected||body.dataset.request!==request)return;
+    const wasBusy=busy(body.dataset.state);
+    paintVision(s,row,data);
+    if(busy(body.dataset.state)&&!body.hidden){
+      s.polls.set(body,setTimeout(()=>readVision(s,row),2500));
+    }else if(approval||wasBusy)readStatus(s);
+  }catch(e){
+    if(!active(s)||!body.isConnected||body.dataset.request!==request)return;
+    delete body.dataset.loaded;
+    body.dataset.state="error";
+    body.innerHTML=`<div class="ref-error" role="alert">${approval?"提交结果待确认，请先核对任务状态。":""}${esc(e.message)}
+      ${button("retry-analysis","重新读取状态")}</div>`;
+  }finally{
+    if(approval){s.sending.delete(item.content_id);delete body.dataset.sending;}
+  }
+}
+function toggleAnalysis(s,row,b){
+  const body=row.querySelector(".ref-analysis");
+  body.hidden=!body.hidden;b.setAttribute("aria-expanded",String(!body.hidden));
+  b.textContent=body.hidden?"全片拆解":"收起拆解";
+  if(body.hidden){stopPoll(s,body);body.querySelector(".ref-consent")?.reset();return;}
+  readVision(s,row);
+}
+function billing(provider){
+  return provider==="codex"?"我同意使用本机已登录的 Codex 账号额度进行联网分析，不自动切换到付费 API。":"我批准本片在上述次数内按量付费。次数上限不等于金额上限。";
+}
+function canApprove(s,f){
+  const p=f.elements.provider.value,n=f.elements.calls.valueAsNumber;
+  const limits=s.status?.vision;
+  return admin()&&s.status?.browser?.available&&s.status.providers.some(m=>m.id===p&&m.configured)
+    &&Number.isInteger(n)&&n>0&&n<=Math.min(limits.max_calls,p==="codex"?limits.codex_remaining:limits.remaining)
+    &&f.elements.rights.checked&&f.elements.paid.checked;
+}
+function submitVision(s,f){
+  if(!active(s)||!canApprove(s,f))return;
+  const row=f.closest(".ref-result"),item=s.items[row.dataset.index];
+  if(!item||s.searching||s.sending.has(item.content_id)||row.querySelector(".ref-analysis").hidden)return;
+  readVision(s,row,{content_id:item.content_id,snapshot_id:item.snapshot_id,provider:f.elements.provider.value,
+    authorized:true,approve_calls:f.elements.calls.valueAsNumber});
 }
 async function search(s){
   if(s.saving){toast("正在保存参考，请稍后搜索");return;}
   const seq=++s.searchId,query=s.input.value.trim(),platform=s.find("#ref-platform").value;
   const params=new URLSearchParams();
-  if(query||s.hasRequested)params.set("q",query);
+  if(s.work)params.set("work",s.work);
+  else if(s.watched)params.set("watched","1");
+  else if(query||s.hasRequested)params.set("q",query);
+  s.find('[data-ref="recent-watches"]').setAttribute("aria-pressed",String(!!s.watched));
+  s.find('[data-ref="return-search"]').hidden=!(s.work||s.watched);
   s.hasRequested=true;
   if(platform)params.set("platform",platform);
   const feedback=s.find("#ref-feedback"),results=s.find("#ref-results");
@@ -222,21 +410,23 @@ async function search(s){
   try{
     const data=await api("references/search"+(params.size?"?"+params:""));
     if(!active(s)||s.searchId!==seq)return;
-    s.query=data.query||query;
+    s.query=s.work||s.watched?query:data.query||query;
     if(s.input.value.trim()===query){s.input.value=s.query;s.input.dispatchEvent(new Event("input"));}
     const intent=data.intent||{};
     const labels=[...(intent.topics||[]),...(intent.dimensions||[]),...(intent.recent?[intent.days?"近 "+intent.days+" 天":"近期发布"]:[])];
     feedback.textContent="";
-    const serialized=JSON.stringify(data);
+    const serialized=JSON.stringify([data,s.watched,s.work]);
     if(serialized===s.rendered)return;
+    s.polls.forEach(timer=>clearTimeout(timer));s.polls.clear();
     s.rendered=serialized;s.items=data.items;
     results.innerHTML=`<div class="ref-line ref-summary">
-      <h2>推荐视频 <span>${s.items.length}${data.total>s.items.length?` / ${esc(data.total)}`:""}</span></h2>
+      <h2>${s.work?"指定视频":s.watched?"观片记录":"推荐视频"} <span>${s.items.length}${data.total>s.items.length?` / ${esc(data.total)}`:""}</span></h2>
       ${[...new Set(labels)].map(t=>badge(t)).join("")}
       </div>${data.notice?`<p class="ref-muted">${esc(data.notice)}</p>`:""}
       <div class="ref-grid">${s.items.map(resultHTML).join("")}</div>
       ${s.items.length?"":`<div class="ops-panel ref-empty"><strong>暂无匹配视频</strong><div>试试缩短需求、切换平台，或稍后再查。</div></div>`}`;
     for(const row of results.querySelectorAll(".ref-result"))paintOptions(s,row);
+    if(s.work&&data.items.length===1)results.querySelector('[data-ref="analysis"]').click();
   }catch(e){
     if(active(s)&&s.searchId===seq)feedback.textContent=`搜索失败 · ${e.message}${s.rendered?"，仍显示上次搜索结果。":""}`;
   }finally{
@@ -248,13 +438,47 @@ function refresh(s){
   return Promise.all([readStatus(s),readBoxes(s),search(s)]);
 }
 function bind(s){
-  s.find("#ref-form").onsubmit=e=>{e.preventDefault();search(s);};
+  const credentials=s.find("#ref-credentials");
+  if(credentials){
+    credentials.onsubmit=e=>{e.preventDefault();saveCredential(s,false);};
+    credentials.elements.provider.onchange=()=>{credentials.elements.key.value="";s.find("#ref-config-note").textContent="";};
+    s.find("#ref-config").ontoggle=e=>{if(!e.target.open)credentials.elements.key.value="";};
+  }
+  s.root.onsubmit=e=>{
+    if(e.target.matches(".ref-consent")){e.preventDefault();submitVision(s,e.target);}
+  };
+  function updateConsent(e){
+    const form=e.target.closest(".ref-consent");
+    if(!form)return;
+    if(e.target.name==="provider"){
+      const provider=e.target.value,limits=s.status.vision;
+      const max=Math.min(limits.max_calls,provider==="codex"?limits.codex_remaining:limits.remaining);
+      form.elements.calls.max=max;form.elements.calls.placeholder="1～"+max;
+      form.querySelector("[data-ref-remaining]").textContent=max;
+      form.querySelector("[data-ref-billing]").textContent=billing(provider);
+      form.querySelector("[data-ref-api]").hidden=provider==="codex";
+    }
+    if(["provider","calls"].includes(e.target.name)){
+      form.elements.rights.checked=false;form.elements.paid.checked=false;
+    }
+    form.querySelector('[data-ref="watch"]').disabled=!canApprove(s,form);
+  }
+  s.root.oninput=updateConsent;
+  function resetView(){
+    s.work="";s.watched=false;
+    const url=new URL(location.href);
+    if(url.searchParams.has("reference")){
+      url.searchParams.delete("reference");history.replaceState(null,"",url);
+    }
+  }
+  s.find("#ref-form").onsubmit=e=>{e.preventDefault();resetView();search(s);};
   s.find("#ref-platform").onchange=()=>search(s);
   s.input.oninput=()=>{
     const b=s.find('[data-ref="update"]');
     if(b)b.hidden=!s.status.enabled||s.input.value.trim()===s.status.query;
   };
   s.root.onchange=e=>{
+    updateConsent(e);
     if(!e.target.matches(".ref-options input"))return;
     const row=e.target.closest(".ref-result");row.dataset.dirty="";
     row.querySelector('[data-ref="save"]').disabled=!row.querySelector("input:checked:not(:disabled)");
@@ -264,12 +488,26 @@ function bind(s){
     const b=e.target.closest("[data-ref]");
     if(!b||b.disabled||!active(s))return;
     const action=b.dataset.ref,row=b.closest(".ref-result");
-    if(action==="example"){s.input.value=examples[b.dataset.index][1];s.input.oninput();search(s);}
+    if(action==="recent-watches"){resetView();s.watched=true;search(s);}
+    if(action==="return-search"){resetView();s.hasRequested=!!s.input.value.trim();search(s);}
+    if(action==="collect")resetView();
+    if(action==="example"){resetView();s.input.value=examples[b.dataset.index][1];s.input.oninput();search(s);}
     if(action==="refresh")refresh(s);
+    if(action==="open")openSite(s,b.dataset.platform);
+    if(action==="connect-main"&&admin()){
+      const fingerprint=document.documentElement.dataset.referenceFingerprint;
+      if(fingerprint&&confirm("确认当前 Chrome 窗口为 AI教培专用？绑定后仅此账号接收网页任务。")){
+        api("references/browser","POST",{primary:true,fingerprint}).then(()=>readStatus(s)).catch(e=>toast(e.message));
+      }
+    }
+    if(action==="dedicated"&&admin()&&confirm("解除当前账号绑定并切换到独立 Chrome 窗口？")){
+      api("references/browser","POST",{primary:false}).then(()=>readStatus(s)).catch(e=>toast(e.message));
+    }
+    if(action==="delete-key")saveCredential(s,true);
     if(action==="retry-boxes")readBoxes(s);
     if(action==="retry-status")readStatus(s);
     if(action==="analysis")toggleAnalysis(s,row,b);
-    if(action==="retry-analysis"){row.querySelector(".ref-analysis").hidden=true;toggleAnalysis(s,row,row.querySelector('[data-ref="analysis"]'));}
+    if(action==="retry-analysis")readVision(s,row);
     if(action==="save")saveBoxes(s,row);
     if(["toggle","update","collect"].includes(action))changeCollection(s,action);
   };
@@ -281,9 +519,15 @@ function show(){
   root.id="reference-search";root.innerHTML=layout();
   document.getElementById("workspace").replaceChildren(root);
   const s=session={root,find:sel=>root.querySelector(sel),role:S.overview?.role,query:"",input:root.querySelector("#ref-query"),
-    statusId:0,searchId:0,boxId:0,saving:0,items:[]};
+    statusId:0,searchId:0,boxId:0,saving:0,items:[],polls:new Map(),sending:new Set()};
+  const work=new URLSearchParams(location.search).get("reference");
+  if(work&&/^[A-Za-z0-9:_-]{1,128}$/.test(work))s.work=work;
   bind(s);paintBoxes(s);
   return refresh(s);
 }
+document.addEventListener("reference-connected",()=>{
+  const s=session;
+  if(active(s))setTimeout(()=>{if(active(s))readStatus(s);},300);
+});
 window.ReferenceSearch={show,editing,clear};
 })();

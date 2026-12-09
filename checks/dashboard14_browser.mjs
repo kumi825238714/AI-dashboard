@@ -329,7 +329,10 @@ try {
         r.querySelectorAll('[data-metric]').length===6&&r.querySelector('.ref-reason')?.textContent.length>4)));
       await click('.ref-result [data-ref="analysis"]');
       await ready('.ref-analysis[data-loaded="yes"]');
-      assert.equal(await run(()=>document.querySelectorAll('.ref-analysis[data-loaded="yes"] section').length),7);
+      assert(await run(()=>{
+        const box=document.querySelector('.ref-analysis[data-loaded="yes"]');
+        return !!box.querySelector('.ref-vision-state')&&box.querySelectorAll('section').length===(box.dataset.state==='success'?7:0);
+      }));
       if(readerOnly&&screenshotPath){
         const image=await tab('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
         await writeFile(screenshotPath+'.references.png',Buffer.from(image.data,'base64'),{mode:0o600});

@@ -182,13 +182,18 @@ class Handler(BaseHTTPRequestHandler):
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
         data={}
+        browser_client=None
         if method!="GET":
             if self.headers.get("Origin") not in (None,*["http://"+h for h in allowed]):
                 return self.send(403,{"error":"请从本机看板提交"})
             if self.headers.get_content_type()!="application/json":
                 return self.send(415,{"error":"请提交 JSON"})
             n=int(self.headers.get("Content-Length","0"))
-            if not 0<=n<=8*1024*1024:
+            if method=="POST" and path in ("/api/references/next","/api/references/reply"):
+                from . import reference_primary
+                browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
+            maximum=48 if browser_client and path.endswith("/reply") else 8
+            if not 0<=n<=maximum*1024*1024:
                 return self.send(413,{"error":"请求过大"})
             data=json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(data,dict):
@@ -207,7 +212,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.sessions={k:v for k,v in self.server.sessions.items() if v[1]>stamp()}
                 self.server.sessions[sid]=(role,stamp()+8*3600)
             return self.send(200,{"role":role},extra={"Set-Cookie":f"session={sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"})
-        role=self.role()
+        role="browser" if browser_client else self.role()
+        if browser_client:
+            data["client"]=browser_client
         if not role and self.local_view_request():
             role="viewer"
         if not role:
@@ -229,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
                     result=reference_schedule.read(c,endpoint,parse_qs(parts.query,keep_blank_values=True))
             elif method=="POST" and not parts.query:
                 result=reference_schedule.write(self.server.store,endpoint,data,role)
+                if endpoint=="next":  # Idle extension heartbeats are not business events.
+                    return self.send(200,result)
                 with self.server.store.tx() as c:
                     c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))
             else:

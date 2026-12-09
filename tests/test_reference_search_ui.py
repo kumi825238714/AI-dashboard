@@ -42,7 +42,9 @@ FIXTURE = r"""
 window.Dashboard14={route:()=> 'referenceSearch',menuKey:()=> 'videoSearch',navigation:()=>{},
   handles:()=>true,show:()=>ReferenceSearch.show(),editing:()=>ReferenceSearch.editing()};
 let role="viewer",writes=[],queries=[],saved={motion:[],style:[],structure:[],hotspot:[]},first=true;
-let status={query:"教培",enabled:false,running:false,last_run:null,next_at:null};
+let reviewed=true;
+let status={browser:{available:true,platforms:[]},providers:[{id:"codex",model:"gpt-6.2-astra",configured:true},{id:"kimi",model:"kimi-k3.1-pro-highspeed",configured:true}],
+  vision:{codex_remaining:8,remaining:8,max_calls:12,max_seconds:180,step:1},query:"教培",enabled:false,running:false,last_run:null,next_at:null};
 const item={content_id:"bilibili:one",snapshot_id:5,title:"参考 <img>",platform:"bilibili",observed_at:5,
   cover:"javascript:alert(1)",original_url:"https://www.bilibili.com/video/BV1",metrics:{impressions:null,views:0},
   matched:["动画"],reason:"标题 <img>",suggested_boxes:["motion"],status:"candidate"};
@@ -61,9 +63,10 @@ window.fetch=async(url,opts)=>{
   }else if(key==="references/settings")result=status={...status,...body,next_at:200};
   else if(key==="references/collect")result=status={...status,running:true};
   else if(key==="references/analysis/bilibili%3Aone"){
-    result={...item,dimensions:["动效","光影","画面","脚本","配音","爆款音乐","爆款原因"].map((label,i)=>({
+    result=!reviewed?{...item,vision:{state:"idle"},dimensions:[]}:{...item,vision:{state:"success",duration:5,frame_count:6,segments:[{start:0,end:5,summary:"橙色方形移动"}]},dimensions:["动效","光影","画面","脚本","配音","爆款音乐","爆款原因"].map((label,i)=>({
       label,status:["verified","inferred","missing"][i%3],summary:"<img>",evidence:["标题 <img>"],advice:"请核实"}))};
-  }else if(key==="references/boxes"&&opts.method==="GET")result=saved;
+  }else if(key==="references/watch")result={...item,vision:{state:"blocked",message:"缺少片尾"},dimensions:[]};
+  else if(key==="references/boxes"&&opts.method==="GET")result=saved;
   else if(key==="references/boxes"&&body.action==="save"){
     if(body.box==="style"&&first){first=false;ok=false;result={error:"暂时不可用"};}
     else{saved[body.box].push(item);result={saved:true};}
@@ -89,6 +92,11 @@ window.addEventListener("load",async()=>{
     btn("analysis").click();await tick();
     assert(all(".ref-analysis section").length===7&&one(".ref-analysis").textContent.includes("推断"),"七维分析");
     assert(!one("#reference-search img")&&!writes.length&&ReferenceSearch.editing(),"防注入及只读拆解");
+    assert(one(".ref-report-link").getAttribute("href").includes("reference=bilibili%3Aone"),"拆解直达链接");
+    btn("recent-watches").click();await tick();
+    assert(queries.at(-1).get("watched")==="1"&&!queries.at(-1).has("q"),"查看观片记录");
+    btn("return-search").click();await tick();
+    assert(!queries.at(-1).has("watched")&&queries.at(-1).get("q").includes("动效"),"恢复搜索需求");
     role="editor";await refresh();
     document.documentElement.dataset.theme="dark";
     assert(one('.ref-options [value="motion"]').checked,"已推荐动效");
@@ -103,6 +111,15 @@ window.addEventListener("load",async()=>{
     await tick(2700);
     assert(one("#ref-status").textContent.includes("仅热榜可用")&&!btn("collect").disabled,"轮询与部分成功");
     assert(one("#reference-search").scrollWidth<=one("#reference-search").clientWidth+1,"页面溢出");
+    role="admin";reviewed=false;await refresh();btn("analysis").click();await tick();
+    assert(!all(".ref-analysis section").length&&btn("watch").disabled,"未看片无报告");
+    const f=one(".ref-consent");
+    assert(f.elements.provider.value==="codex","首选本机 Codex");
+    f.elements.calls.value=2;f.elements.calls.dispatchEvent(new Event("input",{bubbles:true}));
+    f.elements.rights.click();assert(btn("watch").disabled,"缺少调用审批");
+    f.elements.paid.click();assert(!btn("watch").disabled,"允许单片拆解");
+    btn("watch").click();await tick();
+    assert(writes.at(-1).provider==="codex"&&writes.at(-1).approve_calls===2&&one(".ref-analysis").textContent.includes("缺少片尾"),"缺段不显示报告");
     ReferenceSearch.clear();document.body.dataset.referenceTest="passed";
   }catch(e){document.body.append("测试失败 "+e.stack);}
 });

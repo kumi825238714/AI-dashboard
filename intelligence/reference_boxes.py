@@ -72,8 +72,8 @@ def _video(c, cid, sid):
 
 
 def _analysis(c, cid):
-    from .reference_analysis import analyze
-    return analyze(c, cid)
+    from .reference_watch import analysis
+    return analysis(c, cid)
 
 
 def _facts(c, box, video):
@@ -97,7 +97,7 @@ def _facts(c, box, video):
     return {
         "status":"observed" if observed else "pending", "analysis_status":status,
         "summary":detail.get("summary"), "evidence":evidence, "analysis_version":analysis.get("version"),
-        "advice":detail.get("advice"),
+        "advice":detail.get("advice"), "vision_state":analysis.get("vision",{}).get("state","idle"),
     }
 
 

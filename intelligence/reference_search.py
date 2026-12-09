@@ -10,7 +10,7 @@ from datetime import datetime
 from . import hotspot_video, video_ranking, video_scope
 from .store import stamp
 
-# These labels are also the terms sent to the public keyword endpoint.
+# These labels are also the terms sent to the platform search page.
 TOPICS = {
     "家庭教育": r"家庭教育|亲子|家长|育儿|家庭辅导|父母教育|带娃|养娃",
     "知识科普": r"知识科普|科普|冷知识|涨知识|科学实验|生物鉴定|科学家|科学原理|知识分享|知识讲解|知识类",
@@ -119,28 +119,6 @@ def _cue(key, text, title):
     return None
 
 
-def select_collected(candidates, plan):
-    """Reserve space for craft matches even if the platform withholds interactions."""
-    ranked = []
-    for position, entry in enumerate(candidates):
-        body, ext, at, metrics = entry
-        text = _text(body)
-        cues = sum(bool(_cue(k,text,body.get("title"))) for k in plan["keys"] if k!="appeal")
-        if not plan["topics"] and any(k!="appeal" for k in plan["keys"]) and not cues:
-            continue
-        measure = video_ranking.measure("heat",metrics,at)
-        if "appeal" in plan["keys"] and measure is None:
-            continue
-        if hotspot_video.permalink("bilibili",ext,body):
-            ranked.append(((-cues,-measure["value"] if measure else 1,position),entry))
-    selected = {}
-    for _, entry in sorted(ranked,key=lambda pair:pair[0]):
-        selected.setdefault(entry[1],entry)
-        if len(selected) == video_ranking.LIMIT:
-            break
-    return list(selected.values())
-
-
 def _terms(text):
     result = Counter()
     for word in re.findall(r"[a-z0-9]+|[\u3400-\u9fff]+", _plain(text)):
@@ -157,8 +135,7 @@ def _vector(tf, df, size):
     return {w:v/norm for w,v in weights.items()}
 
 
-def search(c, query, platform="", *, policy=DEFAULTS, now=None):
-    from . import reference_analysis
+def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, work=""):
     if platform not in ("", "bilibili", "douyin", "xiaohongshu"):
         raise ValueError("请选择已接入的视频平台")
     now = stamp() if now is None else now
@@ -168,6 +145,18 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
     if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_structure_policy'").fetchone():
         minimum, threshold = c.execute("SELECT min_samples,min_percentile FROM video_structure_policy WHERE id=1").fetchone() or (4,75)
     candidates, pools, df = [], defaultdict(list), Counter()
+    tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    hits={}
+    if "reference_hit" in tables:
+        hits={r["content"]:dict(r) for r in c.execute("""SELECT h.content,h.original_url,h.position,p.at
+                FROM reference_hit h JOIN reference_page p ON p.run_id=h.run_id AND p.platform=h.platform
+                JOIN reference_run r ON r.id=h.run_id WHERE r.query=? AND h.run_id=(
+                SELECT MAX(p2.run_id) FROM reference_page p2 JOIN reference_run r2 ON p2.run_id=r2.id
+                WHERE p2.platform=h.platform AND r2.query=? AND p2.count>0)""",(query,query))}
+    reports={}
+    if "reference_watch" in tables:
+        reports={r["snapshot_id"]:r for r in c.execute(
+            "SELECT snapshot_id,state,report,started_at FROM reference_watch ORDER BY started_at,rowid")}
     rows = c.execute("""SELECT r.id,r.platform,r.external_id,r.body,s.metrics,s.at,s.id snapshot_id
         FROM raw_content r JOIN metric_snapshot s ON s.content=r.id AND s.at=r.last_seen
         JOIN source_evidence e ON e.id=s.evidence AND e.platform=r.platform
@@ -175,6 +164,8 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
         WHERE cs.status IN ('success','partial') AND e.source_url IS NOT NULL
         AND s.at<=? AND e.collected_at<=? AND (?='' OR r.platform=?)""", (now,now,platform,platform))
     for row in rows:
+        if work and row["id"]!=work or watched and row["snapshot_id"] not in reports:
+            continue
         body = json.loads(row["body"])
         if body.get("content_type") != "video":
             continue
@@ -186,8 +177,14 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
         heat = measure["value"] if measure else None
         if heat is not None:
             pools[row["platform"]].append(heat)
-        if not matches(body, plan, now):
+        hit=hits.get(row["id"])
+        if not hit and not matches(body, plan, now):
             continue
+        if hit:
+            published=_timestamp(body)
+            if plan["days"] and published and now-published>plan["days"]*86400:
+                continue
+            card.update(original_url=hit["original_url"],found_at=hit["at"])
         text = _text(body)
         tf = _terms(text)
         df.update(tf.keys())
@@ -201,7 +198,16 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
     for card, published, text, tf, heat in candidates:
         pool = pools[card["platform"]]
         percentile = (bisect_left(pool,heat)+bisect_right(pool,heat))/(2*len(pool)) if heat is not None else None
-        evidence = reference_analysis.signals(c,card["content_id"]) if any(k!="appeal" for k in plan["keys"]) else {}
+        hit=hits.get(card["content_id"])
+        watch=reports.get(card["snapshot_id"])
+        card["vision_state"]=watch["state"] if watch else "idle"
+        evidence={}
+        if watch and watch["state"]=="success":
+            for dim in json.loads(watch["report"])["dimensions"]:
+                if dim["status"]=="verified" and dim["evidence"]:
+                    evidence[dim["key"]]=dim["summary"][:120]
+                    if dim["key"]=="script" and any(re.match(r"^[0-2](?:\.\d+)? 秒",e) for e in dim["evidence"]):
+                        evidence["script"]="前三秒画面 · "+evidence["script"]
         verified, cues, missing = [], [], []
         has_craft = False
         hot = bool(heat and len(pool)>=minimum and percentile*100 >= threshold)
@@ -219,9 +225,9 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
                 if cue:
                     cues.append(cue)
                 missing.append("前三秒" if k=="script" and plan["opening"] else label)
-        if not plan["topics"] and missing and not cues and not has_craft:
+        if not hit and not plan["topics"] and missing and not cues and not has_craft:
             continue
-        if "appeal" in plan["keys"] and percentile is None:
+        if not hit and "appeal" in plan["keys"] and percentile is None:
             continue
         weights = _vector(tf,df,len(candidates))
         similarity = sum(weights.get(w,0)*v for w,v in vector.items())
@@ -231,9 +237,13 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
         score = (policy["evidence"]*len(verified) + policy["cue"]*len(cues) + policy["similarity"]*similarity
                  + policy["title"]*title_hits + policy["heat"]*(percentile or 0) + policy["freshness"]*freshness)
         reasons = (["主题匹配“"+"、".join(plan["topics"])+"”"] if plan["topics"] else []) + verified + cues
+        if hit:
+            reasons = [f"平台网页搜索第 {hit['position']} 条候选"] + verified + cues
+            if plan["recent"] and not published:
+                reasons.append("发布时间待核对")
         if percentile is not None:
             reasons.append(f"互动量在本站同平台 {len(pool)} 条样本中处于第 {percentile*100:.1f} 百分位")
-        if "appeal" in plan["keys"] and not hot:
+        if "appeal" in plan["keys"] and percentile is not None and not hot:
             reasons.append(f"暂未达到高互动标准（至少 {minimum} 条样本且非零互动达到第 {threshold:g} 百分位）")
         if missing:
             reasons.append("需查看原片核实"+"、".join(missing))
@@ -241,12 +251,16 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None):
         card.update(reason="。".join(reasons) or "可查看原片和对应的采集记录", matched=plan["topics"]+verified+cues,
                     status="candidate" if missing or not verified or ("appeal" in plan["keys"] and not hot) else "verified", suggested_boxes=boxes)
         heat_first = "appeal" in plan["keys"]
-        order = (-int(has_craft),-int(hot and heat_first),-(percentile if heat_first else 0),-len(cues),
+        order = (-int(has_craft),-int(bool(hit)),-int(hot and heat_first),-((percentile or 0) if heat_first else 0),-len(cues),
                  -score,-card["observed_at"],card["content_id"])
+        if watched:
+            order=(-watch["started_at"],card["content_id"])
         results.append((order,card))
     results.sort(key=lambda pair:pair[0])
-    note = f"按实际发布时间筛选近 {plan['days']} 天。" if plan["days"] else ""
+    note = f"近 {plan['days']} 天，网页候选缺发布时间时单独标注。" if plan["days"] else ""
     note += ("按需求匹配度、可核验证据、同平台互动和时效排序。文字线索需查看原片确认。"
              if results else "当前视频库没有匹配结果，可立即搜集或放宽需求。")
+    if watched:
+        note="按最近提交顺序排列，展开可查看状态、分段画面和拆解证据。" if results else "还没有观片任务。"
     return {"query":query, "items":[r for _,r in results[:policy["limit"]]], "total":len(results),
             "intent":plan,"notice":note}
