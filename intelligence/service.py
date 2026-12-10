@@ -179,6 +179,42 @@ class Handler(BaseHTTPRequestHandler):
     def key_role(self,value):
         return next((r for r,k in self.server.keys.items() if isinstance(value,str) and value.isascii() and hmac.compare_digest(k,value)),None)
 
+    def send_media(self,file,ctype):
+        import re
+        size=file.stat().st_size
+        start,end,status=0,size-1,200
+        header=self.headers.get("Range")
+        if header:
+            match=re.fullmatch(r"bytes=(\d*)-(\d*)",header)
+            if not match or not any(match.groups()):
+                return self.send(416,{"error":"无效媒体字节区间"},extra={"Content-Range":f"bytes */{size}"})
+            left,right=match.groups()
+            start=int(left) if left else max(0,size-int(right))
+            end=min(size-1,int(right)) if left and right else size-1
+            if start>end or start>=size:
+                return self.send(416,{"error":"媒体区间越界"},extra={"Content-Range":f"bytes */{size}"})
+            status=206
+        self.send_response(status)
+        self.send_header("Content-Type",ctype)
+        self.send_header("Content-Length",str(end-start+1))
+        self.send_header("Accept-Ranges","bytes")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Disposition",('attachment' if file.suffix in ('.zip','.txt','.srt') else 'inline')+f'; filename="{file.name}"')
+        if status==206:
+            self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with file.open("rb") as source:
+            source.seek(start)
+            remaining=end-start+1
+            while remaining:
+                chunk=source.read(min(65536,remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining-=len(chunk)
+
     def dispatch(self):
         port=self.server.server_port
         allowed={f"127.0.0.1:{port}",f"localhost:{port}"}
@@ -196,6 +232,8 @@ class Handler(BaseHTTPRequestHandler):
                 or site not in (None,'same-origin',*(() if path.startswith('/api/') else ('none',)))):
             return self.send(401 if method=='GET' and not self.role() else 403,{"error":"仅允许本机同源直连请求"})
         if not path.startswith("/api/"):
+            if method=="GET" and path=="/favicon.ico":
+                return self.send(204,b"","image/x-icon")
             if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js","/reference_search.js","/reference_search.css","/reference_shelves.js","/news_workspace.js","/news_workspace.css"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
@@ -247,6 +285,18 @@ class Handler(BaseHTTPRequestHandler):
             data["client"]=browser_client
         if not role:
             return self.send(401,{"error":"请使用本机访问密钥登录"})
+        if path.startswith("/api/fusion/media/"):
+            if method!="GET" or parts.query:
+                raise LookupError()
+            from . import fusion_media
+            pieces=path[len("/api/fusion/media/"):].split("/")
+            if len(pieces)!=2:
+                raise ValueError("媒体路径无效")
+            file=fusion_media.safe_file(self.server.store,*pieces)
+            with self.server.store.connect() as c:
+                if not c.execute("SELECT 1 FROM ops_original_project WHERE id=?",(pieces[0],)).fetchone():
+                    raise LookupError()
+            return self.send_media(file,fusion_media.MEDIA_TYPES[file.suffix])
         if path=="/api/logout" and method=="POST":
             cookies=SimpleCookie()
             cookies.load(self.headers.get("Cookie",""))
@@ -586,6 +636,8 @@ class Handler(BaseHTTPRequestHandler):
                     jobs.review(c,tid,catalog.flag(data["approve"]))
                     return {"saved":True}
                 if bits[3]=="retry":
+                    if c.execute("SELECT 1 FROM tasks WHERE id=? AND kind='fusion_director'",(tid,)).fetchone():
+                        raise ValueError("编导调用必须从原创项目核对版本与预算后发起，不能通过通用任务重试")
                     return {"id":jobs.retry(c,tid)}
                 if bits[3]=="draft":
                     if row["kind"] not in jobs.GEN or row["state"] in ("running","queued","success","rejected"):
