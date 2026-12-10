@@ -343,19 +343,9 @@ try{
   await tab('Page.addScriptToEvaluateOnNewDocument',{source:'window.cspViolations=[];document.addEventListener("securitypolicyviolation",e=>window.cspViolations.push(e.violatedDirective));'});
   for(const width of [1440,390]){
     await tab('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<700});widths.push(width);
-    await navigate('styleReference');await ready('.ref-swatch rect');
-    assert(await run(()=>[...document.querySelectorAll('.ref-swatch rect')].every(r=>/^#[0-9A-F]{6}$/i.test(r.getAttribute('fill')))));
-    assert(await run(()=>!document.querySelector('.ref-quant-preview [style]')));await noOverflow('style '+width);
-    assert.deepEqual(await run(()=>window.cspViolations),[]);
-    for(const hash of ['motionRef','structureReference','hotspotReference','manualLibrary']){
-      await navigate(hash);await ready(hash==='manualLibrary'?'.manual-card':'[data-reference-shelf] tbody tr');
-      await noOverflow(hash+' '+width);
-      if(hash==='motionRef')assert(await run(()=>document.querySelector('.ref-quant-preview')?.textContent.includes('ASD')));
-      if(hash==='structureReference')assert(await run(()=>!!document.querySelector('.ref-quant-tags .ops-tag')));
-    }
-    await navigate(width===1440?'hotspotReference':'manualLibrary');await ready(width===1440?'[data-reference-shelf="hotspot"]':'[data-local="start-project"]');
-    if(width===1440)await run(()=>[...document.querySelectorAll('[data-reference-save]')].find(b=>JSON.parse(b.dataset.referenceSave).destination==='new_project').click());
-    else await click('[data-local="start-project"]');
+    await navigate('manualLibrary');await ready('.manual-card [data-local="start-project"]');
+    await noOverflow('manualLibrary '+width);
+    await click('[data-local="start-project"]');
     await ready('.ref-save-dialog [name="new_title"]');
     assert.equal(await run(()=>document.querySelector('.ref-save-form').elements.destination.value),'new_project');
     assert(await run(()=>document.querySelector('[name="auto_fill"]').checked));await noOverflow('new_project '+width);
@@ -367,6 +357,12 @@ try{
     if(width===390){await until(()=>run(()=>document.querySelector('.ref-error')?.textContent.includes('创建响应中断')),'lost response');await click('.ref-save-dialog [type="submit"]');}
     await until(()=>run(()=>location.hash==='#fusion'&&!document.querySelector('.ref-save-dialog')),'created '+width);
     await until(()=>run(w=>document.querySelector('.original-detail h2')?.textContent==='量化原创 Chrome '+w,width),'opened project '+width);
+    await ready('.original-slot-style svg rect');
+    assert(await run(()=>[...document.querySelectorAll('.original-slot-style svg rect')].every(r=>/^#[0-9A-F]{6}$/i.test(r.getAttribute('fill')))));
+    assert(await run(()=>!document.querySelector('.original-reference-grid [style]')));
+    assert(await run(()=>document.querySelector('[data-fusion-quant="motion"]')?.textContent.includes('平均镜头')));
+    assert(await run(()=>!!document.querySelector('[data-fusion-quant="structure"] .ops-tag')));
+    await noOverflow('fusion '+width);
     const created=await run(async()=>{const id=document.querySelector('.original-card.is-selected [data-local="project-open"]').dataset.key;const response=await api('ops/fusion?project_id='+encodeURIComponent(id));return (response.data||response).project;});
     assert.equal(await run(()=>sessionStorage.getItem('open_original_project_id')),null);
     assert.equal(created.title,'量化原创 Chrome '+width);assert.equal(created.duration_seconds,30);

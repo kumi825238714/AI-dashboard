@@ -222,7 +222,7 @@ try {
       await tab('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await tab('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       assert(await run(()=>!document.body.classList.contains('rail-open')&&document.activeElement.id==='ops-menu'),'Escape 未收起抽屉或恢复焦点');
-      for(const name of ['overview','centerAI','news','videoStructures','manualLibrary','fusion','hotspotReference','topics','seedance','production','editPlan','shootPlan','retrospective','ownAccounts','adPotential','tasks','keywords','governance']){
+      for(const name of ['overview','centerAI','news','videoStructures','manualLibrary','fusion','topics','seedance','production','editPlan','shootPlan','retrospective','ownAccounts','adPotential','tasks','keywords','governance']){
         await nav(name);
         assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
           !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
@@ -277,7 +277,7 @@ try {
     await nav('overview');return {verifiedModels:models};
   },{reader:true});
   await stage('全部历史路由、唯一归属、顶部子标签及刷新复核',async()=>{
-    for(const retired of ['scripts','structureTemplates','originalScripts','scriptHistory','scriptFavorites']){
+    for(const retired of ['scripts','structureTemplates','originalScripts','scriptHistory','scriptFavorites','hotspotReference','structureReference','motionRef','styleReference']){
       await tab('Page.navigate',{url:origin.href+'#'+retired});
       await reload();
       await until('旧入口回到总览 '+retired,()=>run(()=>location.hash==='#overview'&&
@@ -293,9 +293,6 @@ try {
         await ready('#ref-results h2');
         assert.match(await textOf('#ref-results h2'),/^推荐视频/);
         assert.equal(await run(()=>document.querySelectorAll('.ref-examples [data-ref="example"]').length),5);
-      }
-      if(['hotspotReference','motionRef','structureReference','styleReference'].includes(key)){
-        await ready('[data-reference-shelf] a[href="#videoSearch"]');
       }
       if(key==='scriptAnalysis'||key==='frameAnalysis'){
         assert.equal(await textOf('#workspace h2'),'已保存结构报告');
@@ -383,8 +380,8 @@ try {
         await writeFile(screenshotPath+'.references.png',Buffer.from(image.data,'base64'),{mode:0o600});
       }
     }
-    assert(await run(()=>['hotspotReference','motionRef','structureReference','styleReference','manualLibrary']
-      .every(hash=>document.querySelector('#ref-boxes a[href="#'+hash+'"]'))));
+    assert(await run(()=>['manualLibrary','fusion'].every(hash=>document.querySelector('#ref-boxes a[href="#'+hash+'"]'))&&
+      ['hotspot','motion','structure','style'].every(box=>document.querySelector('#ref-boxes [data-box="'+box+'"]'))));
     await nav('overview');return {count};
   },{reader:true});
   await stage('各平台独立前20与五种排序',async()=>{

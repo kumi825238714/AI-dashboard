@@ -145,10 +145,11 @@ window.addEventListener('load',async()=>{
     const saved=writes.filter(w=>w.url==='/api/references/manual');assert(saved.length===1&&saved[0].body.boxes.length===2&&saved[0].body.manual,'单次原子多框保存及防重');
     assert(saved[0].body.project_id===cfg.project,'同一请求原子绑定项目');
     const fusion=await api('ops/fusion?project_id='+cfg.project);assert((fusion.data||fusion).project.references.motion,'项目中可读冻结参考');
-    await nav('motionRef','[data-reference-shelf="motion"]');await until(()=>document.querySelector('[data-sync]'),'动效货架');
-    assert(document.querySelector('[data-reference-shelf]').textContent.includes('1–4 秒'),'时间段标签');
-    assert(!document.querySelector('[data-reference-shelf] img[src="x"]'),'备注安全转义');
-    document.querySelector('[data-sync]').click();await until(()=>writes.some(w=>w.body.action==='sync'),'同步按钮');
+    assert((fusion.data||fusion).project.references.motion.clip_start_sec===1&&(fusion.data||fusion).project.references.motion.clip_end_sec===4,'时间段保存');
+    await nav('manualLibrary','.manual-card');
+    assert(document.querySelector('.manual-card').textContent.includes('<img src=x>人工备注')&&!document.querySelector('.manual-card img[src="x"]'),'备注安全转义');
+    await api('references/boxes','POST',{action:'sync',box:'motion',content_id:cfg.cid});
+    assert(writes.some(w=>w.body.action==='sync'),'同步接口');
     const article=await ReferenceShelves.openSaveModal({content_id:cfg.cid,carrier_type:'article',duration_seconds:20});
     assert(article.querySelector('[value="hotspot"]').checked&&article.querySelector('[value="motion"]').disabled,'资讯维度锁定');close();
     const modal=await ReferenceShelves.openSaveModal({content_id:cfg.cid,carrier_type:'video',duration_seconds:20});f=modal.querySelector('form');

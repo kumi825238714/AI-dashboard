@@ -2,7 +2,7 @@
   "sections": [
     ["热点与同行情报", ["各平台热点榜", "同行账号监控", "行业与官方资讯"]],
     ["视频搜索与拆解", ["智能寻找参考视频", "爆款结构拆解库"]],
-    ["热点转原创", ["手动保存库", "原创视频项目工作区", "热点选题与公司课程", "四维参考素材池"]],
+    ["热点转原创", ["手动保存库", "原创视频项目工作区", "热点选题与公司课程"]],
     ["视频生产交付", ["Seedance 导演工作台", "剪映与真人拍摄方案", "配音与音频管理"]],
     ["账号复盘与投流", ["自有账号与趋势预测", "发布表现与内容复盘", "智能投流与经营 ROI"]],
     ["后台与采集配置", ["任务与算力账单", "关键词与采集设置", "数据治理与评分评估"]]
@@ -40,10 +40,6 @@
     "fusion": ["fusion", "AI 融合创作"],
     "topicAgent": ["topicAgent", "热点转原创选题 Agent"],
     "topics": ["topicAgent", "原创选题"],
-    "hotspotReference": ["hotspotReference", "热点参考"],
-    "structureReference": ["hotspotReference", "视频结构参考"],
-    "motionRef": ["hotspotReference", "动效参考"],
-    "styleReference": ["hotspotReference", "视觉风格参考"],
     "seedance": ["seedance", "Seedance 工作台"],
     "production": ["seedance", "视频生产管理"],
     "videoGeneration": ["seedance", "AI 视频生成", "seedance"],

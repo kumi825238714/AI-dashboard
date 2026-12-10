@@ -220,7 +220,7 @@ const cp=require('child_process');
    }
    await evaluate('document.querySelector(\'[data-agent-action="tab"][data-id="reports"]\').click()');
    await wait('!!document.querySelector("#agent-filters")');
-   for(const route of ['frameAnalysis','scriptAnalysis','structureReference','styleReference']){
+   for(const route of ['frameAnalysis','scriptAnalysis']){
     await evaluate('location.hash='+JSON.stringify(route));
     await wait('document.querySelector(\'[data-agent-action="tab"][data-id="reports"]\')?.getAttribute("aria-pressed")==="true"');
    }

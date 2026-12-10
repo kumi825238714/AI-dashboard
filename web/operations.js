@@ -55,7 +55,6 @@ window.LocalOps=(()=>{
       state.data=data;
       const [actions,body]=pages.get(key).render(state);
       root.innerHTML='<div class="local-page">'+intro(title,actions||"")+body+'</div>';
-      await window.ReferenceShelves?.render(root.firstElementChild,key);
     }catch(e){
       if(ticket===seq&&S.page==="localOps")root.innerHTML=intro(title)+`<p role="alert" class="error">读取失败 · ${esc(e.message)}</p>`+button("重试","refresh");
     }

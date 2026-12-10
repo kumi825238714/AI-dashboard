@@ -132,7 +132,7 @@ window.addEventListener("load",async()=>{
     assert(writes.length===2&&writes[0].snapshot_id===5&&one(".ref-save-note").textContent.includes("暂时不可用"),"多选与防重");
     assert(one('.ref-options [value="motion"]').disabled&&!btn("save").disabled,"成功和失败分开处理");
     btn("save").click();await tick();
-    assert(writes.length===3&&writes.at(-1).box==="style"&&one('a[href="#styleReference"] b').textContent==="1","只重试失败框");
+    assert(writes.length===3&&writes.at(-1).box==="style"&&one('[data-box="style"] b').textContent==="1","只重试失败框");
     btn("toggle").click();await tick();
     assert(writes.at(-1).enabled&&btn("toggle").ariaChecked==="true","小时开关");
     btn("collect").click();await tick();assert(btn("collect").disabled,"采集中");

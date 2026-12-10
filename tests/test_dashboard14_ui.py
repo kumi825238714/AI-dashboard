@@ -97,7 +97,7 @@ window.addEventListener('load',async()=>{
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
     const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
-    check(groups.length===6 && groups.slice(0,-1).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===15,'分组和子菜单');
+    check(groups.length===6 && groups.slice(0,-1).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===14,'分组和子菜单');
     check(one('#nav > a').hash==='#overview'&&!groups.at(-1).open&&groups.at(-1).classList.contains('ops-nav-tail'),'置顶总览和折叠后台');
     check(groups.map(g=>g.querySelector('.ops-nav-label').textContent).join('|')==='热点与同行情报|视频搜索与拆解|热点转原创|视频生产交付|账号复盘与投流|后台与采集配置','业务分组顺序');
     check(one('#ops-subviews').children.length===9&&one('#ops-subviews [aria-current="page"]').hash==='#overview','总览趋势胶囊');

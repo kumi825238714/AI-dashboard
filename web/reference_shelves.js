@@ -1,9 +1,6 @@
 "use strict";
 window.ReferenceShelves=(()=>{
-  const shelves={hotspotReference:["hotspot","热点"],motionRef:["motion","动效"],structureReference:["structure","视频结构"],styleReference:["style","视觉风格"]};
   const labels={hotspot:"热点参考",structure:"视频结构参考",motion:"动效参考",style:"视觉风格参考"};
-  const fields={core_facts:"核心事实摘要",controversy_or_contrast:"争议或反差",learner_questions:"真实学员提问",target_audience:"目标受众",course_direction:"潜在课程方向",hook_first_3s:"前 3 秒钩子",narrative_stages:"叙事阶段",segment_timing:"段落时长与占比",spoken_pacing:"口播节奏",ending_interaction:"结尾互动",lead_capture:"留资设计",cut_frequency:"切点与变化频率",camera_composition:"运镜与构图切换",emphasis_timing:"花字与高亮时机",optical_measurement:"授权光学测量",frame_layout:"画幅与分屏排版",palette:"主色调",lighting:"光影基调",continuity:"人物与场景连续性",director_parameters:"导演参数建议"};
-  Object.assign(fields,{quant_motion:"像素节奏量化",quant_style:"配色与光影量化",beat_sheet:"结构节拍",buyer_modeling:"买方痛点与合规边界"});
   function button(target,label="保存到热点转原创"){
     const compact={};
     for(const k of ["event_id","content_id","snapshot_id","script_id","script_version","report_id","carrier_type","duration_seconds","title","clip_start_sec","clip_end_sec","reason","query","boxes","quick_save","destination"])if(target[k]!=null)compact[k]=target[k];
@@ -123,20 +120,6 @@ window.ReferenceShelves=(()=>{
     }catch(err){dialog.querySelector('[role="status"]').textContent="无法打开归集面板："+err.message;}
     return dialog;
   }
-  function readable(value){
-    if(typeof value==="string")return value;
-    if(Array.isArray(value))return value.map(readable).join("\n");
-    if(value?.start_sec!=null)return `${value.start_sec}–${value.end_sec} 秒${Number.isFinite(value.ratio)?` · ${(value.ratio*100).toFixed(1)}%`:""} · ${value.stage||value.summary||"观片分段"}`;
-    if(value?.question)return `${value.question}\n来源：${value.url||value.source_url||"待核验"}`;
-    if(value?.guidance)return value.guidance;
-    return JSON.stringify(value,null,2);
-  }
-  function elementsHTML(extracted){
-    return Object.entries(fields).filter(([key])=>Object.hasOwn(extracted,key)).map(([key,label])=>{
-      const item=extracted[key],observed=item&&(!Object.hasOwn(item,"status")||item.status!=="pending");
-      return `<div class="ref-element"><dt>${label}</dt><dd>${observed?`<pre>${esc(readable(item.value??item))}</pre>`:"待核验 · 暂无证据"}${item?.scope?`<small>${esc(item.scope)}</small>`:""}${item?.evidence?.length?`<details><summary>对应证据</summary><pre>${esc(readable(item.evidence))}</pre></details>`:""}</dd></div>`;
-    }).join("");
-  }
   function quantHTML(extracted={}){
     const style=extracted.quant_style,motion=extracted.quant_motion,beats=extracted.beat_sheet;
     let html="";
@@ -151,31 +134,6 @@ window.ReferenceShelves=(()=>{
     if(beats?.status==="observed")html+=`<div class="ref-quant-tags">${(beats.beats||[]).map(b=>`<span class="ops-tag">${esc(b.stage)}${Number.isFinite(b.ratio)?` ${(b.ratio*100).toFixed(0)}%`:" · 时间待核验"}</span>`).join("")}</div>`;
     return html?`<div class="ref-quant-preview">${html}</div>`:"";
   }
-  async function render(root,key){
-    if(!Object.hasOwn(shelves,key))return;root.querySelector("[data-reference-shelf]")?.remove();
-    const [box,label]=shelves[key],shelf=document.createElement("section");shelf.dataset.referenceShelf=box;shelf.className="ops-panel ref-shelf";
-    const header=root.querySelector(".ops-intro,.intro,h1");if(header)header.after(shelf);else root.prepend(shelf);
-    async function load(){
-      try{
-        const rows=(await api("references/boxes"))[box];if(!shelf.isConnected||location.hash!=="#"+key)return;
-        shelf.innerHTML=`<div class="ops-panel-head"><h2>已保存的${label}参考 · ${rows.length}</h2><div class="actions"><a href="#videoSearch">寻找视频</a><a href="#fusion">前往原创项目创作</a></div></div>`+
-          table(["作品与来源","重点时间段 / 借鉴备注","结构化要素与边界","保存时间","管理"],rows.map((r,i)=>[
-            `${link(r.title||"查看来源",r.original_url)}<div class="muted">${esc(names[r.platform]||r.platform)} · ${esc(r.carrier_type||"video")}${r.script_version?` · 脚本 v${esc(r.script_version)}`:""}</div>`,
-            `${r.clip_start_sec!=null?`<span class="ops-tag">${esc(r.clip_start_sec)}–${esc(r.clip_end_sec)} 秒</span>`:"全片 / 全文"}<p>${esc(r.reason||r.query||"暂无备注")}</p>`,
-            `${quantHTML(r.extracted)}<details><summary>${r.status==="observed"?"有证据":"待核验"} · 快照 ${esc(r.snapshot_id)}</summary><dl class="ref-elements">${elementsHTML(r.extracted||{})}</dl><p>${esc(r.extracted?.compliance||"仅参考已核验部分，自行创作并核对权利。")}</p><small>${esc(r.extracted?.note_scope)}</small></details>`,
-            esc(when(r.saved_at)),`<div class="ref-shelf-actions">${button({...r,boxes:[box]})}${box==="hotspot"?button({...r,boxes:[box],destination:"new_project"},"以此启动原创项目"):""}<button type="button" data-sync="${i}" ${canWrite()?"":"disabled"}>同步最新拆解</button><button type="button" data-unsave="${i}" ${canWrite()?"":"disabled"}>移除</button><a href="#fusion">前往创作</a></div>`
-          ]),"从榜单、详情或视频拆解保存参考后，即可在这里查看。");
-        shelf.onclick=async e=>{
-          const b=e.target.closest("[data-unsave],[data-sync]");if(!b||b.disabled)return;
-          const sync=b.hasAttribute("data-sync"),item=rows[Number(sync?b.dataset.sync:b.dataset.unsave)];
-          if(!sync&&!confirm("从"+label+"参考中移除《"+(item.title||"此内容")+"》？"))return;b.disabled=true;
-          try{await api("references/boxes","POST",{action:sync?"sync":"remove",box,content_id:item.content_id,...(sync?{}:{snapshot_id:item.snapshot_id})});await load();}
-          catch(err){b.disabled=false;toast(err.message);}
-        };
-      }catch(err){shelf.textContent="读取已保存的参考失败 · "+err.message;}
-    }
-    return load();
-  }
   document.addEventListener("click",async e=>{const b=e.target.closest("[data-reference-save]");if(!b||b.disabled)return;e.preventDefault();
     try{const target=JSON.parse(b.dataset.referenceSave);
       if(target.quick_save&&target.carrier_type==="article"&&target.destination!=="new_project"){
@@ -188,5 +146,5 @@ window.ReferenceShelves=(()=>{
       }else await openSaveModal(target);
     }catch(err){toast(err.message);}finally{b.disabled=false;}
   });
-  return {render,openSaveModal,button,requireRole,quantHTML};
+  return {openSaveModal,button,requireRole,quantHTML};
 })();

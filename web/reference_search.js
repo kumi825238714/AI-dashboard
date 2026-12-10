@@ -1,8 +1,8 @@
 (function referenceSearch(){
 "use strict";
 const boxes=[
-  ["hotspot","热点参考","hotspotReference"],["motion","动效参考","motionRef"],
-  ["structure","视频结构参考","structureReference"],["style","视觉风格参考","styleReference"]
+  ["hotspot","热点参考"],["motion","动效参考"],
+  ["structure","视频结构参考"],["style","视觉风格参考"]
 ];
 const examples=[
   ["AI教培动效","帮我找最近动效出色的AI教培实操视频"],
@@ -211,8 +211,8 @@ async function saveCredential(s,remove){
   finally{if(active(s)){s.credentialBusy=false;Array.from(f.elements).forEach(el=>el.disabled=false);}}
 }
 function paintBoxes(s){
-  s.find("#ref-boxes").innerHTML=`<strong>热点转原创</strong>${s.status?.manual_count!=null||window.ReferenceShelves?`<a class="ref-manual-link" href="#manualLibrary">手动保存库 <b>${esc(s.status?.manual_count??"—")}</b></a>`:""}${boxes.map(([key,name,hash])=>
-    `<a href="#${hash}">${name} <b>${s.saved?s.saved[key].size:"—"}</b></a>`).join("")}
+  s.find("#ref-boxes").innerHTML=`<strong>热点转原创</strong>${s.status?.manual_count!=null||window.ReferenceShelves?`<a class="ref-manual-link" href="#manualLibrary">手动保存库 <b>${esc(s.status?.manual_count??"—")}</b></a>`:""}<a href="#fusion">原创视频项目工作区</a>${boxes.map(([key,name])=>
+    `<span class="ref-box-count" data-box="${key}">${name} <b>${s.saved?s.saved[key].size:"—"}</b></span>`).join("")}
     ${s.boxError?`<span class="ref-error">参考框读取失败 · ${esc(s.boxError)}</span>${button("retry-boxes","重试")}`:""}`;
 }
 async function readBoxes(s){

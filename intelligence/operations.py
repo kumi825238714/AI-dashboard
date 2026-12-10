@@ -7,7 +7,7 @@ MODULES = {
     ops_accounts: ('ownAccounts', 'accountForecast'),
     ops_plans: ('editPlan', 'shootPlan'),
     ops_takes: ('takes',),
-    ops_fusion: ('motionRef', 'fusion'),
+    ops_fusion: ('fusion',),
     ops_audio: ('voiceAnalysis', 'musicAnalysis'),
     ops_optics: ('motion', 'lighting'),
     ops_industry: ('industries',),

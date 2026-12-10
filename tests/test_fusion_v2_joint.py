@@ -159,8 +159,8 @@ const {chromium}=require(process.argv[2]);
  }
  const mutations=()=>requests.filter(r=>r.url===base+'/api/ops/fusion').map(r=>r.body);
  try{
-  await page.goto(base+'/#hotspotReference');
-  await page.locator('[data-reference-shelf=hotspot]').waitFor();
+  await page.goto(base+'/#manualLibrary');
+  await page.locator('.local-page').waitFor();
   const first=await create('联合验收 · 自动配方',true);
   await cards(await project(first));
   let before=requests.filter(r=>r.url.endsWith('/references/auto-fill')).length;

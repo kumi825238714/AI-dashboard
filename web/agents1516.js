@@ -14,9 +14,7 @@ const topicState={tab:"candidates",pool:"eligible",q:"",page:1,courses:[],batch:
 const structState={tab:"workflow",platform:"",q:"",page:1};
 const reportViews={
  frameAnalysis:{keys:["cover","visual_frequency","visual_contrast","people","emotion"]},
- scriptAnalysis:{keys:["opening","knowledge","narrative","ending","interaction","acquisition","follow"]},
- styleReference:{keys:["cover","visual_contrast"]},
- structureReference:{section:"adaptation"}
+ scriptAnalysis:{keys:["opening","knowledge","narrative","ending","interaction","acquisition","follow"]}
 };
 function selectTab(page,tab){
  if(!tab){if(page==="videoStructures"&&location.hash==="#videoStructures")structState.tab="workflow";return;}
@@ -166,7 +164,7 @@ async function show(page){
  const seq=++epoch,root=$("#workspace");
  if(root.dataset.agentView!==page||!root.querySelector(".agent-tabs"))root.innerHTML=ProgressUI.loading("内容生产数据");
  root.dataset.agentView=page;
- try{const content=await (page==="topicAgent"?topicPage():structurePage());if(seq===epoch&&S.page===page){root.innerHTML=content;await window.ReferenceShelves?.render(root,location.hash.slice(1));}}
+ try{const content=await (page==="topicAgent"?topicPage():structurePage());if(seq===epoch&&S.page===page){root.innerHTML=content;}}
  catch(e){if(seq===epoch&&S.page===page)root.innerHTML=blank("读取失败："+e.message)+button("重新读取","reload");}
 }
 function clear(){epoch++;reportEpoch++;Object.assign(topicState,{tab:"candidates",pool:"eligible",q:"",page:1,courses:[],batch:""});Object.assign(structState,{tab:"workflow",q:"",platform:"",page:1});studio.project=null;studio.id="";studio.dirty=false;}

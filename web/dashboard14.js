@@ -14,9 +14,7 @@ const shortcuts=new Map([
     ["manualLibrary","手动保存库","localOps"],
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"],
-    ["hotspotReference","热点参考","topicAgent","","candidates"],["motionRef","动效参考","localOps"],
-    ["structureReference","视频结构参考","videoStructures","结构库","reports"],
-    ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"],
+    ["fusion","AI 融合创作","localOps"],
     ["videoGeneration","AI 视频生成","seedance","仅提示词"],["editPlan","剪映制作方案","localOps"],["shootPlan","真人拍摄方案","localOps"],["takes","音频与配音管理","localOps"],
     ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"],
     ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]
@@ -36,8 +34,7 @@ const sections=[
   ["热点转原创",[
     ["manualLibrary","手动保存库"],
     ["fusion","原创视频项目工作区"],
-    ["topicAgent","热点选题与公司课程",[["topicAgent","热点选题与公司课程"],["topics","原创选题记录"]]],
-    ["hotspotReference","四维参考素材池",[["hotspotReference","热点参考"],["structureReference","视频结构参考"],["motionRef","动效参考"],["styleReference","视觉风格参考"]]]]],
+    ["topicAgent","热点选题与公司课程",[["topicAgent","热点选题与公司课程"],["topics","原创选题记录"]]]]],
   ["视频生产交付",[
     ["seedance","Seedance 导演工作台",[["seedance","Seedance 工作台"],["production","生产排期管理"]]],
     ["editPlan","剪映与真人拍摄方案",[["editPlan","剪映制作方案"],["shootPlan","真人拍摄方案"]]],

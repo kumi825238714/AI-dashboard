@@ -53,8 +53,6 @@ def motion_rule(row):
 
 def read(c,page,query,role):
     samples=[motion_rule(r) for r in c.execute("SELECT * FROM ops_optics ORDER BY created_at DESC")]
-    if page=="motionRef":
-        return paged([s for s in samples if query.get("q","").casefold() in s["title"].casefold()],query)
     topics=[{k:r.get(k) for k in ("id","version","event_id","title","core_point")}
             for r in production.queue(c)["topics"] if r["current"] and r["state"]!="rejected"]
     reports=[dict(r) for r in c.execute("""SELECT id,json_extract(payload,'$.title') title

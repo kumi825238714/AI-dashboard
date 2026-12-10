@@ -104,12 +104,11 @@ class OperationsTest(unittest.TestCase):
           await submit({source:"隔离合成测试画面",confirm:true});
           check(text().includes("最大相邻帧差"),"动效");
           await go("lighting");check(text().includes("平均亮度"),"光影");
-          await go("motionRef");check(text().includes("隔离样本"),"动效参考");
         """.replace("SAMPLE",encoded))
         self.assertEqual(self.call("motion")["total"],1)
 
     def test_retired_script_endpoints_are_not_found(self):
-        for key in ("scriptLibrary", "scripts", "scriptFavorites"):
+        for key in ("scriptLibrary", "scripts", "scriptFavorites", "motionRef"):
             for body in (None, {}):
                 with self.subTest(page=key, body=body), self.assertRaises(HTTPError) as missing:
                     self.call(key, body)
