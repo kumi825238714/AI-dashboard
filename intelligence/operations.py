@@ -57,6 +57,8 @@ def handle(store, method, path, query, data, role):
         raise PermissionError("当前角色无权修改这些记录")
     if query:
         raise ValueError("写入参数请使用 JSON")
+    if module is ops_fusion and page == "fusion" and hasattr(module, "handle_store"):
+        return module.handle_store(store, page, data, role)
     with store.tx() as c:
         result = module.write(c, page, data, role)
         c.execute("INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)",

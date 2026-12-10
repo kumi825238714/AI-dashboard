@@ -72,6 +72,31 @@
  const area=(label,name,value="",attrs="")=>`<label>${esc(label)}<textarea name="${esc(name)}" rows="3" ${attrs}>${esc(value)}</textarea></label>`;
  const json=v=>`<pre>${esc(JSON.stringify(v,null,2))}</pre>`;
  const controls=html=>`<div class="original-actions">${html}</div>`;
+ const engine=()=>localStorage.getItem("fusion_engine")==="local_rules"?"local_rules":"llm";
+ const provider=()=>localStorage.getItem("fusion_provider")||"codex";
+ const hookIndex=p=>Number(localStorage.getItem("fusion_hook_"+p.id)||p.script?.hook_index||0);
+ function modeBar(d){
+   return `<section class="fusion-mode-bar" aria-label="编导引擎切换"><div><strong>${engine()==="llm"?"智能编导模式 v2":"经典规则模式 v1"}</strong>${hint(engine()==="llm"?"大模型 + 语音测时 + 剪映 / 样片直出。失败保留历史并回退经典规则。":"纯本地确定性模板；人工编辑、历史与导出继续可用。")}</div>`+
+     controls(button(engine()==="llm"?"一键退回经典规则 v1":"启用智能编导 v2","project-engine","",engine()==="llm"?"":"primary")+
+     button("选择编导模型","project-provider")+button("管理公司课程库","project-courses"))+`<span class="ops-tag">${esc(provider())} · ${(d.providers||[]).find(v=>v.id===provider())?.configured?"已配置":"未就绪，将使用经典规则"}</span></section>`;
+ }
+ function hooks(p){
+   if(!p.brief?.hook_variants)return "";
+   return `<section class="fusion-hooks"><h3>3 版黄金钩子</h3>${hint("选择后用于下一次生成；已有脚本时保存首镜新版本。旧版本完整保留。")}${p.brief.hook_variants.map((h,i)=>`<article class="${hookIndex(p)===i?"is-selected":""}"><strong>${esc(h.style)}</strong><p>${esc(h.opening_line)}</p>${hint(h.opening_visual)}${canWrite()?button(hookIndex(p)===i?"已选钩子":"选用此钩子","project-hook",i):""}</article>`).join("")}</section>`;
+ }
+ function mediaView(p){
+   const a=p.artifacts||{},current=x=>x&&x.script_version===p.script_version&&x.storyboard_version===p.storyboard?.version;
+   return (p.script?.audio_url?`<section class="fusion-player"><h3>整片中文 TTS 试读</h3><audio controls preload="metadata" src="${esc(p.script.audio_url)}"></audio>${hint(p.script.timing_scope)}</section>`:"")+
+     (current(a.animatic)?`<section class="fusion-player"><h3>动态分镜预演样片</h3><video controls preload="metadata" playsinline src="${esc(a.animatic.url)}"></video>${hint(a.animatic.scope)}${a.animatic.renderer!=="coretext_chinese"?hint("当前环境使用几何卡片兜底，请打开视频字幕轨查看中文。"):""}</section>`:"")+
+     controls([a.jianying_bundle,a.hypit_bundle].filter(current).map(x=>`<a class="fusion-download" href="${esc(x.url)}" download>${esc(x.name)}</a>${hint(x.note||x.scope)}`).join(""));
+ }
+ function scriptTools(p,writable){
+   if(!p.script)return "";
+   const labels={hook:"前 3 秒钩子",naturalness:"口播自然度",fusion:"四维融合",practicality:"实操获得感",safety:"合规安全"};
+   return controls(button("打开全屏提词器","project-teleprompter")+(writable?button("本机中文 TTS 试读测时","project-tts"):""))+mediaView(p)+hooks(p)+
+     (p.script.quality_check?`<section class="fusion-quality"><h3>PDERR 五维自评 · ${esc(p.script.quality_check.total)} / 100</h3>${Object.entries(labels).map(([k,v])=>`<label>${v} ${esc(p.script.quality_check[k])}<progress value="${Number(p.script.quality_check[k])}" max="100"></progress></label>`).join("")}${hint(p.script.quality_check.scope)}${hint(p.script.quality_check.suggestions.join("；"))}</section>`:"")+
+     `<div class="fusion-shot-tools">${p.script.shots.map(s=>`<article class="${s.timing?.over_budget_ms>0?"fusion-over-budget":""}"><strong>${esc(s.shot_id)} · ${esc(s.role)}</strong>${s.timing?.measured?hint(`实测 ${s.timing.measured_ms} ms / 预算 ${s.timing.budget_ms} ms · 超时 ${s.timing.over_budget_ms} ms`):hint("尚未真声测时")}${writable?controls(button("AI 一键缩字","project-rewrite",s.shot_id)+button("局部重写","project-rewrite-custom",s.shot_id)):""}</article>`).join("")}</div>`;
+ }
  const currentNote=a=>a&&!a.current?hint("配方或脚本已有新版本，此产物仅作历史追溯，请重新生成和审核。"):"";
  function referenceCards(p){
    return `<div class="original-reference-grid">${boxes.map(([key,label,path])=>{
@@ -104,25 +129,25 @@
  }
  function stageBody(p,stage){
    const writable=canWrite()&&p.status!=="archived";
-   if(stage==="recipe")return controls(writable?button("配置四维参考","project-bind")+button("手动刷新参考快照","project-refresh-refs")+button("编辑人物场景一致性","project-continuity")+button("生成融合方案","project-compose","","primary"):"")+
+   if(stage==="recipe")return controls(writable?button("配置四维参考","project-bind")+button("智能推荐配齐空缺参考框","project-auto-fill")+button("手动刷新参考快照","project-refresh-refs")+button("编辑人物场景一致性","project-continuity")+button("生成融合方案","project-compose","","primary"):"")+
      hint(`配方冻结 v${p.recipe_version} · 公共参考条目更新或删除不会改写本项目。`)+referenceCards(p)+
      `<details><summary>人物 / 服装 / 场景 / 光线 / 运动方向</summary>${json(p.continuity)}</details>`+
      (p.brief?currentNote(p.brief)+`<article><h3>融合方案 v${p.brief.version}</h3><p>${esc(p.brief.brief)}</p>`+
-       hint("本地规则初稿，未调用生成模型。请完善原创细节并核验来源。")+
+       hint(p.brief.generator==="llm"?`模型编导 · ${p.brief.provider} / ${p.brief.model} · 事实与合规仍需审核`:"本地规则初稿，未调用生成模型。请完善原创细节并核验来源。")+hooks(p)+(p.brief.buyer_modeling?`<details open><summary>买方三问</summary>${json(p.brief.buyer_modeling)}</details>`:"")+
        `<details><summary>热点公开事实 / 待核对来源</summary>${json(p.brief.public_facts)}</details>`+
        `<details><summary>借鉴的结构、动效与视觉手法</summary>${json(p.brief.borrowed_techniques)}</details>`+
        `<details><summary>本团队原创演示设计</summary>${json(p.brief.original_design)}</details></article>`:hint("完成定位和参考拼装后生成融合方案。"));
    if(stage==="script")return controls(writable?button(p.script?"按当前方案生成新版本":"一键生成初始逐镜脚本","project-script-generate")+(p.script?button("逐镜手工编辑","project-script-edit","","primary"):""):"")+
-     (p.script?currentNote(p.script)+hint(`当前脚本 v${p.script.version} · 配方 v${p.script.recipe_version} · ${p.script.duration_seconds} 秒`)+shotsView(p.script.shots)+
+     (p.script?currentNote(p.script)+hint(`当前脚本 v${p.script.version} · 配方 v${p.script.recipe_version} · ${p.script.duration_seconds} 秒`)+scriptTools(p,writable)+shotsView(p.script.shots)+
        `<section class="original-history"><h3>完整历史与版本对比</h3>${versionDiff(p.history.script)}</section>`:hint("先生成融合方案，再保存项目独立脚本。"));
    if(stage==="board")return controls(writable?button("从当前脚本建立分镜","project-board-build")+(p.storyboard?button("修订画面与动作","project-board-edit"):"")+
      (admin()&&p.storyboard?.current&&p.storyboard.status==="pending"?button("审核通过","project-approve","","primary")+button("退回修改","project-reject"):""):"")+
      hint("分镜与脚本冻结版本绑定。管理员审核通过后才能生成下游交付包；修订后重新审核。")+
      (p.storyboard?currentNote(p.storyboard)+hint(`分镜 v${p.storyboard.version} · 脚本 v${p.storyboard.script_version} · ${{pending:"待审核",approved:"审核通过",rejected:"已退回"}[p.storyboard.status]} · ${p.storyboard.review_note||"尚无审核说明"}`)+shotsView(p.storyboard.shots)+
        `<details><summary>分镜审核历史</summary>${json(p.history.storyboard.map(b=>({version:b.version,script_version:b.script_version,status:b.status,review_note:b.review_note,reviewer:b.reviewer})))}</details>`:hint("尚未建立分镜。"));
-   if(stage==="delivery")return controls((writable?button("生成三类交付包","project-delivery","","primary"):"")+(p.delivery?button("复制 JSON","project-copy-json")+button("导出 JSON","project-export-json")+button("复制清单","project-copy-checklist")+button("导出清单","project-export-checklist"):""))+
+   if(stage==="delivery")return controls((writable?button("生成三类交付包","project-delivery","","primary")+button("渲染动态样片","project-animatic")+button("导出剪映草稿 ZIP","project-jianying")+button("导出 Hypit 工程 ZIP","project-hypit"):"")+(p.script?button("打开全屏提词器","project-teleprompter"):"")+(p.delivery?button("复制全片提示词","project-seedance-copy")+button("复制 JSON","project-copy-json")+button("导出 JSON","project-export-json")+button("复制清单","project-copy-checklist")+button("导出清单","project-export-checklist"):""))+mediaView(p)+
      (p.delivery?currentNote(p.delivery)+hint(`交付包 v${p.delivery.version} · 脚本 v${p.delivery.script_version} · 分镜 v${p.delivery.storyboard_version}`)+
-       `<details open><summary>Seedance 导演提示词草案</summary>${hint(p.delivery.seedance.note)}${json(p.delivery.seedance)}</details>`+
+       `<details open><summary>Seedance 导演提示词草案</summary>${hint(p.delivery.seedance.note)}${p.delivery.seedance.shot_prompts.map((s,i)=>`<article><strong>${esc(s.shot_id)}</strong>${button("复制单镜提示词","project-seedance-shot",i)}<pre>${esc(s.prompt)}</pre></article>`).join("")}${json(p.delivery.seedance.segments||[])}</details>`+
        `<details><summary>剪映剪辑执行单 · 画面 / 配音 / 字幕轨</summary>${json(p.delivery.jianying)}</details>`+
        `<details><summary>真人拍摄通告单 · 景别 / 布光 / 提词 / 教具</summary>${json(p.delivery.live_action)}</details>`:
        hint("交付包仅生成可复制的提示词和执行清单，不提交外部生成、剪辑或发布任务。"));
@@ -140,7 +165,7 @@
      ${controls((canWrite()?button("编辑项目定位","project-edit")+button("复制创作配方","project-clone")+(p.event_id?button("同热点派生新项目","project-derive"):"")+
        button(p.status==="archived"?"恢复草稿":"归档项目","project-archive"):"")+button("导出全链路资产包","project-export-all"))}</div>
      <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}">${v}</button>`).join("")}</div>
-     <div class="original-stage" role="tabpanel">${stageBody(p,stage)}</div></section>`:
+     <div class="original-stage" role="tabpanel">${p.last_generation?.notice?hint(p.last_generation.notice):""}${stageBody(p,stage)}</div></section>`:
      `<div class="original-empty"><h2>每条视频，一个独立项目</h2><p>同一热点可同时尝试不同受众、时长和创作方式。选择项目查看配方、脚本、分镜、交付与发布回执。</p></div>`;
    return (!canWrite()?hint("当前工作台为只读模式。"): "")+
      filters(pick("项目状态","status",{"":"全部状态",...states},q.status||""))+
@@ -149,10 +174,15 @@
  }
  function render(state){
    if(state.key==="motionRef")return legacyRender(state);
+   const pending=sessionStorage.getItem("open_original_project_id");
+   if(pending&&/^[a-f0-9]{32}$/.test(pending)){
+     sessionStorage.removeItem("open_original_project_id");
+     setTimeout(()=>LocalOps.update({...state.query,project_id:pending,view:"projects"}),0);
+   }
    const quick=state.query.view==="quick";
    const switcher=`<div class="original-view-switch" aria-label="融合工作区视图">${button("原创视频项目工作区","project-view","projects",quick?"":"primary")}${button("快捷选题融合方案","project-view","quick",quick?"primary":"")}</div>`;
    if(quick){const [actions,body]=legacyRender(state);return [actions,switcher+body];}
-   return [canWrite()?button("新建原创视频项目","project-new","","primary"):"",switcher+projectWorkspace(state)];
+   return [canWrite()?button("新建原创视频项目","project-new","","primary"):"",modeBar(state.data)+switcher+projectWorkspace(state)];
  }
  function specForm(d,p={},topic=true){
    return field("项目名称","title",p.title||"","required maxlength=160")+
@@ -179,14 +209,78 @@
  function download(value,name,type){
    const u=URL.createObjectURL(new Blob([value],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  }
+ async function courseDialog(){
+   const data=await api("production-courses"),rows=data.items||[];
+   if(!admin())return modal("公司课程库",hint("管理员可在此新增、编辑与停用课程。")+rows.map(r=>`<article><h3>${esc(r.title)}</h3>${hint(r.direction)}${link("课程资料",r.source_url)}</article>`).join(""));
+   dialog("管理公司课程库",pick("选择课程","course_edit_id",options(rows,{"":"新增课程"}))+field("课程名称","title","","required maxlength=120")+
+     area("课程方向","direction","","required maxlength=1000")+field("关键词（逗号分隔）","keywords","","required")+
+     field("资料链接","source_url","","type=url required")+pick("是否启用","active",{true:"启用",false:"停用"},"true"),async f=>{
+       const id=f.course_edit_id;delete f.course_edit_id;
+       await api("production-courses"+(id?"/"+encodeURIComponent(id):""),id?"PUT":"POST",{...f,keywords:f.keywords.split(/[,，]/).map(x=>x.trim()).filter(Boolean),active:f.active==="true"});
+       toast("课程库已保存，可在项目定位中关联课程");
+     });
+   const form=$("#modal form");
+   form.elements.course_edit_id.addEventListener("change",()=>{
+     const row=rows.find(r=>r.id===form.elements.course_edit_id.value)||{title:"",direction:"",keywords:[],source_url:"",active:true};
+     for(const k of ["title","direction","source_url"])form.elements[k].value=row[k];
+     form.elements.keywords.value=row.keywords.join("，");form.elements.active.value=String(row.active);
+   });
+ }
+ function teleprompter(p){
+   if(!p.script)throw Error("请先保存脚本");
+   const dialog=document.createElement("dialog");dialog.className="fusion-teleprompter teleprompter-size-lg";
+   dialog.setAttribute("aria-label","全屏滚动提词器");
+   dialog.innerHTML=`<header><strong>${esc(p.title)}</strong><button type="button" data-tele="close">关闭提词器</button></header><div class="teleprompter-controls">
+     <label>字号<select data-tele="size"><option value="sm">小</option><option value="md">中</option><option value="lg" selected>大</option><option value="xl">超大</option></select></label>
+     <label>滚动速度<input aria-label="滚动速度" data-tele="speed" type="range" min="5" max="120" value="35"></label>
+     <button type="button" data-tele="start">倒计时 3 秒开拍</button><button type="button" data-tele="pause">暂停 / 继续</button><button type="button" data-tele="mirror">镜像翻转</button><button type="button" data-tele="reset">回到开头</button>
+     <output aria-live="polite" class="teleprompter-countdown">准备</output></div><div class="teleprompter-scroll" tabindex="0"><div class="teleprompter-copy">${p.script.shots.map((s,i)=>`<section data-shot="${i}" class="${i===0?"is-current":""}"><small>${esc(s.shot_id)} · ${s.start_ms/1000}–${s.end_ms/1000} 秒</small><p>${esc(s.narration||"（无口播，保持画面）")}</p></section>`).join("")}</div></div>`;
+   document.body.append(dialog);dialog.showModal();
+   if(dialog.requestFullscreen)dialog.requestFullscreen().catch(()=>{});
+   const scroll=dialog.querySelector(".teleprompter-scroll"),output=dialog.querySelector("output"),abort=new AbortController();
+   let active=false,frame=0,timer=0,last=0,count=0,position=0;
+   const tick=now=>{
+     if(active&&last){position+=Number(dialog.querySelector('[data-tele="speed"]').value)*(now-last)/1000;scroll.scrollTop=position;}
+     last=now;
+     const top=scroll.getBoundingClientRect().top+scroll.clientHeight*.30;
+     const sections=[...dialog.querySelectorAll("[data-shot]")];
+     const current=sections.find(s=>s.getBoundingClientRect().bottom>top)||sections.at(-1);
+     sections.forEach(s=>s.classList.toggle("is-current",s===current));
+     if(active&&scroll.scrollTop>=scroll.scrollHeight-scroll.clientHeight){active=false;output.textContent="本条结束";}
+     frame=requestAnimationFrame(tick);
+   };
+   frame=requestAnimationFrame(tick);
+   const cleanup=()=>{active=false;cancelAnimationFrame(frame);clearInterval(timer);abort.abort();if(document.fullscreenElement===dialog)document.exitFullscreen().catch(()=>{});dialog.remove();};
+   dialog.addEventListener("close",cleanup,{once:true});
+   window.addEventListener("hashchange",()=>dialog.close(),{signal:abort.signal});
+   scroll.addEventListener("scroll",()=>{if(!active)position=scroll.scrollTop;},{signal:abort.signal});
+   dialog.addEventListener("change",e=>{if(e.target.dataset.tele==="size"){dialog.classList.remove("teleprompter-size-sm","teleprompter-size-md","teleprompter-size-lg","teleprompter-size-xl");dialog.classList.add("teleprompter-size-"+e.target.value);}},{signal:abort.signal});
+   dialog.addEventListener("click",e=>{
+     const action=e.target.dataset.tele;
+     if(action==="close")dialog.close();
+     if(action==="mirror")dialog.classList.toggle("teleprompter-mirror");
+     if(action==="reset"){active=false;clearInterval(timer);position=0;scroll.scrollTop=0;output.textContent="准备";}
+     if(action==="pause"){clearInterval(timer);active=!active;position=scroll.scrollTop;output.textContent=active?"录制中":"暂停";}
+     if(action==="start"){active=false;clearInterval(timer);count=3;output.textContent=String(count);timer=setInterval(()=>{count--;output.textContent=count?String(count):"录制中";if(!count){clearInterval(timer);position=scroll.scrollTop;active=true;}},1000);}
+   },{signal:abort.signal});
+ }
  async function act(state,action,id){
    if(!action.startsWith("project-"))return legacyAct(state,action,id);
    const {data:d,query:q,key}=state,p=d.project;
+   if(action==="project-engine"){
+     localStorage.setItem("fusion_engine",engine()==="llm"?"local_rules":"llm");
+     return LocalOps.update(q);
+   }
+   if(action==="project-provider")return dialog("选择编导引擎",pick("模型来源","provider",Object.fromEntries((d.providers||[]).map(v=>[v.id,`${v.id} · ${v.model||"规则"} · ${v.configured?"已配置":"未配置"} · ${v.billing==="api"?"API 需审批":v.billing==="subscription"?"订阅额度，零额外 API 费":"免费"}`])),provider()),f=>{localStorage.setItem("fusion_provider",f.provider);if(f.provider==="local_rules")localStorage.setItem("fusion_engine","local_rules");return LocalOps.update(q);});
+   if(action==="project-courses")return courseDialog();
    if(action==="project-view")return LocalOps.update({view:id});
    if(action==="project-open")return LocalOps.update({...q,project_id:id,view:"projects"});
    if(action==="project-stage")return LocalOps.update({...q,stage:id});
    const requestId=crypto.randomUUID();
    const send=(action,fields={})=>post(key,{action,project_id:p?.id,revision:p?.revision,request_id:requestId,...fields});
+   const aiFields=()=>({engine:engine(),provider:provider(),hook_index:hookIndex(p),...(engine()==="llm"&&["kimi","deepseek","openai"].includes(provider())?{approved:true,budget_cap_usd:d.fusion_budget.reserve_usd_per_call}:{})});
+   const aiNotice=()=>engine()==="local_rules"?"当前使用经典本地规则，不调用模型。":`${provider()} 编导。${["kimi","deepseek","openai"].includes(provider())?`确认后批准本次 API 费用预留 $${d.fusion_budget.reserve_usd_per_call}，未知费用保留预算，不自动重试。`:"使用本机 Codex 订阅额度，不产生额外 API 扣费。"}`;
+   const execute=async(action,fields={})=>{toast("正在处理，请保留页面…");const r=await send(action,fields);if(r.fallback)toast(r.fallback);await LocalOps.update(q);return r;};
    if(action==="project-new"||action==="project-derive"){
      const base=action==="project-derive"?{topic_id:p.topic_id}:{};
      return dialog("新建独立原创视频项目",specForm(d,base)+selectors(d),async f=>{
@@ -196,6 +290,30 @@
      });
    }
    if(!p)throw Error("请先打开项目");
+   if(action==="project-teleprompter")return teleprompter(p);
+   if(action==="project-auto-fill"){
+     let result;
+     try{result=await api("references/auto-fill","POST",{project_id:p.id});}catch(e){if(e.status===404)return toast("请先从公共参考框选择，合并四维素材池引擎后支持一键智能配齐");throw e;}
+     const refs=result.box_ids||result.references;
+     if(!refs||typeof refs!=="object"||Array.isArray(refs))throw Error("智能配齐未返回有效参考框");
+     const missing=Object.fromEntries(Object.entries(refs).filter(([k])=>boxes.some(([box])=>box===k)&&!p.references[k]));
+     if(!Object.keys(missing).length)return toast("没有需要补齐的空缺参考框，已有冻结来源保持不变");
+     return execute("bind_references",{references:missing});
+   }
+   if(action==="project-hook"){
+     if(!p.script){localStorage.setItem("fusion_hook_"+p.id,String(id));return LocalOps.update(q);}
+     const result=await execute("switch_hook_variant",{hook_index:Number(id),engine:engine()});
+     localStorage.setItem("fusion_hook_"+p.id,String(id));return result;
+   }
+   if(action==="project-tts")return execute("measure_project_tts",{engine:engine()});
+   if(action==="project-animatic")return execute("render_project_animatic",{engine:engine()});
+   if(action==="project-jianying")return execute("export_jianying_bundle",{engine:engine()});
+   if(action==="project-hypit")return execute("export_hypit_bundle",{engine:engine()});
+   if(action==="project-rewrite"||action==="project-rewrite-custom")return dialog("单镜 AI 重写 · "+id,hint(aiNotice())+(action==="project-rewrite"?hint("缩短台词、降低语速，保存为新脚本版本后请重新测时。"):pick("重写方向","mode",{tighten:"缩字降速",punchier:"增强口语冲击力",visual:"细化实操画面"})+area("自定义修改要求（可选）","instruction","","maxlength=1000")),f=>execute("ai_rewrite_shot",{...aiFields(),mode:"tighten",...f,shot_id:id}),"确认生成新版本");
+   if(action==="project-seedance-copy"||action==="project-seedance-shot"){
+     const v=p.delivery.seedance,selected=action==="project-seedance-shot"?[v.shot_prompts[Number(id)]]:(v.segments||v.shot_prompts);
+     await navigator.clipboard.writeText(selected.map(x=>x.prompt).join("\n\n---\n\n"));return toast("已复制导演提示词");
+   }
    if(action==="project-edit")return dialog("编辑项目定位",specForm(d,p,false),f=>send("update_project",f));
    if(action==="project-clone")return dialog("复制创作配方",hint("保留结构、动效、风格、平台、时长、体裁、交付规格与一致性设定。新项目不携带旧脚本、旧热点与发布回执。")+
      field("新项目名称","title",p.title+" · 下一条","required maxlength=160")+area("新原创演示场景","idea","","required maxlength=1000")+
@@ -214,13 +332,13 @@
      });
    if(action==="project-refresh-refs")return dialog("手动刷新参考快照",hint("将公共框中仍存在的同一内容刷新为最新快照并形成新配方版本；已移除内容保留原冻结记录，刷新将提示失败。"),()=>send("refresh_project_references"));
    if(action==="project-continuity")return dialog("人物场景一致性设定",Object.entries(continuityLabels).map(([k,label])=>area(label,k,p.continuity[k],"required maxlength=1000")).join(""),f=>send("update_project",{continuity:f}));
-   if(action==="project-compose")return dialog("生成当前配方融合方案",hint("使用项目冻结来源与原创场景生成本地规则初稿；重复生成相同配方会复用已有方案。"),()=>send("compose_project"));
-   if(action==="project-script-generate")return dialog("生成逐镜脚本新版本",hint("按当前配方建立可编辑初稿，旧脚本与审核历史完整保留。"),()=>send("save_project_script",{base_version:p.script_version}));
+   if(action==="project-compose")return dialog("生成当前配方融合方案",hint(aiNotice()),()=>execute("ai_compose_project",aiFields()),"确认生成方案");
+   if(action==="project-script-generate")return dialog("生成逐镜脚本新版本",hint(aiNotice())+hint("旧脚本与审核历史完整保留，当前钩子 "+(hookIndex(p)+1)),()=>execute("ai_generate_script",{...aiFields(),base_version:p.script_version}),"确认生成脚本");
    if(action==="project-script-edit")return dialog("逐镜编辑并冻结新版本",shotForm(p),f=>send("save_project_script",{base_version:p.script_version,shots:readShots(f,p.script.shots)}));
    if(action==="project-board-build")return dialog("建立项目分镜",hint("将当前脚本冻结为待审核分镜。"),()=>send("review_project_storyboard",{decision:"build",script_version:p.script_version,storyboard_version:p.storyboard?.version||0}));
    if(action==="project-board-edit")return dialog("修订项目分镜",shotForm(p,true),f=>send("review_project_storyboard",{decision:"save",script_version:p.script_version,storyboard_version:p.storyboard.version,shots:readShots(f,p.storyboard.shots)}));
    if(action==="project-approve"||action==="project-reject")return dialog(action==="project-approve"?"管理员审核通过":"管理员退回修改",area("审核说明","note","","required maxlength=1000"),f=>send("review_project_storyboard",{...f,decision:action==="project-approve"?"approve":"reject",script_version:p.script_version,storyboard_version:p.storyboard.version}));
-   if(action==="project-delivery")return dialog("生成下游交付包",hint("从管理员审核通过的当前分镜生成 Seedance 草案、剪映执行单和真人拍摄通告单。"),()=>send("build_project_delivery"));
+   if(action==="project-delivery")return dialog("生成下游交付包",hint("从管理员审核通过的当前分镜生成 Seedance 草案、剪映执行单和真人拍摄通告单。"),()=>send("build_project_delivery",{engine:engine()}));
    if(action==="project-archive")return dialog(p.status==="archived"?"恢复项目草稿":"归档项目",hint("保留全部冻结资产与历史版本。"),()=>send("update_project",{status:p.status==="archived"?"draft":"archived"}));
    if(action==="project-publish"){
      const approved=p.history.script.filter(s=>p.history.storyboard.some(b=>b.script_version===s.version&&b.status==="approved"));
@@ -238,5 +356,7 @@
    if(action.startsWith("project-copy-")){await navigator.clipboard.writeText(value);return toast("已复制交付内容");}
    if(action.startsWith("project-export-"))return download(value,`original-${p.id}-v${p.delivery.version}.${checklist?"txt":"json"}`,checklist?"text/plain":"application/json");
  }
+ const normalizeProjectHash=()=>{if(location.hash.startsWith("#fusion?")){const id=new URLSearchParams(location.hash.split("?")[1]).get("project_id");if(id&&/^[a-f0-9]{32}$/.test(id))sessionStorage.setItem("open_original_project_id",id);location.replace("#fusion");}};
+ window.addEventListener("hashchange",normalizeProjectHash);normalizeProjectHash();
  define(["motionRef","fusion"],render,act);
 })();

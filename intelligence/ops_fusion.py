@@ -1,4 +1,4 @@
-"""Source-bound creative briefs. No inference calls, uploads or automatic approvals."""
+"""Versioned original projects: classic rules and optional lock-free v2 direction."""
 import json
 import math
 from copy import deepcopy
@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS ops_original_project_audit(
 CREATE TABLE IF NOT EXISTS ops_original_project_request(
  request_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, result TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fusion_v2_request(
+ request_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES ops_original_project(id),
+ input_hash TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
+ task TEXT REFERENCES tasks(id), result TEXT, created_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS fusion_v2_active_project ON fusion_v2_request(project_id) WHERE status='running';
 """ + reference_boxes.SCHEMA
 
 
@@ -58,8 +64,16 @@ def read(c,page,query,role):
         "SELECT body FROM ops_original_project ORDER BY updated_at DESC,id")]
     project=_detail(c,query["project_id"]) if query.get("project_id") else None
     courses=[dict(r) for r in c.execute("SELECT id,title FROM dashboard_course WHERE active=1 ORDER BY title")] if _table(c,"dashboard_course") else []
+    from . import fusion_director, reference_local
+    cfg=config(c)
+    try:
+        credentials=reference_local.credentials(c)
+    except ValueError:
+        credentials={}
     return paged(briefs,query,topics=topics,reports=reports,samples=samples,boxes=reference_boxes.list_boxes(c),
-                 projects=projects,project=project,courses=courses,project_statuses=STATUSES)
+                 projects=projects,project=project,courses=courses,project_statuses=STATUSES,
+                 providers=fusion_director.providers(credentials),
+                 fusion_budget=dict(reserve_usd_per_call=cfg.get("fusion_reserve_usd",0.1),daily_model_usd=cfg["daily_model_usd"]))
 
 
 def write(c,page,data,role):
@@ -360,7 +374,7 @@ def _new(c,data,role,source=None):
     return _persist(c,p,"clone_recipe" if source else "create_project",role)
 
 
-def _compose_project(c,p):
+def _compose_project(c,p,force=False,save=True):
     refs=p["references"]
     facts=[]
     if p.get("origin"):
@@ -400,8 +414,10 @@ def _compose_project(c,p):
               continuity=p["continuity"],references=refs,
               brief=f"面向{p['target_audience']}，以「{p['idea']}」制作{p['duration_seconds']}秒{p['content_genre']}；目标：{p['business_goal']}。公开事实、参考手法和原创演示分开核对。",
               limitations=["本地规则初稿，未调用生成模型；需人工完善具体表达与核验来源。"])
+    if not save:
+        return body
     old=_latest(c,p,"brief")
-    if old and old["recipe_version"]==p["recipe_version"]:
+    if not force and old and old["recipe_version"]==p["recipe_version"]:
         return old
     return _asset(c,p,"brief",body)
 
@@ -697,3 +713,265 @@ def _project_write(c,data,role):
     if rid is not None:
         c.execute("INSERT INTO ops_original_project_request VALUES(?,?,?)",(rid,request_hash,pack(result)))
     return result
+
+
+# v2 is an additive route. Existing write() contracts and PROJECT_ACTIONS remain v1.
+V2_ACTIONS={"ai_compose_project","ai_generate_script","ai_rewrite_shot","switch_hook_variant",
+            "measure_project_tts","render_project_animatic","export_jianying_bundle","export_hypit_bundle"}
+V2_FIELDS={"action","project_id","revision","request_id","engine","provider","hook_index","shot_id",
+           "mode","instruction","base_version","approved","budget_cap_usd","voice"}
+
+
+def _v2_snapshot(c,data):
+    p=_project(c,data.get("project_id"))
+    if p["status"]=="archived":
+        raise ValueError("项目已归档，请先恢复草稿")
+    if "revision" in data and number(data["revision"],"项目版本",1)!=p["revision"]:
+        raise ValueError("项目已更新，请刷新后重试")
+    if "base_version" in data and number(data["base_version"],"脚本版本",0)!=p["script_version"]:
+        raise ValueError("脚本已更新，请刷新后重试")
+    brief,script,board=(_latest(c,p,k) for k in ("brief","script","storyboard"))
+    action=data["action"]
+    if action=="ai_generate_script" and (not brief or brief["recipe_version"]!=p["recipe_version"]):
+        raise ValueError("请先生成当前配方的融合方案")
+    if action not in ("ai_compose_project","ai_generate_script"):
+        script=_current_script(c,p)
+    if action in ("ai_generate_script","switch_hook_variant"):
+        index=data.get("hook_index",0)
+        if type(index) is not int or not 0<=index<3:
+            raise ValueError("钩子序号须为 0 / 1 / 2")
+        if action=="switch_hook_variant" and (not brief or brief["recipe_version"]!=p["recipe_version"] or not brief.get("hook_variants")):
+            raise ValueError("当前方案尚无三版钩子，请先生成智能方案")
+    if action=="ai_rewrite_shot":
+        if not any(s["shot_id"]==data.get("shot_id") for s in script["shots"]):
+            raise ValueError("目标镜头不存在")
+        text(data.get("instruction") or data.get("mode","tighten"),"重写指令",1000)
+    if action in ("render_project_animatic","export_jianying_bundle","export_hypit_bundle"):
+        if not board or board["recipe_version"]!=p["recipe_version"] or board["script_version"]!=p["script_version"]:
+            raise ValueError("请先建立当前脚本的分镜")
+        if action!="render_project_animatic" and board["status"]!="approved":
+            raise ValueError("导出工程包须先由管理员审核通过当前分镜")
+    return p,brief,script,board,config(c)
+
+
+def _reserve_fusion(c,p,data,rid,cfg,provider):
+    from .store import day
+    today=day()
+    used=c.execute("SELECT count FROM usage WHERE day=? AND kind='model_attempt'",(today,)).fetchone()
+    if (used[0] if used else 0)>=cfg["daily_model_calls"]:
+        raise ValueError("今日模型调用预算已用尽；可切换经典规则模式")
+    reserve=cfg.get("fusion_reserve_usd",0.1)
+    if type(reserve) not in (int,float) or not math.isfinite(reserve) or reserve<=0:
+        raise ValueError("编导单次预算配置无效")
+    if provider!="codex":
+        cap=data.get("budget_cap_usd")
+        if data.get("approved") is not True or type(cap) not in (int,float) or not math.isfinite(cap) or cap<reserve:
+            raise PermissionError(f"付费编导需要明确审批单次预留 ${reserve:g}；可选择本机 Codex 或经典规则")
+        spent=c.execute("SELECT COALESCE(SUM(COALESCE(actual_usd,reserved_usd)),0) FROM cost_ledger WHERE day=?",(today,)).fetchone()[0]
+        if spent+reserve>cfg["daily_model_usd"]+1e-9:
+            raise ValueError("今日模型费用预留不足；可切换经典规则模式")
+    task,now=uid(),stamp()
+    c.execute("INSERT INTO tasks(id,kind,state,input,created,due,started,dedup) VALUES(?,'fusion_director','running',?,?,?,?,?)",
+              (task,pack(dict(project_id=p["id"],action=data["action"],provider=provider)),now,now,now,"fusion:"+rid))
+    c.execute("INSERT INTO cost_ledger(task,day,reserved_usd,actual_usd,state,provider) VALUES(?,?,?,?,?,?)",
+              (task,today,0 if provider=="codex" else reserve,0 if provider=="codex" else None,"subscription" if provider=="codex" else "reserved",provider))
+    c.execute("INSERT INTO usage VALUES(?,'model_attempt',1) ON CONFLICT(day,kind) DO UPDATE SET count=count+1",(today,))
+    return task
+
+
+def handle_store(store,page,data,role,*,transport=None,runner=None,tts_runner=None):
+    """Reserve → unlock → generate → optimistic short commit. No external work in tx()."""
+    from pathlib import Path
+    from contextlib import ExitStack
+    from . import fusion_director as director, fusion_media as media, reference_local, model
+    action=data.get("action")
+    if role not in ("admin","editor") or page!="fusion":
+        raise PermissionError("仅运营人员可修改原创项目")
+    engine=data.get("engine","llm")
+    if engine not in ("llm","local_rules"):
+        raise ValueError("引擎模式无效")
+    if action not in V2_ACTIONS:
+        clean={k:v for k,v in data.items() if k!="engine"}
+        with store.tx() as c:
+            result=write(c,page,clean,role)
+            if action=="build_project_delivery" and data.get("engine")=="llm":
+                project=_project(c,data.get("project_id"))
+                delivery=_latest(c,project,"delivery")
+                if not delivery["seedance"].get("segments"):
+                    body={k:v for k,v in delivery.items() if k not in ("version","created_at")}
+                    body["seedance"]=media.seedance(project,_latest(c,project,"storyboard")["shots"])
+                    _asset(c,project,"delivery",body)
+            c.execute("INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)",(stamp(),role,"POST","/api/ops/fusion"))
+            return result
+    if set(data)-V2_FIELDS:
+        raise ValueError("智能编导请求包含不支持的字段")
+    provider=data.get("provider","codex")
+    if provider not in (*director.ENDPOINTS,"local_rules"):
+        raise ValueError("编导 provider 无效")
+    if provider=="local_rules":
+        engine="local_rules"
+    if data.get("request_id"):
+        with store.connect() as c:
+            existing=c.execute("SELECT * FROM fusion_v2_request WHERE request_id=?",(text(data["request_id"],"请求 ID",160),)).fetchone()
+            if existing:
+                if existing["input_hash"]!=digest(data):
+                    raise ValueError("请求 ID 已用于不同内容")
+                if existing["status"]=="completed":
+                    return json.loads(existing["result"])
+                if existing["status"]=="failed":
+                    raise ValueError(json.loads(existing["result"])["error"])
+                raise ValueError("该请求仍在执行或结果待核对，禁止重复调用；请刷新")
+    # Persist the input hash before external work, including a server-generated key
+    # for clients without request_id. A crashed uncertain call is never auto-rebilled.
+    with store.connect() as c:
+        c.execute("BEGIN")
+        p,brief,script,board,cfg=_v2_snapshot(c,data)
+        try:
+            credentials=reference_local.credentials(c) if engine!="local_rules" else {}
+        except ValueError:
+            credentials={}
+    request_hash=digest(data)
+    input_version={"recipe":p["recipe_version"]}
+    if action!="ai_compose_project":
+        input_version["brief"]=(brief or {}).get("version")
+    if action not in ("ai_compose_project","ai_generate_script"):
+        input_version["script"]=p["script_version"]
+    if action in ("render_project_animatic","export_jianying_bundle","export_hypit_bundle"):
+        input_version["storyboard"]=(board or {}).get("version")
+    rid=text(data.get("request_id") or "auto:"+digest(dict(data=data,input_version=input_version)),"请求 ID",160)
+    fallback=None
+    wants_model=action.startswith("ai_") and engine=="llm"
+    if wants_model and provider!="codex" and not director.secret(provider,credentials):
+        wants_model=False
+        fallback="所选 API 未配置，已使用经典规则；人工编辑与导出可继续"
+    if wants_model and provider=="codex" and runner is None and not director.reference_codex.ready():
+        wants_model=False
+        fallback="本机 Codex 未就绪，已使用经典规则；人工编辑与导出可继续"
+    quick=not wants_model and action in ("ai_compose_project","ai_generate_script","ai_rewrite_shot","switch_hook_variant")
+    task=None
+    with store.tx() as c:
+        existing=c.execute("SELECT * FROM fusion_v2_request WHERE request_id=?",(rid,)).fetchone()
+        if existing:
+            if existing["input_hash"]!=request_hash:
+                raise ValueError("请求 ID 已用于不同内容")
+            if existing["result"]:
+                result=json.loads(existing["result"])
+                if existing["status"]=="failed":
+                    raise ValueError(result["error"])
+                return result
+            raise ValueError("该请求仍在执行或结果待核对，禁止重复调用；请刷新")
+        current=_project(c,p["id"])
+        if current["revision"]!=p["revision"]:
+            raise ValueError("项目已更新，请刷新后重试")
+        if not quick and c.execute("SELECT 1 FROM fusion_v2_request WHERE project_id=? AND status='running'",(p["id"],)).fetchone():
+            raise ValueError("本项目已有编导或媒体任务执行中，请等待完成")
+        if wants_model:
+            if provider!="codex" and role!="admin":
+                raise PermissionError("付费 API 编导须由管理员明确批准；可使用本机 Codex 或经典规则")
+            task=_reserve_fusion(c,p,data,rid,cfg,provider)
+        c.execute("INSERT INTO fusion_v2_request VALUES(?,?,?,?,?,?,NULL,?)",(rid,p["id"],request_hash,p["revision"],"local" if quick else "running",task,stamp()))
+    try:
+        generated=None
+        if wants_model:
+            try:
+                generated=director.generate(action,p,brief,script,data,cfg["script_timing"],credentials,transport=transport,runner=runner)
+            except (model.Unavailable,ValueError,OSError,TimeoutError) as exc:
+                reason=str(exc)[:180] if isinstance(exc,(model.Unavailable,ValueError)) else type(exc).__name__
+                fallback=f"模型不可用或输出未通过校验（{reason}），已回退经典规则；未重试付费调用"
+        with ExitStack() as stack:
+            directory=None
+            artifact=None
+            if action in ("measure_project_tts","render_project_animatic","export_jianying_bundle","export_hypit_bundle"):
+                directory=Path(stack.enter_context(media.workspace(store,p["id"])))
+                if action=="measure_project_tts":
+                    generated=media.measure(p,dict(script,version=p["script_version"]+1),directory,tts_runner=tts_runner,voice=data.get("voice"))
+                elif action=="render_project_animatic":
+                    artifact=media.render_animatic(store,p,board,script,directory)
+                elif action=="export_jianying_bundle":
+                    artifact=media.build_jianying_bundle(store,p,board,script,directory)
+                else:
+                    artifact=media.build_hypit_bundle(p,board,script,directory)
+            with store.tx() as c:
+                current=_project(c,p["id"])
+                if current["revision"]!=p["revision"]:
+                    raise ValueError("生成期间项目已变更，结果未覆盖新版本；请刷新")
+                if action=="ai_compose_project":
+                    base=_compose_project(c,p,force=True,save=False)
+                    if generated:
+                        # The v1-compatible base and provenance are retained in the v2 asset.
+                        body={k:v for k,v in base.items() if k not in ("version","created_at")}
+                        body.update(generated)
+                        body["original_design"]["outline"]=generated["outline"]
+                        body["limitations"]=["模型草案，需核验来源和原创实操后再审核"]
+                    else:
+                        body=base
+                    _asset(c,p,"brief",body)
+                elif action in ("ai_generate_script","ai_rewrite_shot","switch_hook_variant","measure_project_tts"):
+                    if action=="ai_generate_script" and generated is None:
+                        _script(c,p,{})
+                    else:
+                        body={k:deepcopy(v) for k,v in (script or {}).items() if k not in ("version","created_at","current","audio_url","audio_files","voice")}
+                        if action=="switch_hook_variant":
+                            shots=deepcopy(script["shots"])
+                            hook=brief["hook_variants"][data.get("hook_index",0)]
+                            shots[0].update(narration=hook["opening_line"],visual=hook["opening_visual"])
+                            shots[0]["narration"]=director.fit_narration(shots[0]["narration"],shots[0]["timing"]["budget_ms"],cfg["script_timing"])
+                            generated=dict(shots=_shots(shots,p["duration_seconds"],cfg["script_timing"]),hook_index=data.get("hook_index",0))
+                        if generated is None:  # Local single-shot fallback preserves meaning.
+                            shots=deepcopy(script["shots"])
+                            target=next(s for s in shots if s["shot_id"]==data["shot_id"])
+                            import re
+                            sentences=re.findall(r"[^。！？!?；;]+[。！？!?；;]?",target["narration"])
+                            if len(sentences)>1:
+                                target["narration"]=sentences[0]
+                            else:
+                                fallback=fallback or "经典规则无法安全缩短单句，已保留原句；请手工编辑"
+                            generated=dict(shots=_shots(shots,p["duration_seconds"],cfg["script_timing"]),generator="local_rules",provider="local_rules",model=None)
+                        if action=="ai_generate_script":
+                            hooks=brief.get("hook_variants")
+                            if hooks:
+                                first=generated["shots"][0]
+                                hook=hooks[data.get("hook_index",0)]
+                                first.update(narration=director.fit_narration(hook["opening_line"],first["timing"]["budget_ms"],cfg["script_timing"]),visual=hook["opening_visual"])
+                                generated["shots"]=_shots(generated["shots"],p["duration_seconds"],cfg["script_timing"])
+                            generated["hook_index"]=data.get("hook_index",0)
+                        body.update(generated,recipe_version=p["recipe_version"],brief_version=brief["version"],duration_seconds=p["duration_seconds"],
+                                    target_platform=p["target_platform"],timing_policy=cfg["script_timing"],continuity=p["continuity"])
+                        if action!="measure_project_tts":
+                            body["timing_scope"]="口播规划估算，非录音实测"
+                        saved=_asset(c,p,"script",body)
+                        p["script_version"]=saved["version"]
+                        p["status"]="scripting"
+                else:
+                    key={"render_project_animatic":"animatic","export_jianying_bundle":"jianying_bundle","export_hypit_bundle":"hypit_bundle"}[action]
+                    p.setdefault("artifacts",{})[key]=artifact
+                    if action!="render_project_animatic":
+                        base=_delivery(c,p)
+                        body={k:v for k,v in base.items() if k not in ("version","created_at")}
+                        body["seedance"]=media.seedance(p,board["shots"])
+                        body["artifacts"]=deepcopy(p["artifacts"])
+                        _asset(c,p,"delivery",body)
+                if action.startswith("ai_"):
+                    p["last_generation"]=dict(action=action,provider=provider,engine="llm" if wants_model and generated and not fallback else "local_rules",notice=fallback,at=stamp())
+                result=_persist(c,p,action,role)
+                if fallback:
+                    result["fallback"]=fallback
+                result["engine"]="llm" if wants_model and not fallback else "local_rules"
+                if artifact:
+                    result["artifact"]=artifact
+                if directory:
+                    media.publish(directory,media.root(store,p["id"]))
+                c.execute("UPDATE fusion_v2_request SET status='completed',result=? WHERE request_id=?",(pack(result),rid))
+                if task:
+                    c.execute("UPDATE tasks SET state='success',ended=?,output=? WHERE id=?",(stamp(),pack(dict(fallback=fallback)),task))
+                    c.execute("UPDATE cost_ledger SET state=CASE WHEN provider='codex' THEN 'subscription' ELSE 'unconfirmed' END WHERE task=?",(task,))
+                c.execute("INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)",(stamp(),role,action,p["id"]))
+                return result
+    except Exception as exc:
+        with store.tx() as c:
+            message=str(exc) if isinstance(exc,(ValueError,PermissionError,LookupError)) else "媒体或编导任务未完成，请刷新后检查本机依赖"
+            c.execute("UPDATE fusion_v2_request SET status='failed',result=? WHERE request_id=?",(pack(dict(error=message)),rid))
+            if task:
+                c.execute("UPDATE tasks SET state='failed',ended=? WHERE id=?",(stamp(),task))
+                c.execute("UPDATE cost_ledger SET state=CASE WHEN provider='codex' THEN 'subscription' ELSE 'unconfirmed' END WHERE task=?",(task,))
+        raise
