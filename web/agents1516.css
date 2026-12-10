@@ -29,6 +29,12 @@
 .agent-report h4,.agent-card h4{letter-spacing:-.01em}
 
 /* Five-step studio: all layout stays in the same-origin stylesheet. */
+.intro:has(.yyl-model-controls){align-items:center;gap:16px;flex-wrap:wrap}
+.intro:has(.yyl-model-controls)>div{min-width:0}
+.intro .yyl-model-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:9px 12px;border:1px solid var(--border);border-radius:14px;background:var(--ops-subtle);max-width:100%;box-sizing:border-box}
+.yyl-model-controls label{display:grid;gap:5px;font-size:11px;color:var(--muted);min-width:0}
+.yyl-model-controls select{width:auto;max-width:100%;min-height:34px;font-size:13px;padding:5px 26px 5px 10px;border-radius:8px;background:var(--ops-surface);color:var(--text);border:1px solid var(--border)}
+@media(max-width:700px){.intro:has(.yyl-model-controls) .actions{width:100%;min-width:0}.intro .yyl-model-controls{width:100%;gap:8px}.yyl-model-controls label{flex:1}.yyl-model-controls select{width:100%}}
 .yyl-workspace{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;align-items:start}
 .yyl-workspace *{box-sizing:border-box}.yyl-workspace :is(button,input,select,textarea){max-width:100%}
 .yyl-projects{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--ops-subtle);min-width:0}

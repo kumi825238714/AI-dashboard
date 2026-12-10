@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .yyl_teardown import PROVIDERS, _model_json, _role, _text, skill_root, skill_documents
+from .yyl_teardown import _model_json, _role, _text, skill_root, skill_documents, model_options
 
 SEGMENT_HEADER = re.compile(r"^#*\s*(?:段|片段|板块)\s*[0-9一二三四五六七八九十百]+(?:\s*[：:]|[ \t]+(?=\S))", re.M)
 SHOT_HEADER = re.compile(r"^\s*分镜[一二三四五六七八九十0-9]+(?:[（(][^）)]*[）)])?[：:]", re.M)
@@ -353,8 +353,7 @@ def generate_prompts(store, project: dict, data: dict, role: str, *, transport=N
     if not isinstance(data, dict) or not isinstance(project, dict):
         raise ValueError("项目和输入须为对象")
     script = _text(data.get("script_text"), "脚本", 18000, True)
-    if data.get("provider", "codex") not in PROVIDERS:
-        raise ValueError("未知模型供应方")
+    model_options(data)
     options = _options(data)
     fallback = _compile(script, options)
     if len(fallback) > 200:

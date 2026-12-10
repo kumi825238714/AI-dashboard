@@ -92,7 +92,7 @@ function performanceText(p){
 }
 function structureRow(item,reportList){
  const reportId=reportList?item.id:item.report_id;
- return [linkTo(item.url,item.title||item.external_id)+(window.ReferenceShelves?.button(reportList?{report_id:item.id,title:item.title}:{...item,carrier_type:"video"})||""),label(platformLabels[item.platform]||item.platform),performanceText(item.performance),
+ return [linkTo(item.url,item.title||item.external_id),label(platformLabels[item.platform]||item.platform),performanceText(item.performance),
    at(item.observed_at),reportId?button("查看报告","report",reportId,"link"):"—",
    ...(reportList?[numeric(item.version),at(item.created_at)]:canWrite()?[button(reportId?"按当前证据拆解":"创建拆解报告","analyze",item.content_id)+button("送入五步工坊深拆","yyl-candidate",item.content_id)]:[])];
 }
@@ -107,7 +107,7 @@ async function structurePage(){
  const list=await api(endpoint);
  s.page=list.page;
  const selector=`<label>平台<select name="platform">${select({"":"全部平台",douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩"},s.platform)}</select></label>`;
- return intro(Dashboard14.menuTitle("videoStructures","爆款视频结构拆解 Agent"))+buildTabs({workflow:"五步爆款成片工坊",candidates:"库内高表现候选",reports:"结构库"},s.tab)+filters(s,selector)+
+ return intro(Dashboard14.menuTitle("videoStructures","爆款视频结构拆解 Agent"),studioModelControls())+buildTabs({workflow:"五步爆款成片工坊",candidates:"库内高表现候选",reports:"结构库"},s.tab)+filters(s,selector)+
    panel(reportList?"已保存结构报告":"高表现候选",table(["作品原文","平台","表现依据","采集时间","拆解报告",
      ...(reportList?["版本","保存时间"]:canWrite()?["操作"]:[])],list.items.map(r=>structureRow(r,reportList)),
      reportList?"当前范围没有持久化的结构报告。":"当前范围没有具备可核验高表现证据的作品。")+pagination(list.page,list.total,list.pages));
@@ -131,7 +131,7 @@ function structureReport(report){
    const template=(report.templates||[]).find(t=>t.key===a.template)?.label||a.template||"主题级原创练习";
    return `<strong>${label(template)}</strong><ol>${(a.steps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>${evidenceRows(refs,a.evidence_ids)}`;
  });
- return `<div class="agent-report"><h3>${label(report.title)}</h3>${window.ReferenceShelves?.button({report_id:report.id,title:report.title})||""}<p>${linkTo(report.url,"作品原文")} · ${label(platformLabels[report.platform]||report.platform)} · 报告 v${numeric(report.version)} · ${at(report.created_at)}</p>
+ return `<div class="agent-report"><h3>${label(report.title)}</h3><p>${linkTo(report.url,"作品原文")} · ${label(platformLabels[report.platform]||report.platform)} · 报告 v${numeric(report.version)} · ${at(report.created_at)}</p>
     <p>${performanceText(report.performance)}</p><h4>已取得的分析范围</h4>${chips(scope.levels)}
     ${scope.missing?.length?`<details><summary>范围限制（${scope.missing.length} 项）</summary>${optionalList(scope.missing,"",msg=>esc(msg))}</details>`:""}
     <h4>${keys?esc(Dashboard14.menuTitle("videoStructures","结构维度")):"结构维度"}</h4>${table(["维度","可核实观察","判断与限制","出处"],dimensions.map(d=>[label(d.label),label(summaryText(d.value),"未取得"),label(d.reason),evidenceRows(refs,d.evidence_ids)]),"暂无维度记录")}
@@ -208,6 +208,35 @@ document.addEventListener("click",e=>{
 document.addEventListener("submit",e=>{if(e.target.id!=="agent-filters")return;e.preventDefault();const s=pageState();Object.assign(s,Object.fromEntries(new FormData(e.target)));s.page=1;show(S.page);});
 document.addEventListener("production14-saved",()=>{if(S.page==="topicAgent")show("topicAgent");});
 const studio={id:"",project:null,data:null,step:1,busy:false,dirty:false,message:"",bindings:1};
+const studioProviders={gemini:'Gemini（主用）',chatgpt:'ChatGPT',kimi:'Kimi',deepseek:'DeepSeek'};
+const studioSpeeds={fast:'快速',standard:'标准',deep:'深度'};
+const studioModel={provider:'gemini',speed:'deep'};
+try{
+ const provider=localStorage.getItem('yyl_model_provider'),speed=localStorage.getItem('yyl_model_speed');
+ if(provider in studioProviders)studioModel.provider=provider;
+ if(speed in studioSpeeds)studioModel.speed=speed;
+}catch{}
+function studioModelControls(){
+ return `<div class="yyl-model-controls" aria-label="生成设置"><label for="yyl-model-provider">模型选择<select id="yyl-model-provider" data-yyl-provider aria-label="模型选择" ${studio.busy?'disabled':''}>${select(studioProviders,studioModel.provider)}</select></label><label for="yyl-model-speed">速度选择<select id="yyl-model-speed" data-yyl-speed aria-label="速度选择" ${studio.busy?'disabled':''}>${select(studioSpeeds,studioModel.speed)}</select></label></div>`;
+}
+function studioRememberModel(){
+ try{localStorage.setItem('yyl_model_provider',studioModel.provider);localStorage.setItem('yyl_model_speed',studioModel.speed);}catch{}
+}
+async function studioChangeModel(target){
+ const key=target.matches('[data-yyl-provider]')?'provider':'speed',choices=key==='provider'?studioProviders:studioSpeeds;
+ if(studio.busy||!(target.value in choices)){target.value=studioModel[key];return;}
+ studioModel[key]=target.value;studioRememberModel();
+ if(!canWrite())return;
+ studio.busy=true;
+ const controls=[...document.querySelectorAll('[data-yyl-provider],[data-yyl-speed]')];controls.forEach(e=>e.disabled=true);
+ try{
+  if(!studio.data){studio.data=await api('yyl-studio');studio.project=studio.data.project;studio.id=studio.project?.id||'';}
+  if(studio.id){
+   const result=await api('yyl-studio','POST',{action:'update_project',project_id:studio.id,revision:studio.project.revision,...studioModel});
+   studio.project=result.project;
+  }
+ }finally{studio.busy=false;controls.forEach(e=>e.disabled=false);}
+}
 const studioSteps=["爆款视频拆解","导演视频提示词","16:9 动态片段","高点击率封面","后期剪辑收口包"];
 const studioButton=(text,action,id="",cls="")=>button(text,"yyl-"+action,id,cls);
 function studioText(value){
@@ -278,7 +307,7 @@ function studioNativeFiles(result){
 function studioResult1(r){
  if(!r)return '';
  const sheets=r.contact_sheet_urls||[r.contact_sheet_url].filter(Boolean);
- return studioNote(r)+(r.markdown_report?`<div class="yyl-actions">${studioButton('一键复制整份 Markdown','copy-report')}${studioLink(r.markdown_url,'下载原版 .md',true)}${studioButton('同步到四维参考池','sync')}</div><details class="yyl-evidence"><summary>我抓到了什么 · manifest.txt 与全部接触表</summary><pre class="yyl-source">${esc(r.manifest_text||r.evidence_level||'已载入原生存档；未附证据包')}</pre>${sheets.map((url,i)=>`<a href="${esc(url)}" target="_blank" rel="noopener"><img class="yyl-contact" src="${esc(url)}" alt="原生抽帧接触表 ${i+1}"></a>`).join('')}</details><div class="yyl-card">${skillDocument(r.markdown_report,'step1')}</div><p class="minor">存档：${esc(r.archive_path||'')}</p>`:'');
+ return studioNote(r)+(r.markdown_report?`<div class="yyl-actions">${studioButton('一键复制整份 Markdown','copy-report')}${studioLink(r.markdown_url,'下载原版 .md',true)}</div><details class="yyl-evidence"><summary>我抓到了什么 · manifest.txt 与全部接触表</summary><pre class="yyl-source">${esc(r.manifest_text||r.evidence_level||'已载入原生存档；未附证据包')}</pre>${sheets.map((url,i)=>`<a href="${esc(url)}" target="_blank" rel="noopener"><img class="yyl-contact" src="${esc(url)}" alt="原生抽帧接触表 ${i+1}"></a>`).join('')}</details><div class="yyl-card">${skillDocument(r.markdown_report,'step1')}</div><p class="minor">存档：${esc(r.archive_path||'')}</p>`:'');
 }
 function studioResult2(r){
  if(!r)return '';
@@ -294,7 +323,7 @@ function studioBody(p){
  const stale=result?.stale?'<p class="yyl-notice">前面内容有更新，本步展示的是上一版结果，建议重新生成。</p>':"";
  let body="";
  if(step===1){
-   body=`<details class="yyl-archives"><summary>从已有 benchmarks/ 存档载入</summary>${studioSelect('原生 Skill 报告','archive_relpath',{'':'选择原版报告',...Object.fromEntries((studio.data.benchmark_archives||[]).map(a=>[a.archive_relpath,a.title]))},'')}${studioButton('载入原版报告','load-archive')}</details>`+studioField("竞品视频链接","url",v("url"),"url",'placeholder="粘贴抖音、小红书、B 站等作品链接"')+
+   body=`<details class="yyl-archives"><summary>从已有 benchmarks/ 存档载入</summary>${studioSelect('原生 Skill 报告','archive_relpath',{'':'选择原版报告',...Object.fromEntries((studio.data.benchmark_archives||[]).map(a=>[a.archive_relpath,a.title]))},'')}${studioButton('载入原版报告','load-archive')}</details>`+studioField("竞品视频链接","url",v("url"),"text",'placeholder="粘贴抖音、小红书、B 站链接或 App 分享口令"')+
     studioSelect("从已采库挑选","content_id",{"":"选择一条已入库作品",...Object.fromEntries((studio.data.candidates||[]).map(x=>[x.content_id,x.title||x.content_id]))},v("content_id"))+
     `<label>或上传本地 MP4<input type="file" name="video_upload" accept="video/mp4,.mp4"><small>使用自己有权处理的完整视频，最大 40 MiB。</small></label>`+
     `<details ${result?.status==="needs_paste"?"open":""}><summary>粘贴视频文案 / 字幕继续拆解</summary>${studioField("文案或带时间码字幕","pasted_text",v("pasted_text"),"textarea")}</details>`+
@@ -319,7 +348,7 @@ function studioBody(p){
     `<div class="yyl-next">${studioButton("下一步 → ④ 生成高点击率封面","step","4")}</div>`;
  }else if(step===4){
    body=studioButton('✨ 按 brand-system.md 智能设计封面 brief.json','draft-brief')+studioField("封面标题","title",v("title",p.title==="未命名作品"?"":p.title),"textarea",'rows="3" placeholder="用 [方括号] 圈出关键词，回车控制断行"')+
-    `<div class="yyl-fields">${studioField("左上角小标签","kicker",v("kicker","AI 实操 · 爆款拆解"))}${studioField("左下角账号署名（可修改或留空）","brand_name",v("brand_name","@鱼亦乐"))}${studioField("副标题（可选）","subtitle",v("subtitle"))}</div>`+
+    `<div class="yyl-fields">${studioField("左上角小标签","kicker",v("kicker","AI 实操 · 爆款拆解"))}${studioField("左下角账号署名（可修改或留空）","brand_name",v("brand_name","@我"))}${studioField("副标题（可选）","subtitle",v("subtitle"))}</div>`+
     studioChoices("template",{"popout":"深色海报","ui":"AI 命令框","paper":"浅色胶片"},v("template","popout"))+
     `<div class="yyl-fields">${studioSelect("人物位置","person_side",{right:"人物靠右",left:"人物靠左"},v("person_side","right"))}${studioSelect("人物色调","person_grade",{color:"全彩",mono:"黑白"},v("person_grade","color"))}</div>`+
     `<label>上传真人环境原图<input type="file" name="photo_upload" accept="image/jpeg,image/png,image/webp"><small>保留房间、桌面等环境。整幅抠图原位叠回，让人物从文字前方跳出。</small></label>`+
@@ -337,7 +366,7 @@ function studioBody(p){
     `<div class="yyl-notice"><strong>剪映导入与混音</strong><p>解压收口包，在剪映 11.8 创建空白草稿，按包内安装指引重连素材。双格式草稿需要在客户端检查兼容性。</p><p>逐句校正字幕，录制正式口播，补充事件音效与配乐；终混参考 −14 LUFS，再完整播放检查。</p></div>`+
     (result?.notes||[]).map(x=>`<p class="minor">${esc(x)}</p>`).join("");
  }
- return `<form id="yyl-form" class="yyl-form"><div class="yyl-step-heading"><span>第 ${step} 步 / 5</span><h2>${studioSteps[step-1]}${step===3?"（可选）":""}</h2></div>${[1,2,4].includes(step)?studioSelect('执行方式','provider',{codex:'本机 Codex · 原生 Skill',local_rules:'本机规则 · 离线草稿'},v('provider','codex')):''}${stale}${body}</form>`;
+ return `<form id="yyl-form" class="yyl-form"><div class="yyl-step-heading"><span>第 ${step} 步 / 5</span><h2>${studioSteps[step-1]}${step===3?"（可选）":""}</h2></div>${stale}${body}</form>`;
 }
 async function studioPage(){
  const data=await api("yyl-studio"+(studio.id?"?project_id="+encodeURIComponent(studio.id):""));
@@ -346,23 +375,23 @@ async function studioPage(){
  studio.data=data;studio.project=data.project;studio.id=data.project?.id||"";
  if(!studio.dirty)studio.step=data.project?.current_step||studio.step;
  const p=studio.project||{title:"未命名作品",inputs:{},script:""};
- return intro(Dashboard14.menuTitle("videoStructures","爆款视频结构拆解 Agent"))+buildTabs({workflow:"五步爆款成片工坊",candidates:"库内高表现候选",reports:"结构库"},"workflow")+
- `<p class="minor">从参考到成片素材，一步步走，也可以直接从需要的那一步开始。</p><div class="yyl-workspace"><aside class="yyl-projects"><h2>我的作品</h2>${canWrite()?studioButton("＋ 新建作品","create"):""}<div class="yyl-project-list">${data.projects.filter(x=>x.status!=="archived").map(x=>`<button type="button" data-agent-action="yyl-project" data-id="${esc(x.id)}" aria-current="${x.id===studio.id}"><strong>${esc(x.title)}</strong><small>第 ${x.current_step} 步 · ${esc(when(x.updated_at))}</small></button>`).join("")||'<p class="minor">还没有作品，填入内容即可开始。</p>'}</div>${studio.id&&canWrite()?studioButton("归档当前作品","archive"):""}${canWrite()&&data.candidates?.length?`<div class="yyl-legacy-entry"><p class="minor">库内作品快捷查看</p>${button("打开原结构报告","analyze",data.candidates[0].content_id)}${window.ReferenceShelves?.button({...data.candidates[0],carrier_type:"video"})||""}</div>`:""}</aside><section class="yyl-main"><div class="yyl-project-title">${studioField("作品名称","project_title",p.title)}${canWrite()?studioButton("保存内容","save"):""}</div><nav class="yyl-steps" aria-label="五步创作导航">${studioSteps.map((name,i)=>`<button type="button" data-agent-action="yyl-step" data-id="${i+1}" aria-current="${studio.step===i+1}"><span>${["①","②","③","④","⑤"][i]}</span>${esc(name)}</button>`).join("")}</nav><div id="yyl-progress-slot"></div><p id="yyl-status" class="yyl-status" role="status">${esc(studio.message)}</p>${canWrite()?studioBody(p):'<p class="yyl-notice">当前为只读访问。使用编辑权限即可创建、编辑和生成作品。</p>'}</section></div>`;
+ return intro(Dashboard14.menuTitle("videoStructures","爆款视频结构拆解 Agent"),studioModelControls())+buildTabs({workflow:"五步爆款成片工坊",candidates:"库内高表现候选",reports:"结构库"},"workflow")+
+ `<p class="minor">从参考到成片素材，一步步走，也可以直接从需要的那一步开始。</p><div class="yyl-workspace"><aside class="yyl-projects"><h2>我的作品</h2>${canWrite()?studioButton("＋ 新建作品","create"):""}<div class="yyl-project-list">${data.projects.filter(x=>x.status!=="archived").map(x=>`<button type="button" data-agent-action="yyl-project" data-id="${esc(x.id)}" aria-current="${x.id===studio.id}"><strong>${esc(x.title)}</strong><small>第 ${x.current_step} 步 · ${esc(when(x.updated_at))}</small></button>`).join("")||'<p class="minor">还没有作品，填入内容即可开始。</p>'}</div>${studio.id&&canWrite()?studioButton("归档当前作品","archive"):""}${canWrite()&&data.candidates?.length?`<div class="yyl-legacy-entry"><p class="minor">库内作品快捷查看</p>${button("打开原结构报告","analyze",data.candidates[0].content_id)}</div>`:""}</aside><section class="yyl-main"><div class="yyl-project-title">${studioField("作品名称","project_title",p.title)}${canWrite()?studioButton("保存内容","save"):""}</div><nav class="yyl-steps" aria-label="五步创作导航">${studioSteps.map((name,i)=>`<button type="button" data-agent-action="yyl-step" data-id="${i+1}" aria-current="${studio.step===i+1}"><span>${["①","②","③","④","⑤"][i]}</span>${esc(name)}</button>`).join("")}</nav><div id="yyl-progress-slot"></div><p id="yyl-status" class="yyl-status" role="status">${esc(studio.message)}</p>${canWrite()?studioBody(p):'<p class="yyl-notice">当前为只读访问。使用编辑权限即可创建、编辑和生成作品。</p>'}</section></div>`;
 }
 function studioRead(){
  const form=$("#yyl-form"), values=form?Object.fromEntries([...new FormData(form)].filter(([,v])=>!(v instanceof File))):{};
  if(studio.step===2){values.references=[];for(let i=0;i<studio.bindings;i++){if(values[`lock_${i}`]?.trim()||values[`exclude_${i}`]?.trim())values.references.push({slot:`图片${i+1}`,lock:values[`lock_${i}`]||"",exclude:values[`exclude_${i}`]||""});delete values[`lock_${i}`];delete values[`exclude_${i}`];}}
  if(studio.step===4){values.results=(values.results_text||"").split("\n").filter(Boolean).map((label,i)=>({label,sel:i===0}));values.menu=(values.menu_text||"").split(/[,，]/).filter(Boolean);}
  if(studio.step===5)values.with_voice=!!form?.elements.with_voice?.checked;
- return values;
+ return {...values,...studioModel};
 }
 async function studioEnsure(request=api){
- if(!studio.id){const result=await request("yyl-studio","POST",{action:"create_project",title:$("[name=project_title]")?.value||"未命名作品"});studio.project=result.project;studio.id=result.project.id;}
+ if(!studio.id){const result=await request("yyl-studio","POST",{...studioModel,action:"create_project",title:$("[name=project_title]")?.value||"未命名作品"});studio.project=result.project;studio.id=result.project.id;}
 }
 async function studioSave(request=api){
  if(!canWrite())return;
  await studioEnsure(request);const values=studioRead();
- const payload={action:"update_project",project_id:studio.id,revision:studio.project.revision,title:$("[name=project_title]")?.value||studio.project.title,current_step:studio.step,inputs:{[studio.step]:values}};
+ const payload={...studioModel,action:"update_project",project_id:studio.id,revision:studio.project.revision,title:$("[name=project_title]")?.value||studio.project.title,current_step:studio.step,inputs:{[studio.step]:values}};
  if(values.script!==undefined)payload.script=values.script;
  const response=await request("yyl-studio","POST",payload);studio.project=response.project;studio.dirty=false;
 }
@@ -386,6 +415,7 @@ async function studioAction(action,id){
   await navigator.clipboard.writeText(text);toast(action==="copy-all"?"全部段落提示词已复制":"本段提示词已复制");return;
  }
  studio.busy=true;studioStatus("");
+ document.querySelectorAll('[data-yyl-provider],[data-yyl-speed]').forEach(e=>e.disabled=true);
 
  try{
   if(action==='load-archive'||action==='draft-brief'){
@@ -406,7 +436,7 @@ async function studioAction(action,id){
    const result=await api("yyl-studio","POST",{action:"update_project",project_id:studio.id,current_step:1,inputs:{"1":{content_id:id}}});studio.project=result.project;structState.tab="workflow";
   }else if(action==="create"){
    if(studio.id&&studio.dirty)await studioSave();
-   const r=await api("yyl-studio","POST",{action:"create_project",title:"未命名作品"});studio.project=r.project;studio.id=r.project.id;studio.step=1;
+   const r=await api("yyl-studio","POST",{...studioModel,action:"create_project",title:"未命名作品"});studio.project=r.project;studio.id=r.project.id;studio.step=1;
   }else if(action==="project"){
    if(studio.dirty)await studioSave();studio.id=id;studio.dirty=false;
   }else if(action==="archive"){
@@ -421,32 +451,37 @@ async function studioAction(action,id){
    await studioSave();studio.message="内容已保存。";
   }else{
    const values=studioRead();
-   await ProgressUI.run({title:action==="sync"?"同步到四维参考池":studioSteps[Number(id||studio.step)-1]||"生成动态素材",target:"#yyl-progress-slot",task:async ctx=>{
+   await ProgressUI.run({title:studioSteps[Number(id||studio.step)-1]||"生成动态素材",target:"#yyl-progress-slot",task:async ctx=>{
    $('#yyl-progress-slot')?.scrollIntoView({block:'center'});
    const file=await studioFile($(action==="run"&&id==="1"?'[name=video_upload]':'[name=photo_upload]'),ctx);
-   await studioSave((path,method,body)=>ctx.api(path,method,body,[0,15,0,action==="sync"?3:4]));
+   await studioSave((path,method,body)=>ctx.api(path,method,body,[0,15,0,4]));
    const step=action==="stills"||action==="render"?3:Number(id||studio.step);
    const commands={1:"run_step1_breakdown",2:"run_step2_prompts",3:"run_step3_remotion",4:"run_step4_thumbnail",5:"run_step5_bundle"};
-   const payload={...values,action:action==="sync"?"sync_step1_to_pool":commands[step],project_id:studio.id,revision:studio.project.revision};
+   const payload={...values,action:commands[step],project_id:studio.id,revision:studio.project.revision};
    if(step===4&&action!=='apply-brief')payload.brief_json='';
    if(step===3){payload.mode=action==="render"?"render":"stills";payload.title=studio.project.title;}
    if(file){if(step===1){payload.video_base64=file.base64;payload.video_ext=file.name.split('.').pop().toLowerCase();payload.filename=file.name;}else{payload.photo_base64=file.base64;payload.photo_ext=file.name.split('.').pop();}}
 
-   const response=await ctx.api("yyl-studio","POST",payload,[15,100,0,action==="sync"?3:4]);studio.project=response.project;studio.message="本步内容已保存。";
+   const response=await ctx.api("yyl-studio","POST",payload,[15,100,0,4]);studio.project=response.project;
+   if(step===1&&response.project.step1?.status==="needs_paste")studio.message=response.project.step1.message||"暂未直接取到原片音轨，请粘贴文案/字幕或上传本机 MP4 继续拆解。";
+   else if(step===1&&response.project.step1?.status==="completed")studio.message="原版拆解报告已生成并存档。";
+   else studio.message="本步内容已保存。";
    if(step===4&&response.project.step4?.brief_json)studio.project.inputs['4'].brief_json=response.project.step4.brief_json;
-   if(action==="sync"){
-    const sync=response.project.step1?.pool_sync,boxes={hotspot:"热点参考框",structure:"结构参考框",motion:"动效参考框",visual:"视觉参考框"};
-    studio.message=sync?.target==="yyl_external_reference"?`已归档外部拆解参考，记录 ID：${sync.id}`:`已同步到${Object.keys(sync?.items||{}).map(k=>boxes[k]||k).join("、")||"四维参考池"}`;
-    toast(studio.message);
-   }
    if(step===5&&response.project.step5?.url){const anchor=document.createElement("a");anchor.href=response.project.step5.url;anchor.download="";document.body.append(anchor);anchor.click();anchor.remove();}
    }});
   }
   await show("videoStructures");
- }catch(error){studioStatus(error.message);throw error;}finally{studio.busy=false;}
+  if(studio.step===1&&studio.project?.step1?.status==="needs_paste"){
+   const paste=$('[name=pasted_text]')?.closest('details');
+   if(paste){paste.open=true;paste.scrollIntoView({block:'center'});}
+  }
+ }catch(error){studioStatus(error.message);throw error;}finally{studio.busy=false;document.querySelectorAll('[data-yyl-provider],[data-yyl-speed]').forEach(e=>e.disabled=false);}
 }
 document.addEventListener("input",e=>{if(e.target.closest("#yyl-form,.yyl-project-title"))studio.dirty=true;});
-document.addEventListener("change",e=>{if(e.target.closest("#yyl-form"))studio.dirty=true;});
+document.addEventListener("change",e=>{
+ if(e.target.matches('[data-yyl-provider],[data-yyl-speed]'))studioChangeModel(e.target).catch(error=>toast(error.message));
+ if(e.target.closest("#yyl-form"))studio.dirty=true;
+});
 document.addEventListener("submit",e=>{if(e.target.id==="yyl-form"){e.preventDefault();studioAction("save");}});
 function inputEvidence(input){
  if(!input)return blank("这份记录没有保存额外的业务输入。");

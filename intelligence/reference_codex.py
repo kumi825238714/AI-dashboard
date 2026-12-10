@@ -39,7 +39,7 @@ def run(body):
         output=home/"result.json"
         args=[executable(),"exec","--ignore-user-config","--skip-git-repo-check","--ephemeral",
               "--sandbox","read-only","--cd",directory,"--model",body["model"],"-o",str(output),
-              "-c",'model_reasoning_effort="medium"',"-c",'web_search="disabled"',"-c",'approval_policy="never"']
+              "-c",'model_reasoning_effort="' + body.get('reasoning_effort', 'medium') + '"',"-c",'web_search="disabled"',"-c",'approval_policy="never"']
         for feature in ("apps","shell_tool","unified_exec","computer_use","image_generation","multi_agent"):
             args.extend(["--disable",feature])
         prompt=[body["messages"][0]["content"],"只输出要求的 JSON 对象，禁止使用工具。附件按所列时刻顺序排列。"]

@@ -258,13 +258,13 @@ const cp=require('child_process'),fs=require('fs'),assert=require('assert/strict
   assert(await evaluate('document.querySelector(\'[data-agent-action="tab"][data-id="workflow"]\')?.getAttribute("aria-pressed")==="true"'));
   await field('project_title','联调');
   // Controlled network refusal must lead to a usable paste panel before the upload.
-  await field('url','https://www.douyin.com/video/1234567890123456789');await click(btn('run','1'));await settled();
+  await field('url','https://www.douyin.com/video/1234567890123456789');await click(btn('run','1'));await wait("document.querySelector('#yyl-status')?.textContent.includes('暂未直接抓到原片')");
   await wait("document.querySelector('[name=pasted_text]').closest('details').open");
   assert.match(await evaluate("document.querySelector('.yyl-notice').textContent"),/粘贴/);await audit('1-needs-paste');
   await field('url','');
   const doc=await call('DOM.getDocument',{},s),node=await call('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'[name=video_upload]'},s);
   await call('DOM.setFileInputFiles',{nodeId:node.nodeId,files:[process.argv[4]]},s);
-  await click(btn('run','1'));await wait('!!document.querySelector(".yyl-contact")');await settled();
+  await click(btn('run','1'));await wait('!!document.querySelector(".yyl-contact")');await wait("document.querySelector('#yyl-status')?.textContent==='原版拆解报告已生成并存档。'");
   await wait('document.querySelector(".yyl-contact").naturalWidth>1000');
   let p=await project();const pid=p.id,adapted=p.step1.adapted_script;
   assert.equal(p.step1.status,'completed');assert.equal(p.script,adapted);
@@ -277,8 +277,8 @@ const cp=require('child_process'),fs=require('fs'),assert=require('assert/strict
   for(const row of p.step1.timeline_alignment)for(const value of Object.values(row))assert(text.includes(value),value);
   for(const value of Object.values(p.step1.persona).flat())assert(text.includes(value),value);
   assert(text.includes(p.step1.next_action));assert(text.includes(p.step1.full_transcript));
-  await click(btn('sync'));await wait("document.querySelector('#yyl-status').textContent.includes('已归档外部拆解参考')");
-  assert.match(await evaluate("document.querySelector('#toast').textContent"),/已归档外部拆解参考/);
+  assert.equal(await evaluate("document.querySelectorAll('[data-agent-action=yyl-sync]').length"),0);
+  assert(!text.includes('同步到四维参考池'));
   await audit('1');await step(2);
   assert.equal(await evaluate("document.querySelector('[name=script]').value"),adapted);
   await evaluate("document.querySelector('[name=lock_0]').closest('details').open=true");

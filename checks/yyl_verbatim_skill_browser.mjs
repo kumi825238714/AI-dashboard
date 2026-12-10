@@ -10,7 +10,7 @@ const origin=new URL(process.argv[2]);
 assert(['127.0.0.1','localhost'].includes(origin.hostname)&&origin.port!=='18746','Use an isolated local service, never 18746');
 const output=process.argv[3]||'/tmp/yyl-verbatim-skill-20261211';
 await mkdir(output,{recursive:true});
-const sample=await readFile(process.env.YYL_BENCHMARK_SAMPLE||'/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md','utf8');
+const sample=(await readFile(process.env.YYL_BENCHMARK_SAMPLE||'/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md','utf8')).replace(/套到我[（(]鱼亦乐[）)]|套到鱼亦乐/g,'套到我').replace(/鱼亦乐/g,'我');
 const temp=await mkdtemp(path.join(os.tmpdir(),'yyl-verbatim-chrome-'));
 const browser=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new','--remote-debugging-pipe','--no-first-run','--disable-gpu','--disable-background-networking','--disable-default-apps','--disable-extensions','--no-default-browser-check','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--user-data-dir='+temp,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
 const exited=new Promise(resolve=>browser.once('close',resolve));
@@ -67,7 +67,7 @@ try{
  // Untrusted Markdown can display HTML syntax, but cannot execute it.
  const safe=await run(()=>{const e=document.createElement('div');e.innerHTML=Agents1516.renderSkillMarkdown('# Safe\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n> **bold**\n\n```text\n<img onerror=alert(1)>\n```');return !e.querySelector('script,img,[onclick],[onerror],[style],a[href^="javascript:"]')&&e.textContent.includes('<script>');});assert(safe);
  await audit('step1-native-report');
- await step(2);await field('script','小猫抬起前爪，轻敲木门。门里传来两声轻响。');await field('provider','local_rules');await click(button('run','2'));await settled();
+ await step(2);await field('script','小猫抬起前爪，轻敲木门。门里传来两声轻响。');await run(()=>{const e=document.querySelector('[data-yyl-provider]');e.value='deepseek';e.dispatchEvent(new Event('change',{bubbles:true}));});await until('model choice saved',()=>run(()=>!document.querySelector('[data-yyl-provider]').disabled));await click(button('run','2'));await settled();
  let p=await project();assert(p.step2.director_notes);assert(JSON.parse(p.step2.skill_validator_output).pass);assert(!/背靠椅背|桌面纸卡/.test(p.step2.full_markdown));
  assert.equal(await run(()=>document.querySelector('.yyl-validator pre').textContent),p.step2.skill_validator_output);
  assert.equal(await run(()=>document.querySelector('#yyl-prompt-0').textContent),p.step2.segments[0].prompt_text);
@@ -83,7 +83,7 @@ try{
  assert(await run(()=>document.querySelector('.yyl-execution').textContent.includes('I will use')));
  for(const name of ['outline.md','notes.md','remotion/src/chapters/01-main/Chapter.tsx']){await click(button('file',name));assert.equal(await run(()=>document.querySelector('[data-native-file]').textContent),p.step3.native_files[name]);await click(button('copy-file'));assert.equal(await run(()=>navigator.clipboard.readText()),p.step3.native_files[name]);}
  await audit('step3-native-files');
- await step(4);await field('provider','local_rules');await field('title','用 AI 给宠物写段搞笑故事');await click(button('draft-brief'));await until('brief drafted',()=>run(()=>document.querySelector('#yyl-status')?.textContent.includes('brief 已生成')));
+ await step(4);await run(()=>{const e=document.querySelector('[data-yyl-provider]');e.value='deepseek';e.dispatchEvent(new Event('change',{bubbles:true}));});await until('model choice saved',()=>run(()=>!document.querySelector('[data-yyl-provider]').disabled));await field('title','用 AI 给宠物写段搞笑故事');await click(button('draft-brief'));await until('brief drafted',()=>run(()=>document.querySelector('#yyl-status')?.textContent.includes('brief 已生成')));
  await click(button('run','4'));await settled();await until('three covers',()=>run(()=>document.querySelectorAll('.yyl-covers img').length===3&&[...document.querySelectorAll('.yyl-covers img')].every(i=>i.naturalWidth>1000)));
  assert.deepEqual(await run(()=>[...document.querySelectorAll('.yyl-covers img')].map(i=>[i.naturalWidth,i.naturalHeight])),[[2560,1440],[2880,2160],[2160,2880]]);
  p=await project();assert.equal(await run(()=>document.querySelector('[name=brief_json]').value),p.step4.brief_json);assert.equal(await run(()=>document.querySelectorAll('.yyl-brand-checks li').length),6);

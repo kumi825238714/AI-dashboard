@@ -82,9 +82,10 @@ def safe_file(store, project_id, name):
 
 
 def _project(row):
+    from .yyl_teardown import normalize_identity
     result = json.loads(row["body"])
     result.update({key: row[key] for key in ('id', 'title', 'status', 'current_step', 'revision', 'created_at', 'updated_at')})
-    return result
+    return normalize_identity(result, preserve_locations=True)
 
 
 def get_project(store, project_id):
@@ -123,16 +124,11 @@ def snapshot(store, project_id=None):
         selected = get_project(store, project_id)
     teardown = _module('yyl_teardown')
     deps = teardown.check_deps() if teardown else {"breakdown": {"available": False, "note": "拆解模块尚未合入；可先手动填写脚本"}}
-    from . import fusion_director
-    providers = fusion_director.providers()
-    for module in (teardown, _module('yyl_prompt')):
-        if module:
-            fn = getattr(module, 'providers', None) or getattr(module, 'available_providers', None)
-            if callable(fn):
-                providers = _invoke(fn, store, {}, {})
-                break
+    providers = teardown.providers()
     return {"projects": [{k: p[k] for k in ('id', 'title', 'status', 'current_step', 'revision', 'updated_at')} for p in projects],
-            "project": selected, "deps": deps, "providers": providers, "candidates": candidates, "benchmark_archives": benchmark_archives(store),
+            "project": selected, "deps": deps, "providers": providers,
+            "speeds": [dict(id=key, label=label, default=key == 'deep') for key, label in teardown.SPEEDS.items()],
+            "candidates": candidates, "benchmark_archives": benchmark_archives(store),
             "media_deps": {"chrome": bool(yyl_thumbnail.chrome_binary()), "node": bool(yyl_thumbnail.node_binary()),
                            "swift": Path('/usr/bin/swift').is_file(), "ffmpeg": bool(shutil.which('ffmpeg') or (Path.home()/'.local/bin/ffmpeg').is_file())}}
 
@@ -282,12 +278,13 @@ def write(store, data, role='editor'):
     if role not in ('editor', 'admin'):
         raise PermissionError("需要编辑权限")
     initialize(store)
+    from .yyl_teardown import model_options
     action = data.get('action')
     if action == 'create_project':
         title = str(data.get('title') or '未命名作品').strip()[:120]
         ident, now = uuid.uuid4().hex, time.time()
         project = dict(id=ident, title=title, status='active', current_step=1, revision=1,
-                       created_at=now, updated_at=now, script='', inputs={})
+                       created_at=now, updated_at=now, script='', inputs={}, model_config=model_options(data))
         with store.tx() as con:
             con.execute('INSERT INTO yyl_workflow_project VALUES(?,?,?,?,?,?,?,?)',
                         (ident, title, 'active', 1, 1, json.dumps(project, ensure_ascii=False), now, now))
@@ -303,6 +300,8 @@ def write(store, data, role='editor'):
         revision = project['revision']
         if data.get('revision') is not None and data['revision'] != revision:
             raise ValueError("项目已更新，请刷新后重试")
+        project['model_config'] = model_options({**project.get('model_config', {}),
+                                                **{k: data[k] for k in ('provider', 'speed') if k in data}})
         if action == 'archive_project':
             project['status'] = 'archived'
         elif action == 'load_benchmark_archive':
@@ -318,7 +317,7 @@ def write(store, data, role='editor'):
             folder = root(store, ident)
             folder.mkdir(parents=True, exist_ok=True)
             target = folder / ('benchmark-' + uuid.uuid4().hex + '.md')
-            target.write_bytes(path.read_bytes())
+            target.write_text(result['markdown_report'], encoding='utf-8')
             result['markdown_url'] = media_url(ident, target.name)
             result['archive_relpath'] = data['archive_relpath']
             project['step1'] = result
@@ -330,7 +329,7 @@ def write(store, data, role='editor'):
             _invalidate(project, 1)
             progress.advance(3, 95)
         elif action == 'draft_step4_brief':
-            result = yyl_thumbnail.draft_brief(store, project, data, role)
+            result = yyl_thumbnail.draft_brief(store, project, {**project['model_config'], **data}, role)
             project.setdefault('inputs', {}).setdefault('4', {}).update(result['brief'])
             project['inputs']['4']['brief_json'] = result['brief_json']
             project['step4_brief'] = result
@@ -375,7 +374,7 @@ def write(store, data, role='editor'):
             step = int(match[1])
             if project['status'] == 'archived':
                 raise ValueError('已归档项目不能继续生成')
-            params = {**project.get('inputs', {}).get(str(step), {}), **data}
+            params = {**project.get('inputs', {}).get(str(step), {}), **project['model_config'], **data}
             if step == 2:
                 params['script'] = params.get('script_text') or params.get('script') or _spoken(project)
             if step in (2, 3) and not params.get('script'):

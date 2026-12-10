@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
-from intelligence import operation_progress as progress, service, store
+from intelligence import operation_progress as progress, service, store, yyl_teardown
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -65,7 +65,7 @@ class UnifiedProgressTests(unittest.TestCase):
             self.assertEqual([s['progress_pct'] for s in seen], sorted(s['progress_pct'] for s in seen))
             self.assertTrue(all(len(s['stages']) == 4 for s in seen))
             if action == 'load_benchmark_archive':
-                self.assertEqual(result['step1']['markdown_report'].encode(), SAMPLE.read_bytes())
+                self.assertEqual(result['step1']['markdown_report'], yyl_teardown.normalize_identity(SAMPLE.read_text()))
             else:
                 self.assertEqual(len(result['step4_brief']['brand_checklist']), 6)
 
