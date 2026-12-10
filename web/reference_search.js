@@ -298,21 +298,46 @@ function resultHTML(v,index){
 function stageBadge(state){
   return badge(stages[state]||stages.idle, state==="success"?"accent":busy(state)?"":"warn");
 }
-function consent(s,local=false){
+function estimateVisionCalls(durationSeconds,limits){
+  if(!Number.isFinite(durationSeconds)||durationSeconds<=0)return {known:false,estimated:null,recommended:Math.min(limits?.max_calls||16,10)};
+  const step=durationSeconds>(limits?.adaptive_after_seconds||180)?(limits?.long_step||2):(limits?.step||1);
+  const frames=Math.max(2,(durationSeconds<=3?Math.ceil(durationSeconds/0.5)+1:7+Math.ceil((durationSeconds-3)/step))+4);
+  const chunks=Math.max(1,Math.ceil((frames-1)/29));
+  const estimated=chunks+(chunks>1?1:0);
+  const recommended=Math.min(limits?.max_calls||16,estimated+(durationSeconds>=30?2:1));
+  return {known:true,estimated,recommended};
+}
+function callsEstimateNote(dur,est,defaultCalls){
+  const duration=est.known?`本片时长约 ${timecode(dur)}，完整拆解预计约需 ${est.estimated} 次请求`:"未取得预设片长";
+  if(!defaultCalls)return duration+"，当前没有可用请求额度。";
+  return est.known?duration+`（已自动填入推荐上限 ${defaultCalls} 次）。`:
+    duration+`，已默认填入推荐上限 ${defaultCalls} 次（长视频建议保持 10～16 次）。`;
+}
+function callsQuotaNote(est,max){
+  return est.known&&Number.isInteger(max)&&est.estimated>max?
+    `本片预计至少需要 ${est.estimated} 次请求，超出当前所选模型剩余可用次数（${max} 次）。请切换本机 Codex 或调整每日模型额度后再启动，避免看完后无法提交推理。`:"";
+}
+function consent(s,local=false,item=null,v=null){
   if(!admin())return '<div class="ref-muted">请管理员核对作品授权和本片请求上限后启动拆解。</div>';
   local=local||!s.status?.browser?.available;
   const providers=s.status?.providers||[],limits=s.status?.vision||{};
   const activeProvider=providers.find(p=>p.configured)?.id;
   const max=Math.min(limits.max_calls,activeProvider==="codex"?limits.codex_remaining:limits.remaining);
+  const dur=(Number.isFinite(v?.duration)&&v.duration>0)?v.duration:item?.duration_seconds;
+  const est=estimateVisionCalls(dur,limits);
+  const defaultCalls=Number.isInteger(max)&&max>=1?Math.min(max,Math.max(1,est.recommended)):"";
+  const quotaNote=callsQuotaNote(est,max);
   const configNote=!providers.some(p=>p.configured)?"请先登录本机 Codex，或在设置中配置 Kimi 或 DeepSeek。":
     !Number.isInteger(max)||max<1?"当前没有可用请求额度，请核对当日预算和单片上限。":"";
-  const form=`<form class="ref-consent ${local?"ref-file-consent":""}" ${local?'data-local="yes"':""}>
+  const form=`<form class="ref-consent ${local?"ref-file-consent":""}" data-duration="${est.known?dur:""}" ${local?'data-local="yes"':""}>
     ${local?'<strong>上传本机视频原件直接拆解</strong><div class="ref-muted">FFmpeg 抽帧 + 本机听音 + 视觉模型七维拆解。仅临时处理原件，不保存画面或音频文件。</div>':""}
     ${configNote?`<div class="ref-muted">${configNote}</div>`:""}
     <div class="ref-consent-fields"><label>视觉模型
       <select name="provider" required>${providers.filter(p=>Object.hasOwn(providerNames,p.id)).map(p=>
         `<option value="${esc(p.id)}" ${p.configured?"":"disabled"}>${esc(providerNames[p.id])} · ${esc(p.model)}${p.configured?"":" · 未配置"}</option>`).join("")}</select>
-    </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" required></label></div>
+    </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" value="${defaultCalls}" data-estimated="${est.estimated||""}" data-recommended="${est.recommended}" required></label></div>
+    <div class="ref-muted" data-ref-estimate>${callsEstimateNote(dur,est,defaultCalls)}</div>
+    <div class="ref-error" data-ref-quota role="alert" ${quotaNote?"":"hidden"}>${quotaNote}</div>
     <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒；前 3 秒每 0.5 秒取帧，短片随后每秒取帧，超过 180 秒的教程随后每 2 秒取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
     ${local?'<label class="ref-file-label">本机 MP4 / MOV / M4V · 最大 40 MiB<input name="file" type="file" accept=".mp4,.mov,.m4v" required></label>':""}
     <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面交给所选模型分析。${local?"我已核对原件与这条视频为同一版本。等长的不同作品无法自动区分。":"平台公开标注与字幕另行核对。"}</span></label>
@@ -320,7 +345,7 @@ function consent(s,local=false){
     <button class="primary" type="submit" data-ref="${local?"watch-file":"watch"}" disabled>确认授权并${local?"上传":""}拆解本片</button>
     <div class="ref-message" role="status"></div>
   </form>`;
-  return form+(!local?`<details class="ref-upload-alternative"><summary>或上传本机已下载原片（MP4/MOV/M4V）直接拆解</summary>${consent(s,true)}</details>`:"");
+  return form+(!local?`<details class="ref-upload-alternative"><summary>或上传本机已下载原片（MP4/MOV/M4V）直接拆解</summary>${consent(s,true,item,v)}</details>`:"");
 }
 const soundExtensions=["mp4","mov","m4v","m4a","wav","aif","aiff","mp3","caf"];
 function soundEndpoint(){
@@ -470,7 +495,7 @@ function paintVision(s,row,data){
   if(busy(stage))progressClock(s,body,v);
   if(!complete){
     if(!busy(stage))body.insertAdjacentHTML("beforeend",v.locked||state==="success"?
-      '<div class="ref-muted">本片已锁定。请先核对模型服务商的调用记录与费用，避免重复扣费。</div>':consent(s));
+      '<div class="ref-muted">本片已锁定。请先核对模型服务商的调用记录与费用，避免重复扣费。</div>':consent(s,false,item,v));
     return;
   }
   item.vision_state="success";paintOptions(s,row);
@@ -509,6 +534,16 @@ async function readVision(s,row,approval){
   }else if(!body.dataset.loaded){body.textContent="正在核对全片观看记录…";}
   try{
     const data=await (approval?api("references/watch","POST",approval):api("references/analysis/"+encodeURIComponent(item.content_id)));
+    // Older search cards omit duration; reuse the authenticated content detail endpoint.
+    if(!approval&&admin()&&!busy(data.vision?.state)&&!(data.vision?.duration>0)&&item.duration_seconds===undefined){
+      try{
+        const source=await api("content/"+encodeURIComponent(item.content_id));
+        if(source.id===item.content_id&&source.snapshots?.some(snapshot=>snapshot.id===item.snapshot_id)){
+          const duration=source.body?.duration_seconds;
+          item.duration_seconds=Number.isFinite(duration)&&duration>0?duration:null;
+        }
+      }catch{ /* A missing detail remains an unknown-duration estimate. */ }
+    }
     if(!active(s)||!body.isConnected||body.dataset.request!==request)return;
     const wasBusy=busy(body.dataset.state);
     paintVision(s,row,data);
@@ -544,11 +579,56 @@ function billing(provider){
 function canApprove(s,f){
   const p=f.elements.provider.value,n=f.elements.calls.valueAsNumber;
   const limits=s.status?.vision;
+  const est=estimateVisionCalls(Number(f.dataset.duration),limits),message=f.querySelector(".ref-message");
+  if(est.known&&n<est.estimated){
+    message.textContent=`本片预计至少需要 ${est.estimated} 次请求，请将本片请求上限设为 ${est.estimated} 次以上`;
+    message.dataset.callsError="yes";
+    return false;
+  }
+  if(message.dataset.callsError){message.textContent="";delete message.dataset.callsError;}
   const file=f.elements.file?.files[0];
   const local=!!f.dataset.local;
   return admin()&&(local?!!soundEndpoint()&&file&&file.size>0&&file.size<=40*1024*1024&&/\.(mp4|mov|m4v)$/i.test(file.name):s.status?.browser?.available)&&s.status.providers.some(m=>m.id===p&&m.configured)
     &&Number.isInteger(n)&&n>0&&n<=Math.min(limits.max_calls,p==="codex"?limits.codex_remaining:limits.remaining)
     &&f.elements.rights.checked&&f.elements.paid.checked;
+}
+function refreshConsentEstimate(s,form,changed=""){
+  const provider=form.elements.provider.value,limits=s.status.vision,calls=form.elements.calls;
+  const max=Math.min(limits.max_calls,provider==="codex"?limits.codex_remaining:limits.remaining);
+  const dur=Number(form.dataset.duration),est=estimateVisionCalls(dur,limits);
+  const defaultCalls=Number.isInteger(max)&&max>=1?Math.min(max,Math.max(1,est.recommended)):"";
+  calls.max=max;calls.placeholder="1～"+max;
+  calls.dataset.estimated=est.estimated||"";calls.dataset.recommended=est.recommended;
+  if(changed==="duration"||changed==="provider"&&(!Number.isInteger(calls.valueAsNumber)||calls.valueAsNumber>max||calls.valueAsNumber<est.recommended)){
+    if(calls.value!==String(defaultCalls)){form.elements.rights.checked=false;form.elements.paid.checked=false;}
+    calls.value=defaultCalls;
+  }
+  form.querySelector("[data-ref-remaining]").textContent=max;
+  form.querySelector("[data-ref-estimate]").textContent=callsEstimateNote(dur,est,defaultCalls);
+  const quota=form.querySelector("[data-ref-quota]");
+  quota.textContent=callsQuotaNote(est,max);quota.hidden=!quota.textContent;
+  form.querySelector('button[type="submit"]').disabled=!canApprove(s,form);
+}
+const metadataProbes=new WeakMap();
+function probeConsentFile(s,form){
+  metadataProbes.get(form)?.();
+  const file=form.elements.file.files[0];
+  if(!file||file.size<=0||file.size>40*1024*1024||!/\.(mp4|mov|m4v)$/i.test(file.name))return;
+  const video=document.createElement("video"),url=URL.createObjectURL(file);
+  let timer;
+  const finish=()=>{
+    clearTimeout(timer);video.onloadedmetadata=null;video.onerror=null;
+    URL.revokeObjectURL(url);video.removeAttribute("src");video.load();metadataProbes.delete(form);
+  };
+  metadataProbes.set(form,finish);
+  video.preload="metadata";video.muted=true;
+  video.onloadedmetadata=()=>{
+    const duration=video.duration;finish();
+    if(!active(s)||!form.isConnected||form.elements.file.files[0]!==file||!Number.isFinite(duration)||duration<=0)return;
+    form.dataset.duration=duration;
+    refreshConsentEstimate(s,form,"duration");
+  };
+  video.onerror=finish;timer=setTimeout(finish,10000);video.src=url;
 }
 function submitVision(s,f){
   if(!active(s)||!canApprove(s,f))return;
@@ -699,17 +779,15 @@ function bind(s){
     const form=e.target.closest(".ref-consent");
     if(!form)return;
     if(e.target.name==="provider"){
-      const provider=e.target.value,limits=s.status.vision;
-      const max=Math.min(limits.max_calls,provider==="codex"?limits.codex_remaining:limits.remaining);
-      form.elements.calls.max=max;form.elements.calls.placeholder="1～"+max;
-      form.querySelector("[data-ref-remaining]").textContent=max;
+      const provider=e.target.value;
       form.querySelector("[data-ref-billing]").textContent=billing(provider);
       form.querySelector("[data-ref-api]").hidden=provider==="codex";
     }
     if(["provider","calls","file"].includes(e.target.name)){
       form.elements.rights.checked=false;form.elements.paid.checked=false;
     }
-    form.querySelector('button[type="submit"]').disabled=!canApprove(s,form);
+    refreshConsentEstimate(s,form,e.target.name);
+    if(e.target.name==="file"&&e.type==="change")probeConsentFile(s,form);
   }
   s.root.oninput=updateConsent;
   function resetView(){

@@ -15,7 +15,7 @@ DEFAULT_SETTINGS = {
     "platforms": {p: {"enabled": False, "hot_minutes": 30 if p == "douyin" else 60,
                        "keyword_minutes": 60, "account_minutes": 120, "accounts": []} for p in PLATFORMS},
     "script_timing": {"comfortable_cps": 2.4, "fast_cps": 3.3, "reserve_ms": 180},
-    "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 8,
+    "snapshot_hours": [1, 6, 24], "daily_requests": 240, "daily_model_calls": 120,
     "daily_hour": 9, "track_min_favorites": 100, "track_min_likes": 1000,
     "governance": {"event_window_hours":72, "event_candidate_threshold":0.52, "event_auto_threshold":0.88,
                    "window_tolerance_ratio":0.10, "stale_hours":48, "min_confidence":0.75,
