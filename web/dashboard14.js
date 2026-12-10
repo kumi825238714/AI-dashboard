@@ -3,7 +3,7 @@
 // Route identities and page titles stay independent of the compact sidebar.
 const titles={overview:"数据总览",all:"全网",education:"AI教培",ai_all:"AI全网",models:"AI 模型动态",tools:"AI 工具热点",
   rising:"飙升榜",potential:"潜力爆款",low_followers:"低粉爆款",cross:"跨平台趋势",competitors:"同行监控",demand:"用户需求",courses:"课程机会",
-  topicAgent:"热点转原创选题 Agent",videoStructures:"爆款视频结构拆解 Agent",topics:"原创选题",scripts:"短视频脚本库",
+  topicAgent:"热点转原创选题 Agent",videoStructures:"爆款视频结构拆解 Agent",topics:"原创选题",
   seedance:"Seedance 工作台",production:"视频生产管理",retrospective:"内容复盘",tasks:"Agent 运行中心"};
 const shortcuts=new Map([
     ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
@@ -14,8 +14,6 @@ const shortcuts=new Map([
     ["manualLibrary","手动保存库","localOps"],
     ["motion","动效分析","localOps"],["lighting","光影分析","localOps"],["frameAnalysis","画面分析","videoStructures","结构库","reports"],
     ["scriptAnalysis","脚本分析","videoStructures","结构库","reports"],["voiceAnalysis","配音分析","localOps"],["musicAnalysis","热门音乐分析","localOps"],
-    ["structureTemplates","爆款结构模板","localOps"],
-    ["originalScripts","原创脚本","localOps"],["scriptHistory","历史脚本","localOps"],["scriptFavorites","优质脚本收藏","localOps"],
     ["hotspotReference","热点参考","topicAgent","","candidates"],["motionRef","动效参考","localOps"],
     ["structureReference","视频结构参考","videoStructures","结构库","reports"],
     ["styleReference","视觉风格参考","videoStructures","封面与反差","reports"],["fusion","AI 融合创作","localOps"],
@@ -23,8 +21,6 @@ const shortcuts=new Map([
     ["ownAccounts","账号数据监测","localOps"],["videoMetrics","视频数据分析","retrospective","发布表现"],["accountForecast","AI 趋势预测","localOps"],["review","内容复盘","retrospective"],
     ["adPotential","投流潜力分析","localOps"],["adBudget","投流预算预测","localOps"],["adStrategy","投流策略生成","localOps"],["adExecution","投流执行","localOps"],["adReview","投流效果复盘","localOps"]
 ].map(([id,label,target,,tab])=>[id,{label,target,tab}]));
-shortcuts.set("scripts",{label:"短视频脚本库",target:"localOps"});
-shortcuts.set("retrospective",{label:"内容复盘",target:"localOps"});
 const overviewItem=["overview","数据总览",[
   ["overview","数据总览"],["rising","飙升榜"],["potential","潜力爆款"],["low_followers","低粉爆款"],["cross","跨平台趋势"],
   ["models","AI 模型动态"],["tools","AI 工具热点"],["demand","用户需求"],["courses","课程机会"]]];
@@ -37,9 +33,6 @@ const sections=[
     ["videoSearch","智能寻找参考视频"],
     ["videoStructures","爆款结构拆解库",[["videoStructures","结构拆解报告"],["motion","动效实测"],["lighting","光影实测"],
       ["voiceAnalysis","配音分析"],["musicAnalysis","热门音乐分析"],["frameAnalysis","画面分析",true],["scriptAnalysis","脚本分析",true]]]]],
-  ["短视频脚本库",[
-    ["scripts","脚本与结构母版",[["scripts","全部脚本"],["structureTemplates","爆款结构模板"],["originalScripts","原创脚本"],["scriptHistory","历史脚本"]]],
-    ["scriptFavorites","优质脚本收藏"]]],
   ["热点转原创",[
     ["manualLibrary","手动保存库"],
     ["fusion","原创视频项目工作区"],
@@ -66,7 +59,7 @@ for(const [id,target] of Object.entries(aliases))owners.set(id,owners.get(target
 const videoDescriptions={all:"所有行业的热点视频",ai_all:"AI 技术、产品、应用与教学视频",education:"AI 课程、教程与培训视频"};
 const videoViews=new Set(Object.keys(videoDescriptions));
 const agentPages=new Set(["topicAgent","videoStructures"]);
-const productionPages=new Set(["topics","scripts","seedance","production","retrospective"]);
+const productionPages=new Set(["topics","seedance","production","retrospective"]);
 const intelligencePages=new Set(Object.keys(titles).filter(id=>!agentPages.has(id)&&!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
 const legacy=new Set(["collectionOverview","content","keywords","settings","news","governance","hotspots","valueScores"]);
 const platformNames={douyin:"抖音",bilibili:"哔哩哔哩",xiaohongshu:"小红书",weibo:"微博",webintel:"行业资讯"};
@@ -99,7 +92,7 @@ function safeLink(url,title){
 }
 function params(obj){const query=new URLSearchParams();for(const [k,v] of Object.entries(obj))if(v!==""&&v!=null)query.set(k,String(v));return query.toString();}
 function menuKey(page,id=location.hash.slice(1)){
-  return owners.has(id)&&(route(id)===page||(["scripts","retrospective"].includes(page)&&window.LocalOps?.legacy(id)))?id:page;
+  return owners.has(id)&&route(id)===page?id:page;
 }
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function ownerKey(id){return (owners.get(id)||overviewItem)[0];}
@@ -538,7 +531,7 @@ document.addEventListener("change",e=>{
    state.page=1;show(state.view);
  }
 });
-const editing=()=>!!window.NewsWorkspace?.editing()||!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+const editing=()=>!!window.NewsWorkspace?.editing()||!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
 window.Dashboard14={handles,route,menuKey,menuTitle,ownerKey,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

@@ -953,12 +953,15 @@ def run_breakdown(store, project: dict, data: dict, role: str, *, transport=None
 
 
 def sync_to_pool(c, breakdown: dict, role: str) -> dict:
-    progress.declare('yyl_sync', '同步到四维参考池', ['提取四维结构要素', '写入四维参考池与脚本库', '核对同步状态'])
+    progress.declare('yyl_sync', '同步到四维参考池', ['提取四维结构要素', '写入四维参考池或外部参考归档', '核对同步状态'])
     progress.advance(0, 25)
     _role(role)
     if breakdown.get("status") != "completed" or not _valid_analysis(breakdown):
         raise ValueError("请先完成并保存有效三件套拆解")
-    from . import reference_boxes, script_library
+    from . import reference_boxes
+    if not breakdown.get("content_id") and not c.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='yyl_external_reference'").fetchone():
+        c.execute("CREATE TABLE IF NOT EXISTS yyl_external_reference(id TEXT PRIMARY KEY, body TEXT NOT NULL, saved_at REAL NOT NULL)")
     progress.advance(1, 75)
     c.execute("SAVEPOINT yyl_sync")
     try:
@@ -974,22 +977,30 @@ def sync_to_pool(c, breakdown: dict, role: str) -> dict:
                 item.update(id=identity, yyl_breakdown=stored["yyl_breakdown"])
             result["target"] = "reference_boxes"
         else:
-            identity = "yyl-library-" + digest([breakdown.get("url"), breakdown["full_transcript"], breakdown["formula"]])
-            if c.execute("SELECT 1 FROM library_asset WHERE id=?", (identity,)).fetchone():
-                asset = script_library.get(c, identity)
+            identity = "yyl-pool-" + digest([breakdown.get("url"), breakdown["full_transcript"], breakdown["formula"]])
+            row = c.execute("SELECT body,saved_at FROM yyl_external_reference WHERE id=?", (identity,)).fetchone()
+            if row:
+                asset = {**json.loads(row[0]), "id": identity, "saved_at": row[1]}
             else:
                 a = breakdown["formula"]["adaptation_example"]
-                draft = script_library.base(a["new_title"][:160], max(15, min(1800, int(a["target_duration_seconds"]))))
-                parts = [s.strip() for s in a["spoken_script"].splitlines() if s.strip()]
-                groups = [parts[0], " ".join(parts[1:-1]), parts[-1]] if len(parts) > 1 else [parts[0], "", ""]
-                for shot, line in zip(draft["shots"], groups):
-                    shot.update(narration=line[:1200], visual=a["visual_plan"][:1200])
-                draft["hook"].update(line=draft["shots"][0]["narration"], formula=breakdown["formula"]["topic_formula"][:1200])
-                draft.update(is_template=True, provenance=("鱼亦乐拆解结构资产；" + str(breakdown.get("url") or "用户粘贴") + "；" + str(breakdown.get("archive_path") or ""))[:2000])
-                body = script_library.normalize(c, draft, dict(type="external", url=breakdown.get("url"), source_ids=[], evidence_level=breakdown.get("evidence_level"),
-                                                full_transcript=breakdown["full_transcript"], yyl_breakdown={k: breakdown[k] for k in ("formula", "timeline_alignment", "persona")}))
-                asset = script_library.save(c, body, identity=identity)
-            result = dict(saved=True, target="script_library", id=asset["id"], item=asset)
+                now = stamp()
+                body = dict(
+                    title=a["new_title"][:160],
+                    duration_seconds=max(15, min(1800, int(a["target_duration_seconds"]))),
+                    adapted_script=a["spoken_script"],
+                    visual_plan=a["visual_plan"][:1200],
+                    source=dict(
+                        type="external",
+                        url=breakdown.get("url"),
+                        evidence_level=breakdown.get("evidence_level"),
+                        archive_path=breakdown.get("archive_path"),
+                        full_transcript=breakdown["full_transcript"],
+                        yyl_breakdown={k: breakdown[k] for k in ("formula", "timeline_alignment", "persona")},
+                    ),
+                )
+                c.execute("INSERT INTO yyl_external_reference(id,body,saved_at) VALUES(?,?,?)", (identity, pack(body), now))
+                asset = {**body, "id": identity, "saved_at": now}
+            result = dict(saved=True, target="yyl_external_reference", id=asset["id"], item=asset)
         c.execute("INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)", (stamp(), role, "yyl:sync", breakdown.get("content_id") or result["id"]))
         progress.advance(2, 100)
         c.execute("RELEASE yyl_sync")

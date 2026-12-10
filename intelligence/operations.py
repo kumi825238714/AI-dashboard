@@ -1,5 +1,5 @@
 """Local-only workbench routes. Each module uses the caller's database transaction."""
-from . import ops_costs, ops_ads, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_favorites, ops_audio, ops_optics, ops_industry, ops_script_library
+from . import ops_costs, ops_ads, ops_accounts, ops_plans, ops_takes, ops_fusion, ops_audio, ops_optics, ops_industry
 from .store import stamp
 
 MODULES = {
@@ -8,12 +8,10 @@ MODULES = {
     ops_plans: ('editPlan', 'shootPlan'),
     ops_takes: ('takes',),
     ops_fusion: ('motionRef', 'fusion'),
-    ops_favorites: ('scriptFavorites',),
     ops_audio: ('voiceAnalysis', 'musicAnalysis'),
     ops_optics: ('motion', 'lighting'),
     ops_industry: ('industries',),
     ops_costs: ("videoCost", "adCost", "roi"),
-    ops_script_library: ('scripts',),
 }
 ROUTES = {key: module for module, keys in MODULES.items() for key in keys}
 ASSETS = {"/operations.js", "/operations.css", "/manual_library.js"} | {"/"+m.__name__.split(".")[-1]+".js" for m in MODULES}
@@ -39,8 +37,6 @@ def handle(store, method, path, query, data, role):
                 c.execute('INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)',(stamp(),role,method,path))
             return result
         raise ValueError('无效的手动库请求')
-    if page == 'scriptLibrary':
-        page = 'scripts'
     module = ROUTES.get(page)
     if module is None or method not in ("GET", "POST"):
         raise LookupError()

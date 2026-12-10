@@ -13,7 +13,7 @@ import wave
 from unittest.mock import patch
 
 from intelligence import (dashboard_workspace, materials, operations, production_courses,
-                          reference_quant, reference_schedule, reference_watch, script_library,
+                          reference_quant, reference_schedule, reference_watch,
                           video_structures, yyl_prompt as prompt, yyl_teardown as teardown)
 from intelligence.store import day, pack, stamp
 from tests import test_dashboard_production as fixture
@@ -176,9 +176,11 @@ class TeardownTest(YYLBase):
         with self.db.tx() as c:
             first = teardown.sync_to_pool(c, pasted, "editor")
             second = teardown.sync_to_pool(c, pasted, "editor")
+            self.assertEqual(first["target"], "yyl_external_reference")
             self.assertEqual(first["id"], second["id"])
-            self.assertEqual(c.execute("SELECT count(*) FROM library_asset").fetchone()[0], 1)
-            self.assertEqual(script_library.get(c, first["id"])["source"]["full_transcript"], pasted["full_transcript"])
+            self.assertEqual(c.execute("SELECT count(*) FROM yyl_external_reference").fetchone()[0], 1)
+            stored = json.loads(c.execute("SELECT body FROM yyl_external_reference WHERE id=?", (first["id"],)).fetchone()[0])
+            self.assertEqual(stored["source"]["full_transcript"], pasted["full_transcript"])
 
     def test_permissions_and_bad_upload_gracefully_guide(self):
         with self.assertRaises(PermissionError):

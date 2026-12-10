@@ -9,7 +9,7 @@
       ${button("导出文本","export",i)} ${button("复制清单","copy",i)}</article>`).join("");
    return [canWrite()&&d.scripts.length?button("生成方案","generate","","primary"):"",
     filters(field("脚本标题","q",q.q))+hint((edit?"导出剪映人工操作清单，不自动导入或代为剪辑。":"按脚本整理真人拍摄通告与逐镜动作，不自动开拍。")+
-      "当前有 "+d.scripts.length+" 个已审核且实测合格的脚本可用。")+'<a href="#scripts">查看脚本与审核状态</a>'+
+      "当前有 "+d.scripts.length+" 个已审核且实测合格的脚本可用。")+'<a href="#overview">查看生产队列与待审核脚本</a>'+
      panel("已保存的方案",(list||hint("尚无方案。请先完成试读与脚本审核。"))+pager(d))];
  }
  async function act({key,data:d},action,index){

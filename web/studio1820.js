@@ -324,18 +324,18 @@ window.Studio1820 = (() => {
     }else download(pack,"Seedance-"+row.id+"-v"+row.version+".json");
   }
   function entryPanel(kind,data,r) {
-    if(!["scripts","seedance"].includes(kind))return "";
-    const isScript=kind==="scripts", stage=isScript?"topics":"storyboards";
+    if(!["topics","seedance"].includes(kind))return "";
+    const isScript=kind==="topics", stage=isScript?"topics":"storyboards";
     const rows=(data[stage]||[]).filter(x=>x.current&&(isScript?x.state==="accepted":true));
     const chooser=rows.length?`<label>${isScript?"已采纳选题":"已保存分镜"}<select id="studio-entry">${rows.map((x,i)=>`<option value="${i}">${esc(x.title||x.event_title||x.id)} · v${esc(x.version)}</option>`).join("")}</select></label>
       <button type="button" class="primary" data-studio-launch>${isScript?"打开选题编写脚本":"打开分镜准备提示词"}</button>`:
-      (isScript?empty("暂无已采纳选题。")+ '<a href="#topicAgent">前往热点转原创选题</a>':empty("暂无可进入工作台的分镜。")+'<a href="#scripts">前往短视频脚本库</a>');
+      (isScript?empty("暂无已采纳选题。")+ '<a href="#topicAgent">前往热点转原创选题</a>':empty("暂无可进入工作台的分镜。")+'<a href="#topics">从原创选题编写脚本</a>');
     return panel(isScript?"短视频编剧 Agent":"Seedance 提示词 Agent",`<div class="studio-entry"><div class="studio-button-row">${chooser}</div>
       ${!isScript?`<details ${r?.models?.length?"":"open"}><summary>已验证模型档位</summary>${modelPanel(r)}</details>`:""}</div>`);
   }
   function bindEntry(kind,data,open) {
     const el=document.querySelector("[data-studio-launch]");if(!el)return;
-    const isScript=kind==="scripts",stage=isScript?"topics":"storyboards";
+    const isScript=kind==="topics",stage=isScript?"topics":"storyboards";
     const rows=(data[stage]||[]).filter(x=>x.current&&(isScript?x.state==="accepted":true));
     el.onclick=()=>{const row=rows[Number(document.getElementById("studio-entry").value)];if(row)open(row.event_id,stage,row.id);};
   }

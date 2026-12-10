@@ -97,9 +97,9 @@ window.addEventListener('load',async()=>{
   try {
     await wait(()=>one('#ops-detail h3'));check(one('#workspace h1').textContent==='数据总览','默认路由');
     const groups=[...document.querySelectorAll('#nav > details.ops-nav-group')];
-    check(groups.length===7 && groups.slice(0,6).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===17,'分组和子菜单');
-    check(one('#nav > a').hash==='#overview'&&!groups[6].open&&groups[6].classList.contains('ops-nav-tail'),'置顶总览和折叠后台');
-    check(groups.map(g=>g.querySelector('.ops-nav-label').textContent).join('|')==='热点与同行情报|视频搜索与拆解|短视频脚本库|热点转原创|视频生产交付|账号复盘与投流|后台与采集配置','六步业务流');
+    check(groups.length===6 && groups.slice(0,-1).reduce((n,g)=>n+g.querySelectorAll('.navbtn').length,0)===15,'分组和子菜单');
+    check(one('#nav > a').hash==='#overview'&&!groups.at(-1).open&&groups.at(-1).classList.contains('ops-nav-tail'),'置顶总览和折叠后台');
+    check(groups.map(g=>g.querySelector('.ops-nav-label').textContent).join('|')==='热点与同行情报|视频搜索与拆解|热点转原创|视频生产交付|账号复盘与投流|后台与采集配置','业务分组顺序');
     check(one('#ops-subviews').children.length===9&&one('#ops-subviews [aria-current="page"]').hash==='#overview','总览趋势胶囊');
     check(document.querySelectorAll('#nav [aria-current="page"]').length===1,'唯一选中项');
     check(one('.ops-stats strong').textContent==='0'&&one('#ops-trend-chart')&&!one('.ops-rank img'),'真实零、趋势、标题转义');
@@ -172,7 +172,7 @@ window.addEventListener('load',async()=>{
     check(one('#ops-sort').options.length===5&&one('[data-ops=board]').textContent.includes('2 / 20'),'五种榜单和平台数量');
     await action('nav','all');check(location.hash==='#all'&&one('#workspace h1').textContent==='全网','原有地址与快捷入口切换');
     await action('nav','tokenUsage');
-    check(groups[6].open&&one('#nav [aria-current="page"]').hash==='#tasks'&&one('#ops-subviews [aria-current="page"]').hash==='#tokenUsage','账单后台归属');
+    check(groups.at(-1).open&&one('#nav [aria-current="page"]').hash==='#tasks'&&one('#ops-subviews [aria-current="page"]').hash==='#tokenUsage','账单后台归属');
     check(one('#workspace [data-id="cost-model"]')&&!one('#workspace [data-id="no-model"]'),'只显示模型任务');
     await action('task','cost-model');
     check(one('#modalBody td:nth-child(2)').textContent==='0'&&one('#modalBody td:nth-child(3)').textContent==='—','实际零与用量缺失');
@@ -180,7 +180,7 @@ window.addEventListener('load',async()=>{
     check(one('#modalBody td:nth-child(2)').textContent==='—'&&one('#modalBody td:nth-child(3)').textContent==='0.002','预留金额不等于实际支出');
     one('#close').click();
     await action('nav','rising');check(one('#workspace h1').textContent==='飙升榜'&&location.hash==='#rising','专项路由');
-    check(!groups[6].open&&one('#nav [aria-current="page"]').hash==='#overview'&&one('#ops-subviews [aria-current="page"]').hash==='#rising','趋势归属且后台收起');
+    check(!groups.at(-1).open&&one('#nav [aria-current="page"]').hash==='#overview'&&one('#ops-subviews [aria-current="page"]').hash==='#rising','趋势归属且后台收起');
     await action('nav','topics');check(one('#workspace').textContent==='topics','制作独立入口');
     await action('nav','collectionOverview');check(one('#workspace').textContent.includes('平台采集状态')&&one('#workspace').textContent.includes('每日行动'),'既有采集总览');
     role='viewer';await action('nav','overview');await refresh();

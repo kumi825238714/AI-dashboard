@@ -83,9 +83,6 @@ def write(c,page,data,role):
     action=data.get("action")
     if action in PROJECT_ACTIONS:
         return _project_write(c,data,role)
-    if action=="apply_script_template":
-        from . import ops_script_library
-        return ops_script_library.write(c,'scriptLibrary',dict(data,action='apply'),role)
     if action=="apply":
         bid=text(data.get("id"),"方案")
         row=c.execute("SELECT * FROM ops_brief WHERE id=?",(bid,)).fetchone()

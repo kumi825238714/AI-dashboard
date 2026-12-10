@@ -16,7 +16,7 @@ const reportViews={
  frameAnalysis:{keys:["cover","visual_frequency","visual_contrast","people","emotion"]},
  scriptAnalysis:{keys:["opening","knowledge","narrative","ending","interaction","acquisition","follow"]},
  styleReference:{keys:["cover","visual_contrast"]},
- structureTemplates:{section:"templates"},structureReference:{section:"adaptation"}
+ structureReference:{section:"adaptation"}
 };
 function selectTab(page,tab){
  if(!tab){if(page==="videoStructures"&&location.hash==="#videoStructures")structState.tab="workflow";return;}
@@ -438,7 +438,7 @@ async function studioAction(action,id){
    if(step===4&&response.project.step4?.brief_json)studio.project.inputs['4'].brief_json=response.project.step4.brief_json;
    if(action==="sync"){
     const sync=response.project.step1?.pool_sync,boxes={hotspot:"热点参考框",structure:"结构参考框",motion:"动效参考框",visual:"视觉参考框"};
-    studio.message=sync?.target==="script_library"?`已存入脚本库，资产 ID：${sync.id}`:`已同步到${Object.keys(sync?.items||{}).map(k=>boxes[k]||k).join("、")||"四维参考池"}`;
+    studio.message=sync?.target==="yyl_external_reference"?`已归档外部拆解参考，记录 ID：${sync.id}`:`已同步到${Object.keys(sync?.items||{}).map(k=>boxes[k]||k).join("、")||"四维参考池"}`;
     toast(studio.message);
    }
    if(step===5&&response.project.step5?.url){const anchor=document.createElement("a");anchor.href=response.project.step5.url;anchor.download="";document.body.append(anchor);anchor.click();anchor.remove();}

@@ -1,6 +1,6 @@
 "use strict";
 window.Production14 = (() => {
-  const labels={topics:"原创选题",scripts:"短视频脚本库",storyboards:"分镜",prompts:"Seedance 提示词",plans:"制作计划",
+  const labels={topics:"原创选题",scripts:"脚本",storyboards:"分镜",prompts:"Seedance 提示词",plans:"制作计划",
     seedance:"Seedance 工作台",production:"视频生产管理",retrospective:"内容复盘"};
   const statuses={pending:"待确认",accepted:"已采纳",rejected:"已驳回",draft:"草稿",review:"待审核",approved:"已通过",planned:"已排期"};
   const verbs={generate_topics:"生成选题",edit_topic:"修改选题",favorite_topic:"更新选题收藏",set_topic:"处理选题",generate_script:"生成脚本",
@@ -178,7 +178,7 @@ window.Production14 = (() => {
       }
       render();toast("已保存 · 工作记录 v"+state.revision);
       document.dispatchEvent(new CustomEvent("production14-saved",{detail:{event_id:state.event_id}}));
-      if(["topics","scripts","seedance","production","retrospective"].includes(S.page))section(S.page);
+      if(["topics","seedance","production","retrospective"].includes(S.page))section(S.page);
     }catch(err){
       if(seq===loadId&&byId("prod-error")){
         if(err.exportVerificationFailed){
@@ -206,40 +206,34 @@ window.Production14 = (() => {
       return '<section><h3>'+esc(label)+' <span>'+rows.length+'</span></h3>'+(rows.slice(0,3).map(r=>openButton(r.title||r.event_title,r.event_id,stage,r.id)).join('')||'<p>暂无待办</p>')+'</section>';
     }).join('')+'</div></section>';
   }
-  async function section(kind,page){
+  async function section(kind,page=1){
     const seq=++sectionId;
     try{
       const isReport=kind==="retrospective";
-      const archive=kind==="scripts"&&location.hash==="#scriptHistory";
       const heading=Dashboard14.menuTitle(kind,labels[kind]);
-      if(page==null)page=archive?Number(byId("workspace").querySelector("[data-script-history]")?.dataset.scriptHistory||1):1;
-      const legacyKind={topics:"topic",scripts:"script",seedance:"prompt"}[kind];
+      const legacyKind={topics:"topic",seedance:"prompt"}[kind];
       const [data,previous,studio]=await Promise.all([
-        archive?Promise.resolve({}):api(isReport?"governance/records/publish_metric":"dashboard/production"),
+        api(isReport?"governance/records/publish_metric":"dashboard/production"),
         legacyKind?api("governance/records/"+legacyKind):Promise.resolve([]),
         kind==="seedance"?Studio1820.loadRegistry():Promise.resolve(null)
       ]);
       if(seq!==sectionId||S.page!==kind)return;
-      const group={topics:"topics",scripts:"scripts",seedance:"prompts",production:"items"}[kind];
+      const group={topics:"topics",seedance:"prompts",production:"items"}[kind];
       const managed=data[group]||[];
       const ids=new Set(managed.map(r=>r.id));
       const historical=previous.filter(r=>!ids.has(r.id)).map(r=>({...r,legacy:true}));
-      const rows=archive?previous:isReport?data:[...managed,...historical].sort((a,b)=>(b.saved_at||0)-(a.saved_at||0));
+      const rows=isReport?data:[...managed,...historical].sort((a,b)=>(b.saved_at||0)-(a.saved_at||0));
       const pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(pages,Math.max(1,page));
       const slice=rows.slice((page-1)*25,page*25);
-      const tableMarkup=archive?table(["脚本原文","版本","时长","保存时间","来源"],slice.map(r=>[
-          '<details><summary>'+esc(r.text?.slice(0,48)||r.id)+'</summary><pre>'+esc(r.text??"暂无文本")+'</pre></details>',
-          "v"+esc(r.version),r.duration_seconds==null?"—":esc(r.duration_seconds)+" 秒",esc(when(r.saved_at)),link("查看原文",r.source_url)
-        ]),"尚无已保存的脚本版本"):isReport?table(["发布内容","平台","观测时间","原始表现"],slice.map(r=>[link(r.external_id,r.published_url),esc(names[r.platform]||r.platform),esc(when(r.observed_at)),esc(JSON.stringify(r.metrics))]),"尚无已记录的发布表现"):
+      const tableMarkup=isReport?table(["发布内容","平台","观测时间","原始表现"],slice.map(r=>[link(r.external_id,r.published_url),esc(names[r.platform]||r.platform),esc(when(r.observed_at)),esc(JSON.stringify(r.metrics))]),"尚无已记录的发布表现"):
         table(["热点 / 产物","状态与版本",...(kind==="production"?["负责人","截止日期"]:["保存时间"])],slice.map(r=>[
           r.legacy?btn(r.idea||r.text?.slice(0,65)||"查看已保存记录","task",r.task_id||r.id,"link"):openButton((r.title||r.event_title)+(r.duration_seconds?" · "+r.duration_seconds+" 秒":""),r.event_id,group==="items"?"plans":group,r.id),
           r.legacy?esc("历史任务 · v"+r.version):esc(ref(r)),...(kind==="production"?[esc(r.owner),esc(r.due_date)]:[esc(when(r.saved_at))])]),"当前没有已保存的"+labels[kind]);
-      const content=archive?'<div data-script-history="'+page+'">'+tableMarkup+'</div>':tableMarkup;
-      byId("workspace").innerHTML=intro(heading)+(archive?"":Studio1820.entryPanel(kind,data,studio))+panel("共 "+rows.length+" 条",content+
+      byId("workspace").innerHTML=intro(heading)+Studio1820.entryPanel(kind,data,studio)+panel("共 "+rows.length+" 条",tableMarkup+
         '<div class="prod-foot"><a href="#centerAI">前往 AI教培</a>'+
         (page>1?'<button data-prod-page="'+(page-1)+'">上一页</button>':'')+'<span>'+page+' / '+pages+'</span>'+
         (page<pages?'<button data-prod-page="'+(page+1)+'">下一页</button>':'')+'</div>');
-      if(!archive)Studio1820.bindEntry(kind,data,open);
+      Studio1820.bindEntry(kind,data,open);
     }catch(err){if(seq===sectionId&&S.page===kind)byId("workspace").innerHTML=intro(labels[kind])+panel("读取失败",'<p role="alert">'+esc(err.message)+'</p><button data-prod-page="'+page+'">重试</button>')}
   }
   function bind(){/* Production buttons are delegated so that table and drawer refreshes retain navigation. */}

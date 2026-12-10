@@ -79,16 +79,6 @@ def read(c, page, query, role):
     for r in c.execute("""SELECT * FROM ops_production_plan WHERE kind=? ORDER BY created_at DESC,id""",(page,)):
         if term in r["document"].casefold():
             rows.append(dict(r,current=(r["script_id"],r["version"]) in valid))
-    if c.execute("SELECT 1 FROM sqlite_master WHERE name='library_link'").fetchone():
-        import json
-        from . import script_library
-        for r in c.execute("SELECT * FROM library_link WHERE kind=? ORDER BY created_at DESC",(page,)):
-            body=json.loads(r['body'])
-            asset=script_library.get(c,r['script_id'],r['version'])
-            if term in body['document'].casefold():
-                rows.append(dict(r,**body,source_url=asset['source'].get('url'),
-                                 current=not asset['archived'] and asset['head']==r['version']))
-        rows.sort(key=lambda r:r['created_at'],reverse=True)
     return paged(rows,query,scripts=scripts)
 
 

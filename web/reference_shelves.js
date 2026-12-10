@@ -164,7 +164,7 @@ window.ReferenceShelves=(()=>{
             `${r.clip_start_sec!=null?`<span class="ops-tag">${esc(r.clip_start_sec)}–${esc(r.clip_end_sec)} 秒</span>`:"全片 / 全文"}<p>${esc(r.reason||r.query||"暂无备注")}</p>`,
             `${quantHTML(r.extracted)}<details><summary>${r.status==="observed"?"有证据":"待核验"} · 快照 ${esc(r.snapshot_id)}</summary><dl class="ref-elements">${elementsHTML(r.extracted||{})}</dl><p>${esc(r.extracted?.compliance||"仅参考已核验部分，自行创作并核对权利。")}</p><small>${esc(r.extracted?.note_scope)}</small></details>`,
             esc(when(r.saved_at)),`<div class="ref-shelf-actions">${button({...r,boxes:[box]})}${box==="hotspot"?button({...r,boxes:[box],destination:"new_project"},"以此启动原创项目"):""}<button type="button" data-sync="${i}" ${canWrite()?"":"disabled"}>同步最新拆解</button><button type="button" data-unsave="${i}" ${canWrite()?"":"disabled"}>移除</button><a href="#fusion">前往创作</a></div>`
-          ]),"从榜单、详情、视频拆解或脚本库保存参考后，即可在这里查看。");
+          ]),"从榜单、详情或视频拆解保存参考后，即可在这里查看。");
         shelf.onclick=async e=>{
           const b=e.target.closest("[data-unsave],[data-sync]");if(!b||b.disabled)return;
           const sync=b.hasAttribute("data-sync"),item=rows[Number(sync?b.dataset.sync:b.dataset.unsave)];
@@ -188,26 +188,5 @@ window.ReferenceShelves=(()=>{
       }else await openSaveModal(target);
     }catch(err){toast(err.message);}finally{b.disabled=false;}
   });
-  // Production14 owns its markup. Reattach after each render without changing its source.
-  let injecting=false,again=false;
-  async function attachScriptEntries(){
-    if(!["#scripts","#originalScripts","#scriptHistory"].includes(location.hash))return;
-    if(injecting){again=true;return;}const root=document.querySelector("#workspace");if(!root||!root.querySelector("tbody tr"))return;
-    injecting=true;const hash=location.hash;
-    try{
-      const scripts=await api("governance/records/script");if(location.hash!==hash)return;
-      for(const row of root.querySelectorAll("tbody tr")){
-        if(row.querySelector("[data-reference-save]"))continue;
-        const opener=row.querySelector('[data-prod-open][data-stage="scripts"],[data-action="task"]');
-        const id=opener?.dataset.item||opener?.dataset.id,version=Number(row.cells[1]?.textContent.match(/\bv(\d+)\b/)?.[1]),content=row.querySelector("pre")?.textContent;
-        const matching=scripts.filter(s=>(id?s.id===id:content!=null&&s.text===content)&&(!version||s.version===version));
-        if(matching.length!==1)continue;const script=matching[0];
-        row.lastElementChild.insertAdjacentHTML("beforeend",button({script_id:script.id,script_version:script.version,title:script.text?.slice(0,80),duration_seconds:script.duration_seconds}));
-      }
-    }catch{/* Keep the production table usable when provenance cannot be read. */}
-    finally{injecting=false;if(again){again=false;queueMicrotask(attachScriptEntries);}}
-  }
-  function observe(){const root=document.querySelector("#workspace");if(!root)return;new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1&&!n.matches?.("[data-reference-save]"))))attachScriptEntries();}).observe(root,{childList:true,subtree:true});attachScriptEntries();}
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",observe,{once:true});else observe();
-  return {render,openSaveModal,button,attachScriptEntries,requireRole,quantHTML};
+  return {render,openSaveModal,button,requireRole,quantHTML};
 })();

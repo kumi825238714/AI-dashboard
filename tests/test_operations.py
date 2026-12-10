@@ -108,22 +108,12 @@ class OperationsTest(unittest.TestCase):
         """.replace("SAMPLE",encoded))
         self.assertEqual(self.call("motion")["total"],1)
 
-    def test_04_favorite_is_versioned(self):
-        with self.db.tx() as c:
-            c.execute("INSERT INTO tasks(id,kind,state,input,created,due) VALUES('case','script','review','{}',1,1)")
-            for version in (1,2):
-                c.execute("INSERT INTO production_draft_version(task_id,version,saved_at,draft) VALUES(?,?,?,?)",
-                          ("case",version,version,store.pack({"text":"隔离脚本"+str(version)})))
-        entry=dict(action="star",id="case",version=1)
-        self.call("scriptFavorites",entry,"editor")
-        self.call("scriptFavorites",entry,"editor")
-        rows=self.call("scriptFavorites",role="viewer")["items"]
-        self.assertEqual([r["text"] for r in rows],["隔离脚本1"])
-        self.call("scriptFavorites",dict(entry,action="unstar"))
-        self.assertEqual(self.call("scriptFavorites")["total"],0)
-        self.assertEqual(self.call("scriptFavorites?scope=all")["total"],2)
-        with self.assertRaises(HTTPError):
-            self.call("scriptFavorites",dict(entry,version=3))
+    def test_retired_script_endpoints_are_not_found(self):
+        for key in ("scriptLibrary", "scripts", "scriptFavorites"):
+            for body in (None, {}):
+                with self.subTest(page=key, body=body), self.assertRaises(HTTPError) as missing:
+                    self.call(key, body)
+                self.assertEqual(missing.exception.code, 404)
 
     def test_06_recording_rights_and_duration(self):
         import wave, io, base64
@@ -283,7 +273,7 @@ class OperationsTest(unittest.TestCase):
         """)
 
     def test_navigation(self):
-        self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+'){await go(key);await go("scripts");await go(key,true);}',guest=True)
+        self.browser('for(const key of '+json.dumps(list(operations.ROUTES))+'){await go(key);await go("overview",false,false);await go(key,true);}',guest=True)
 
     def test_all_legacy_navigation(self):
         routes = json.loads((ROOT/"checks/dashboard14_navigation.json").read_text())["routes"]

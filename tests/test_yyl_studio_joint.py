@@ -111,10 +111,10 @@ class JointContracts(unittest.TestCase):
         data = dict(action='sync_step1_to_pool', project_id=self.project['id'])
         one = yyl_studio.write(self.store, data, 'editor')['project']['step1']['pool_sync']
         two = yyl_studio.write(self.store, data, 'editor')['project']['step1']['pool_sync']
-        self.assertEqual(one['target'], 'script_library')
+        self.assertEqual(one['target'], 'yyl_external_reference')
         self.assertEqual(one['id'], two['id'])
         with self.store.connect() as con:
-            self.assertEqual(con.execute('SELECT count(*) FROM library_asset').fetchone()[0], 1)
+            self.assertEqual(con.execute('SELECT count(*) FROM yyl_external_reference').fetchone()[0], 1)
             self.assertEqual(con.execute("SELECT role FROM audit WHERE action='yyl:sync' LIMIT 1").fetchone()[0], 'editor')
 
     def test_external_contact_sheet_guards(self):
@@ -277,8 +277,8 @@ const cp=require('child_process'),fs=require('fs'),assert=require('assert/strict
   for(const row of p.step1.timeline_alignment)for(const value of Object.values(row))assert(text.includes(value),value);
   for(const value of Object.values(p.step1.persona).flat())assert(text.includes(value),value);
   assert(text.includes(p.step1.next_action));assert(text.includes(p.step1.full_transcript));
-  await click(btn('sync'));await wait("document.querySelector('#yyl-status').textContent.includes('已存入脚本库')");
-  assert.match(await evaluate("document.querySelector('#toast').textContent"),/已存入脚本库/);
+  await click(btn('sync'));await wait("document.querySelector('#yyl-status').textContent.includes('已归档外部拆解参考')");
+  assert.match(await evaluate("document.querySelector('#toast').textContent"),/已归档外部拆解参考/);
   await audit('1');await step(2);
   assert.equal(await evaluate("document.querySelector('[name=script]').value"),adapted);
   await evaluate("document.querySelector('[name=lock_0]').closest('details').open=true");

@@ -62,7 +62,6 @@ class ReferenceEntrypointsTest(unittest.TestCase):
 
     @unittest.skipUnless(Path(CHROME).is_file(),"需要 Chrome 或 Chromium")
     def test_real_browser_all_entrypoints_modal_and_project_binding(self):
-        script=self.fixture.project.script()["scripts"][0]
         cid=self.fixture.cid
         with self.store.tx() as c:
             c.execute("UPDATE raw_content SET body=json_set(body,'$.duration_seconds',20,'$.title','AI 提示词零基础实操教程')")
@@ -75,7 +74,6 @@ class ReferenceEntrypointsTest(unittest.TestCase):
             c.execute("UPDATE metric_snapshot SET metrics=json_set(metrics,'$.views',1) WHERE content<>?",(cid,))
             report=dict(id="entry-report",content_id=cid,version=1,snapshot_id=self.fixture.sid,title="隔离测试结构报告",platform="bilibili",external_id="BV1fmKc6DEWk",url=self.fixture.project.url,observed_at=stamp()-20,created_at=stamp(),performance=dict(metric="views",value=9000,percentile=100,sample_size=2),scope={},dimensions=[],evidence=[],templates=[],adaptation=[])
             c.execute("INSERT INTO video_structure_report VALUES(?,?,?,?,?,?,?)",("entry-report",cid,1,task,"ui-report",stamp(),pack(report)))
-            c.execute("INSERT INTO ops_script_favorite VALUES(?,?,?)",(script["id"],script["version"],stamp()))
             watch_report=dict(summary="隔离 UI 测试全片记录",duration=20,segments=[dict(start=0,end=20,summary="隔离 UI 测试分段",readings=[])],annotations={},dimensions=[
                 dict(key=k,status="verified" if k=="motion" else "missing",summary="观察到图卡切换" if k=="motion" else "缺少对应证据",evidence=["1 秒 · 图卡"] if k=="motion" else [])
                 for k in ("motion","lighting","visual","script","voice","music","appeal")])
@@ -85,7 +83,7 @@ class ReferenceEntrypointsTest(unittest.TestCase):
             project=ops_fusion.write(c,"fusion",dict(action="create_project",title="隔离 UI 原创项目",idea="独立案例练习"),"editor")
         web=Path(self.temp.name)/"web"
         shutil.copytree(ROOT/"web",web)
-        settings=dict(keys=self.keys,cid=cid,script=script["id"],version=script["version"],project=project["id"])
+        settings=dict(keys=self.keys,cid=cid,project=project["id"])
         app=web/"app.js"
         app.write_text("window.entryFixture="+pack(settings)+";\n"+BROWSER+app.read_text())
         with patch.object(service,"WEB",web):
@@ -133,11 +131,6 @@ window.addEventListener('load',async()=>{
     await until(()=>document.querySelector('#modal .agent-report [data-reference-save]'),'报告入口');
     document.querySelector('#modal .agent-report [data-reference-save]').click();await until(()=>document.querySelector('.ref-save-form'),'报告弹窗');
     assert(document.querySelector('.ref-save-form [value="structure"]').checked&&document.querySelector('.ref-save-form [value="motion"]').disabled,'报告仅允许结构');close();document.querySelector('#modal').close();
-    for(const key of ['scripts','scriptHistory','scriptFavorites']){
-      await nav(key,'#workspace table, #workspace .library-grid');await until(()=>document.querySelector('#workspace [data-reference-save]'),key+' 无侵入入口');
-      document.querySelector('#workspace [data-reference-save]').click();await until(()=>document.querySelector('.ref-save-form'),key+' 弹窗');
-      assert(document.querySelector('.ref-save-form [value="structure"]').checked,'脚本预选结构');close();
-    }
     await nav('videoSearch','#ref-form');
     await until(()=>document.querySelector('.ref-result'),'搜索结果');
     document.querySelector('[data-ref="analysis"]').click();

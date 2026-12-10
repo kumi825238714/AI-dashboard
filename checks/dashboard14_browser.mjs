@@ -106,7 +106,7 @@ try {
   const originalPages=[
     'overview','all','education','models','tools','rising','potential','low_followers',
     'cross','competitors','demand','courses','topicAgent','videoStructures','topics',
-    'scripts','seedance','production','retrospective','tasks'
+    'seedance','production','retrospective','tasks'
   ];
   const nav=async(name,mode='link')=>{
     const [owner,title,subview=name]=navigationContract.routes[name];
@@ -188,7 +188,7 @@ try {
     assert(await run(()=>document.querySelector('#nav > a.navbtn')?.hash==='#overview'&&
       document.querySelectorAll('#nav > a.navbtn').length===1&&!document.querySelector('#nav .ops-nav-tail').open));
     for(const [i,[title,items]] of sections.entries()){
-      assert.equal(groups[i].number,i<6?String(i+1).padStart(2,'0'):undefined);
+      assert.equal(groups[i].number,i<sections.length-1?String(i+1).padStart(2,'0'):undefined);
       assert.deepEqual(groups[i].items,items,title+' 二级菜单');
     }
     const invalidItems=await run(()=>Array.from(document.querySelectorAll('#nav .navbtn')).filter(item=>{
@@ -208,7 +208,7 @@ try {
       return shown&&!section.open&&!first.getClientRects().length;
     });
     assert(toggled,'热点与同行情报无法正常展开与收起');
-    return {groups:groups.length,numberedItems:sections.slice(0,6).flatMap(([,items])=>items).length};
+    return {groups:groups.length,numberedItems:sections.slice(0,-1).flatMap(([,items])=>items).length};
   },{reader:true});
   await stage('手机展开导航并跳转后收起',async()=>{
     await tab('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
@@ -222,7 +222,7 @@ try {
       await tab('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await tab('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       assert(await run(()=>!document.body.classList.contains('rail-open')&&document.activeElement.id==='ops-menu'),'Escape 未收起抽屉或恢复焦点');
-      for(const name of ['overview','centerAI','news','videoStructures','scripts','manualLibrary','hotspotReference','seedance','editPlan','ownAccounts','adPotential','tasks','keywords','governance']){
+      for(const name of ['overview','centerAI','news','videoStructures','manualLibrary','fusion','hotspotReference','topics','seedance','production','editPlan','shootPlan','retrospective','ownAccounts','adPotential','tasks','keywords','governance']){
         await nav(name);
         assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
           !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
@@ -264,7 +264,7 @@ try {
     return {visible_topic_records:topicCount,visible_structure_reports:reportCount};
   },{reader:true});
   await stage('游客打开短视频编剧和 Seedance 提示词工作台',async()=>{
-    await nav('scripts');await ready('.studio-entry');
+    await nav('topics');await ready('.studio-entry');
     assert((await textOf('#workspace')).includes('短视频编剧 Agent'));
     await nav('seedance');await ready('.studio-entry');
     const page=await textOf('#workspace');
@@ -277,11 +277,18 @@ try {
     await nav('overview');return {verifiedModels:models};
   },{reader:true});
   await stage('全部历史路由、唯一归属、顶部子标签及刷新复核',async()=>{
+    for(const retired of ['scripts','structureTemplates','originalScripts','scriptHistory','scriptFavorites']){
+      await tab('Page.navigate',{url:origin.href+'#'+retired});
+      await reload();
+      await until('旧入口回到总览 '+retired,()=>run(()=>location.hash==='#overview'&&
+        document.querySelector('#workspace h1')?.textContent==='数据总览'&&!!document.querySelector('.prod-queue')));
+    }
     const links=Object.keys(navigationContract.routes);
     for(const key of links){
       await nav(key);
       await nav(key,'action');
       await nav(key,'direct');
+      assert(await run(()=>document.documentElement.scrollWidth<=innerWidth),key+' 桌面横向溢出');
       if(key==='videoSearch'){
         await ready('#ref-results h2');
         assert.match(await textOf('#ref-results h2'),/^推荐视频/);
@@ -405,7 +412,7 @@ try {
     await until('定位到 B 站榜单',()=>run(()=>document.querySelector('[data-board=bilibili] tr')?.getAttribute('aria-selected')==='true'));
     await nav('overview');return stats;
   },{reader:true});
-  if(readerOnly)await stage('游客访问原有 20 个页面',async()=>{
+  if(readerOnly)await stage('游客访问全部核心页面',async()=>{
     for(const page of originalPages)await nav(page);
     return {pages:originalPages.length};
   },{reader:true});
@@ -422,7 +429,7 @@ try {
     assert((await textOf('#session')).includes('管理员'),'管理员刷新后角色发生变化');
     return {};
   });
-  await stage('20 个运营导航均能打开',async()=>{
+  await stage('全部核心运营导航均能打开',async()=>{
     for(const link of originalPages)await nav(link);
     return {pages:originalPages.length};
   });

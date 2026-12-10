@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS yyl_workflow_project(
  current_step INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1,
  body TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS yyl_external_reference(
+ id TEXT PRIMARY KEY, body TEXT NOT NULL, saved_at REAL NOT NULL
+);
 """
 _locks = {}
 _locks_guard = threading.Lock()
