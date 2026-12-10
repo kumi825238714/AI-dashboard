@@ -209,6 +209,14 @@ def _work(store, watch, platform, url, expected_seconds, policy, keys, send, tra
                          state='analyzing',updated_at=?,stage_started_at=?,stage_key='inference',
                          progress_pct=62,current_sec=?,sampling_step=?,message='已看完，正在准备视觉分析' WHERE id=?""",
                       (duration,len(frames),checksum.hexdigest(),expected,stamp(),stamp(),duration,step,watch))
+            # Pixel measurements are deterministic and independent of the model call.
+            # A damaged JPEG or unavailable decoder must not interrupt visual analysis.
+            from . import reference_quant
+            try:
+                reference_quant.record_from_frames(c,row['content'],row['snapshot_id'],duration,frames,
+                                                   source_kind='authorized_file' if local_file else 'watch')
+            except ValueError:
+                pass
         opts=dict(step=step,before_call=lambda:_charge(store,watch),credentials=keys)
         if transport is not None:
             opts["transport"]=transport

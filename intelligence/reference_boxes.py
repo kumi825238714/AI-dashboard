@@ -226,6 +226,64 @@ def _observation(value=None, evidence=None, scope=None):
             "evidence":evidence if valid else [], "scope":scope}
 
 
+def _beat_sheet(video, analysis, report):
+    """Map only evidenced intervals; absent timing stays null, never a made-up grid."""
+    risks = ["仅复用时间占比与递进关系，严禁照搬原片具体案例与口头禅",
+             "钩子须由自有演示兑现，避免夸大承诺、伪造反转与空洞金句",
+             "采样段落不等于真实切镜；12 节拍是检查清单，不强行补造缺失节拍"]
+    vision = analysis.get('vision') or {}
+    duration = video.get('duration_seconds') or vision.get('duration')
+    source, intervals = None, []
+    if video.get('carrier_type')=='script':
+        source = 'script_plan'
+        plan = video.get('script_plan') or {}
+        duration = plan.get('duration_seconds') or duration
+        for shot in plan.get('shots') or []:
+            start,end = shot.get('start_ms'),shot.get('end_ms')
+            if type(start) in (int,float) and type(end) in (int,float):
+                intervals.append((start/1000,end/1000,shot.get('role') or shot.get('narration')))
+    elif vision.get('state')=='success' and vision.get('id'):
+        source = 'reference_watch'
+        intervals = [(s.get('start'),s.get('end'),s.get('summary')) for s in vision.get('segments') or []]
+    if not intervals and report:
+        source = 'video_structure_report'
+        evidence = {e.get('id'):e for e in report.get('evidence') or []}
+        for d in report.get('dimensions') or []:
+            if d.get('key') not in ('opening','narrative','knowledge','ending','interaction','acquisition') or not d.get('value'):
+                continue
+            for eid in d.get('evidence_ids') or []:
+                if eid in evidence:
+                    e = evidence[eid]
+                    intervals.append((e.get('start',e.get('start_sec')),e.get('end',e.get('end_sec')),
+                                      {'opening':'开场钩子','ending':'结尾互动','interaction':'互动召唤','acquisition':'结尾互动'}.get(d['key'],'')+str(d['value'])))
+    beats = []
+    for start,end,purpose in intervals:
+        if not purpose:
+            continue
+        valid = all(type(t) in (int,float) and math.isfinite(t) for t in (start,end)) and 0<=start<end
+        if valid and type(duration) in (int,float) and duration>0 and end>duration:
+            continue
+        purpose = str(purpose)
+        if re.search(r'结尾|互动|召唤|关注|领取|评论|收尾',purpose):
+            stage = '结尾互动召唤'
+        elif re.search(r'结果|验证|反转|输出|效果',purpose):
+            stage = '结果验证/反转'
+        elif re.search(r'开场|开头|钩子',purpose) or valid and start<3:
+            stage = '黄金3秒钩子'
+        elif re.search(r'痛点|问题|好奇|困惑|为什么',purpose):
+            stage = '痛点/好奇缺口'
+        else:
+            stage = '核心演示推进'
+        beat = dict(stage=stage,start_sec=start if valid else None,end_sec=end if valid else None,
+                    ratio=round((end-start)/duration,4) if valid and type(duration) in (int,float) and duration>0 else None,
+                    purpose=purpose[:500])
+        if beat not in beats:
+            beats.append(beat)
+    return dict(status='observed' if beats else 'pending',beats=beats,anti_slop_risks=risks,source_kind=source,
+                scope='已保存脚本计划，未经成片测量。' if source=='script_plan' else
+                '按已核验段落或报告证据归纳；占比只对应证据区间，缺失时间码保留 null，可能存在重叠。')
+
+
 def _extract(c, box, video, analysis, report):
     """Every extracted observation retains its scope; missing measurements stay null."""
     records = {d["key"]:d for d in analysis.get("dimensions", [])}
@@ -276,6 +334,15 @@ def _extract(c, box, video, analysis, report):
                    learner_questions=verified_questions or None,
                    target_audience=_observation(result.get("audience"),proof,"规则分类提示，需人工确认目标受众。"),
                    course_direction=_observation(result.get("teaching_angle"),proof,"教培分类提示，不代表已有课程或课程承诺。"))
+        out['buyer_modeling'] = dict(status='observed',verified_fact=member['excerpt'] or video.get('title'),
+            buyer_pain='；'.join(q['question'] for q in verified_questions[:3]) or result.get('teaching_angle') or None,
+            target_audience=result.get('audience'),
+            contrast_angle=out['controversy_or_contrast']['value'] or '创作建议：从公开说法切入，以自有案例核验适用条件与实际限制。',
+            compliance_redlines=['仅引用有来源与日期的公开事实，区分作者观点、学员原话和规则推断',
+                                 '政策与补贴须核对官方原文、地区、日期与适用资格，不虚构金额，不承诺包过或必得补贴',
+                                 '不夸大就业、收益或学习效果，不捏造学员焦虑、提问与成功案例'],
+            evidence=proof,verified_questions=verified_questions,
+            scope='verified_fact 为可追溯公开来源摘要，未经独立事实核查；买方痛点优先真实提问，分类方向与反差建议需人工确认。')
     elif box == "structure":
         out.update(hook_first_3s=prefer(reported("opening"),matching("script",r"开场|开头|钩子|前三秒")),
                    narrative_stages=prefer(reported("narrative"),watch("script")),
@@ -330,6 +397,11 @@ def _extract(c, box, video, analysis, report):
         out["director_parameters"]={"status":"suggestion", "purpose":"供 Seedance 一致性参数或真人拍摄、剪映规范映射",
             "character_reference":None,"scene_reference":None,
             "guidance":"用自有素材固定人物外观、服装、场景、画幅与灯光，生成或拍摄后逐镜核对；原片身份与场景不可直接照搬。"}
+    if box in ('motion','style'):
+        from . import reference_quant
+        out['quant_'+box] = reference_quant.extraction(c,box,video)
+    elif box=='structure':
+        out['beat_sheet'] = _beat_sheet(video,analysis,report)
     return out
 
 

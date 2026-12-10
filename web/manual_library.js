@@ -17,7 +17,7 @@
         <div class="manual-tags">${r.boxes.map(b=>tag(boxes[b])).join("")}${r.tags.map(tag).join("")}</div>
         <p class="manual-note">${esc(r.note||"暂无借鉴备注")}</p><div class="manual-projects">${r.projects.map(p=>`<a href="#fusion" data-project-id="${esc(p.id)}">${esc(p.title)} ↗</a>`).join(" · ")}</div>
         <div class="manual-meta">保存于 ${esc(when(r.saved_at))} · 指标观测于 ${esc(when(r.observed_at))}</div>
-        <div class="manual-actions">${L.button("分配到四维参考框","assign",r.content_id)}${L.button("创建/加入原创项目","project",r.content_id)}${L.button("编辑备注","edit",r.content_id)}${L.button("同步最新指标","sync",r.content_id)}${L.button("移除","remove",r.content_id)}</div></section>`).join("")||'<div class="ops-empty">还没有保存的作品。可从各平台热点榜保存，或通过已采集链接 / ID 添加。</div>'}</div>`];
+        <div class="manual-actions">${L.button("以此启动原创项目","start-project",r.content_id,"primary")}${L.button("分配到四维参考框","assign",r.content_id)}${L.button("创建/加入原创项目","project",r.content_id)}${L.button("编辑备注","edit",r.content_id)}${L.button("同步最新指标","sync",r.content_id)}${L.button("移除","remove",r.content_id)}</div></section>`).join("")||'<div class="ops-empty">还没有保存的作品。可从各平台热点榜保存，或通过已采集链接 / ID 添加。</div>'}</div>`];
   }
   async function act(s,action,id){
     return ReferenceShelves.requireRole(async()=>{
@@ -28,6 +28,7 @@
           registration=result.task?result:null;
         },"检索并添加");
       if(!row)return;
+      if(action==="start-project")return ReferenceShelves.openSaveModal({...row,boxes:["hotspot"],destination:"new_project"});
       if(action==="assign")return ReferenceShelves.openSaveModal(row);
       if(action==="project"){
         const data=await api("ops/fusion"),projects=data.projects||data.data?.projects||[];
