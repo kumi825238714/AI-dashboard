@@ -6,6 +6,7 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -345,6 +346,8 @@ class FusionV2Test(unittest.TestCase):
         self.assertIn("aac",inspection)
         with zipfile.ZipFile(media.safe_file(self.db,p["id"],p["artifacts"]["jianying_bundle"]["name"])) as archive:
             draft=json.loads(archive.read("draft_content.json"))
+            self.assertEqual(draft,json.loads(archive.read("draft_info.json")))
+            self.assertIn("install_draft.py",archive.namelist())
             self.assertEqual(draft["duration"],5000000)
             self.assertEqual(draft["canvas_config"]["height"],1920)
             self.assertEqual([t["type"] for t in draft["tracks"]],["video","text","text","audio"])
@@ -358,6 +361,40 @@ class FusionV2Test(unittest.TestCase):
         self.assertTrue(p["delivery"]["seedance"]["segments"])
         self.assertFalse(p["artifacts"]["jianying_bundle"]["import_verified"])
         self.browser_check(p)
+
+    def test_jianying_installer_relinks_preserves_native_id_and_refuses_existing_work(self):
+        with tempfile.TemporaryDirectory() as work:
+            source=Path(work)/"bundle"
+            target=Path(work)/"native-empty"
+            (source/"assets/images").mkdir(parents=True)
+            target.mkdir()
+            (source/"assets/images/card.png").write_bytes(b"test fixture")
+            (source/"subtitles.srt").write_text("",encoding="utf-8")
+            (source/"install_draft.py").write_text(media.JIANYING_INSTALLER,encoding="utf-8")
+            draft=dict(duration=1000000,tracks=[dict(segments=[dict(id="shot")])],materials=dict(videos=[dict(path="assets/images/card.png")]))
+            (source/"draft_content.json").write_text(json.dumps(draft))
+            native_meta=dict(draft_id="native-identity",draft_name="验收草稿")
+            (target/"draft_meta_info.json").write_text(json.dumps(native_meta))
+            (target/"draft_info.json").write_text(json.dumps(dict(duration=0,tracks=[])))
+            command=[sys.executable,"-B",str(source/"install_draft.py"),"--draft-folder",str(target)]
+            dry=subprocess.run(command,capture_output=True,text=True)
+            self.assertEqual(dry.returncode,0,dry.stderr)
+            self.assertFalse((target/"assets").exists())
+            applied=subprocess.run(command+["--apply"],capture_output=True,text=True)
+            self.assertEqual(applied.returncode,0,applied.stderr)
+            installed=json.loads((target/"draft_info.json").read_text())
+            self.assertEqual(installed,json.loads((target/"draft_content.json").read_text()))
+            self.assertEqual(installed["materials"]["videos"][0]["path"],str(target.resolve()/"assets/images/card.png"))
+            self.assertEqual(json.loads((target/"draft_meta_info.json").read_text())["draft_id"],"native-identity")
+            backups=list(target.glob("fusion-empty-backup-*.zip"))
+            self.assertEqual(len(backups),1)
+            with zipfile.ZipFile(backups[0]) as archive:
+                self.assertEqual(json.loads(archive.read("draft_meta_info.json")),native_meta)
+            before=(target/"draft_info.json").read_bytes()
+            retry=subprocess.run(command+["--apply"],capture_output=True,text=True)
+            self.assertNotEqual(retry.returncode,0)
+            self.assertIn("非空草稿",retry.stderr)
+            self.assertEqual((target/"draft_info.json").read_bytes(),before)
 
     def browser_check(self,p):
         node=shutil.which("node")
