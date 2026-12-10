@@ -14,16 +14,22 @@ def active(c, account_id):
 
 def collect_account(c, account_id, *, due=None):
     from . import jobs
+    from . import operation_progress as progress
+    progress.declare('competitor_enqueue', '登记同行采集任务', ['核验账号与来源权限', '核对费用审批与已有任务', '保存采集任务'])
+    progress.advance(0, 20)
     a = active(c, account_id)
     if a["platform"] == "weibo":
         raise ValueError("微博账号可导入有来源的授权作品观测，当前未配置联网采集权限")
+    progress.advance(1, 60)
     pending = c.execute("""SELECT id,state FROM tasks WHERE kind='collect'
         AND json_extract(input,'$.competitor_id')=? AND state IN ('approval','queued','running')
         ORDER BY created DESC LIMIT 1""", (a["id"],)).fetchone()
     if pending:
+        progress.advance(2, 100, '已找到现有采集任务')
         return dict(pending)
     args = {"platform":a["platform"], "scope":"account", "target":a["external_id"], "competitor_id":a["id"]}
     tid = jobs.create(c, "collect", args, due=due)
+    progress.advance(2, 100, '采集任务已登记，执行状态见任务记录')
     return {"id":tid, "state":"approval" if jobs.is_paid("collect", args) else "queued"}
 
 

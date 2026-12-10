@@ -1,4 +1,5 @@
 """Versioned original projects: classic rules and optional lock-free v2 direction."""
+from . import operation_progress as progress
 import json
 import math
 from copy import deepcopy
@@ -785,6 +786,16 @@ def handle_store(store,page,data,role,*,transport=None,runner=None,tts_runner=No
     from contextlib import ExitStack
     from . import fusion_director as director, fusion_media as media, reference_local, model
     action=data.get("action")
+    stage_names={"ai_compose_project":["读取冻结四维参考与课程定位","编导模型设计三版黄金钩子与叙事节拍","结构校验与落库"], "ai_generate_script":["读取融合大纲与选中钩子","撰写逐镜口播与 PDERR 五维自检","口播语速预算计算与保存版本"], "ai_rewrite_shot":["提取当前镜头与上下文","编导模型重写单镜台词","字数语速校验与落库"]}
+    media_actions={"measure_project_tts", "render_project_animatic", "export_jianying_bundle", "export_hypit_bundle"}
+    stage_names.update({
+        "measure_project_tts":["初始化中文语音测时", "逐镜 TTS 合成与毫秒测时", "FFmpeg 拼接全片试听轨", "写回实测时长"],
+        "render_project_animatic":["准备口播音轨", "逐镜绘制分镜画面卡", "FFmpeg 合成有声动态样片"],
+        "export_jianying_bundle":["准备分镜图卡与音频素材", "编译时间轴草稿与安全安装脚本", "打包 ZIP 归档"],
+        "export_hypit_bundle":["准备分镜与音频清单", "编译导演交接文档", "打包 ZIP 归档"],
+    })
+    progress.declare("fusion", "原创项目编导", stage_names.get(action,["编排逐镜画面与运镜","锁定确认分镜版本","编译连续提示词与交付清单"]))
+    progress.advance(0, 15)
     if role not in ("admin","editor") or page!="fusion":
         raise PermissionError("仅运营人员可修改原创项目")
     engine=data.get("engine","llm")
@@ -793,7 +804,9 @@ def handle_store(store,page,data,role,*,transport=None,runner=None,tts_runner=No
     if action not in V2_ACTIONS:
         clean={k:v for k,v in data.items() if k!="engine"}
         with store.tx() as c:
+            progress.advance(1, 55)
             result=write(c,page,clean,role)
+            progress.advance(2, 95)
             if action=="build_project_delivery" and data.get("engine")=="llm":
                 project=_project(c,data.get("project_id"))
                 delivery=_latest(c,project,"delivery")
@@ -871,6 +884,8 @@ def handle_store(store,page,data,role,*,transport=None,runner=None,tts_runner=No
             task=_reserve_fusion(c,p,data,rid,cfg,provider)
         c.execute("INSERT INTO fusion_v2_request VALUES(?,?,?,?,?,?,NULL,?)",(rid,p["id"],request_hash,p["revision"],"local" if quick else "running",task,stamp()))
     try:
+        if action not in media_actions:
+            progress.advance(1, 55)
         generated=None
         if wants_model:
             try:
@@ -953,6 +968,7 @@ def handle_store(store,page,data,role,*,transport=None,runner=None,tts_runner=No
                         _asset(c,p,"delivery",body)
                 if action.startswith("ai_"):
                     p["last_generation"]=dict(action=action,provider=provider,engine="llm" if wants_model and generated and not fallback else "local_rules",notice=fallback,at=stamp())
+                progress.advance(2, 96, "核验生成结果并保存版本")
                 result=_persist(c,p,action,role)
                 if fallback:
                     result["fallback"]=fallback

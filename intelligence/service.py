@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import operation_progress
 from . import catalog, hotspot_video, insights, jobs, taxonomy, materials, xiaohongshu, operations
 from .store import config, day, keywords, log, pack, stamp, task_row
 
@@ -226,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         method=self.command
         origins={"http://"+h for h in allowed}
         forwarded=any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip") for k in self.headers)
-        duplicate=any(len(self.headers.get_all(k,[]))>1 for k in ('Host','Origin','Sec-Fetch-Site','Authorization','X-Local-Dashboard'))
+        duplicate=any(len(self.headers.get_all(k,[]))>1 for k in ('Host','Origin','Sec-Fetch-Site','Authorization','X-Local-Dashboard','X-Progress-Id','X-Progress-Span'))
         site=self.headers.get("Sec-Fetch-Site")
         # Top-level address-bar navigation uses "none"; API access must still be same-origin.
         if (forwarded or duplicate or self.headers.get("Origin") not in (None,*origins)
@@ -294,6 +295,26 @@ class Handler(BaseHTTPRequestHandler):
             data["client"]=browser_client
         if not role:
             return self.send(401,{"error":"请使用本机访问密钥登录"})
+        op_id = self.headers.get("X-Progress-Id")
+        span = self.headers.get("X-Progress-Span")
+        if op_id is not None:
+            operation_progress.validate_id(op_id)
+        if span is not None:
+            operation_progress.parse_span(span)
+            if not op_id:
+                raise ValueError("进度区间需要操作 ID")
+        if method == "GET" and path.startswith("/api/progress/"):
+            key = operation_progress.validate_id(path[len("/api/progress/"):])
+            result = operation_progress.get(key) or dict(op_id=key, state="pending", progress_pct=4,
+                stage_index=0, stages=[], detail="已建立分析通道", elapsed_sec=0, eta_sec=None)
+            return self.send(200, result)
+        with operation_progress.bind(op_id if method != "GET" else None, role=role, span=span):
+            if method != "GET":
+                operation_progress.declare("operation", "工作台操作", ["准备上下文与校验版本", "执行业务计算", "核验并保存结果"])
+                operation_progress.advance(0, 8)
+            return self.dispatch_business(method, path, parts, data, role)
+
+    def dispatch_business(self, method, path, parts, data, role):
         if path=="/api/yyl-studio" or path.startswith("/api/yyl-studio/"):
             from . import yyl_studio
             if path.startswith("/api/yyl-studio/media/"):
@@ -610,8 +631,24 @@ class Handler(BaseHTTPRequestHandler):
             with s.tx() as c:
                 c.execute("delete from provider_hold where provider='dataxapi' and until is null")
             return result
+        if path == "/api/tasks" and data.get("kind") in ("classify", "score", "competitor_scan") and operation_progress.current_kind():
+            # These are existing deterministic, unbilled jobs; retain the ordinary
+            # queue contract for clients without a progress header.
+            with s.tx() as c:
+                task_id=jobs.create(c,data["kind"],data.get("input",{}),data.get("dependencies",[]))
+                job=jobs.claim_created(c,task_id)
+            if job:
+                def calculate():
+                    jobs.run_claimed(s,job)
+                    with s.connect() as c:
+                        row=c.execute("SELECT state,output FROM tasks WHERE id=?",(task_id,)).fetchone()
+                    if row["state"] not in ("success", "partial"):
+                        raise ValueError(json.loads(row["output"] or "{}").get("message") or "任务执行失败，请查看任务记录")
+                operation_progress.start_background(calculate)
+            return {"id":task_id,"progress_async":bool(job)}
         with s.tx() as c:
             if path.startswith("/api/hotspots/review/"):
+
                 from . import hotspots
                 return hotspots.review(c,path.rsplit("/",1)[-1],data)
             if path == "/api/evaluation/seed":

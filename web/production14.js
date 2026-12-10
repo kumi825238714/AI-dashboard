@@ -101,7 +101,7 @@ window.Production14 = (() => {
     const seq=++loadId;
     activeStage=stage;selected={}; if(itemId)selected[stage]=itemId;
     lastRequest=null;working=false;state=null;
-    modal("热点制作工作台",'<p role="status">正在读取制作记录…</p>');
+    modal("热点制作工作台",ProgressUI.loading("制作记录"));
     try{
       const [data]=await Promise.all([api(endpoint(eventId)),Studio1820.loadRegistry()]);
       if(seq===loadId&&byId("modal").open){state=data;render()}

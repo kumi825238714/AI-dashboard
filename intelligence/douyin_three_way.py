@@ -1,4 +1,5 @@
 """Bounded, resumable, approval-gated DataX searches; every call uses provider's ledger."""
+from . import operation_progress as progress
 import json
 from . import dataxapi, douyin, jobs, provider, video_scope
 from .store import config, day, digest, pack, stamp, uid
@@ -152,6 +153,8 @@ def _call(store, batch, token, step, job, *, route=None, transport=None):
 
 
 def run(store, key, role, *, transport=None):
+    progress.declare('douyin_three_way', '抖音三路检索与指标补全', ['① 抖音热榜前 20 与指标补全', '② AI 关键词前 20 检索', '③ AI教培关键词前 20 检索', '④ 汇总入库与回执核验'])
+    progress.advance(0, 5)
     if role!='admin':
         raise PermissionError('仅管理员可以批准并执行三路付费检索')
     token=uid()
@@ -175,7 +178,8 @@ def run(store, key, role, *, transport=None):
             proof=provider.reconcile(store,task,transport=transport)
             if proof.get('status') not in ('settled','released'):
                 raise jobs.Blocked('供应商收据尚未结算，请稍后继续原批次')
-        for route,(_,job) in ROUTES.items():
+        for route_index, (route,(_,job)) in enumerate(ROUTES.items()):
+            progress.advance(route_index, 10+30*route_index, "检索 "+ROUTES[route][0])
             cursor=None
             seen=set()
             for page in range(row['max_pages']):
@@ -196,13 +200,16 @@ def run(store, key, role, *, transport=None):
                         JOIN raw_content r ON r.id=m.content_id JOIN metric_snapshot s ON s.id=(
                         SELECT id FROM metric_snapshot WHERE content=r.id ORDER BY at DESC,id DESC LIMIT 1)
                         WHERE m.batch_id=? AND m.route=? ORDER BY m.position''',(key,route)).fetchall()
-                for item in candidates:
-                    if any(json.loads(item['metrics']).get(k) is None for k in CORE):
-                        _call(store,key,token,'hydrate:'+item['external_id'],{'scope':'snapshot','target':item['external_id']},transport=transport)
+                missing=[item for item in candidates if any(json.loads(item["metrics"]).get(k) is None for k in CORE)]
+                progress.advance(0, 16, "逐条补全缺失互动指标", unit_current=0, unit_total=len(missing), unit_label="条视频补全")
+                for index, item in enumerate(missing):
+                    _call(store,key,token,"hydrate:"+item["external_id"],{"scope":"snapshot","target":item["external_id"]},transport=transport)
+                    progress.advance(0, 16+20*(index+1)/len(missing), unit_current=index+1, unit_total=len(missing), unit_label="条视频补全")
         with store.tx() as c:
             if c.execute('''SELECT 1 FROM douyin_search_step s JOIN datax_calls d ON d.task=s.task
                 WHERE s.batch_id=? AND d.state!='settled' ''',(key,)).fetchone():
                 raise jobs.Blocked('存在未核对的批次收据，请核对后继续原批次')
+            progress.advance(3, 99, "汇总入库")
             counts=[r['count'] for r in describe(c,key)['routes']]
             c.execute('UPDATE douyin_search_batch SET state=?,message=? WHERE id=?',
                       ('success' if counts==[20,20,20] else 'partial','三路顺序检索完成；缺失指标保留为空',key))

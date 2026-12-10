@@ -1,4 +1,5 @@
 """Editable 16:9 Remotion projects plus deterministic local silent previews."""
+from . import operation_progress as progress
 import hashlib
 import html
 import json
@@ -141,6 +142,7 @@ def render_video(folder, info):
                    "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30", str(clip)]
         subprocess.run(command, capture_output=True, timeout=180, check=True)
         clips.append(clip)
+        progress.advance(2, 70+22*(index+1)/len(info["frames"]), unit_current=index+1, unit_total=len(info["frames"]), unit_label="章动态片段")
     listing = folder / ".concat.txt"
     listing.write_text(''.join("file '" + clip.name + "'\n" for clip in clips))
     target = folder / "explainer-16x9.mp4"
@@ -152,6 +154,8 @@ def render_video(folder, info):
 
 
 def generate(directory, params, *, mode="stills", renderer=None):
+    progress.declare('yyl_remotion', '渲染动态讲解素材', ['构建 Remotion 工程与章节排版', '逐章静帧渲染', 'FFmpeg 30fps 动态合成 MP4' if mode == 'render' else '核对静帧预览清单', '打包源码 ZIP 与媒体校验'])
+    progress.advance(0, 15)
     if mode not in ("stills", "render"):
         raise ValueError("请选择静帧预览或渲染视频")
     started = time.monotonic()
@@ -172,10 +176,12 @@ def generate(directory, params, *, mode="stills", renderer=None):
             document = target.with_suffix('.html')
             document.write_text(still_html(info, index))
             jobs.append(dict(url=document.resolve().as_uri(), output=str(target.resolve()), width=1920, height=1080, scale=1))
-    if jobs:
-        yyl_thumbnail.render_html(jobs, renderer)
+    for index, job in enumerate(jobs):
+        yyl_thumbnail.render_html([job], renderer)
+        progress.advance(1, 20+42*(index+1)/len(jobs), unit_current=index+1, unit_total=len(jobs), unit_label="章静帧")
     if mode == "render" and not (folder / "explainer-16x9.mp4").is_file():
         try:
+            progress.advance(2, 70)
             render_video(folder, info)
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError("本机 FFmpeg 视频渲染未完成；静帧与可编辑源码已保留") from exc
@@ -189,8 +195,10 @@ def generate(directory, params, *, mode="stills", renderer=None):
               "stills": ["preview-stills/" + f"still-{i+1:02d}.png" for i in range(len(info["chapters"]))],
               "video": "explainer-16x9.mp4" if rendered else None, "source_zip": "remotion-source.zip", "script": info["script"]}
     manifest.write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    progress.advance(3, 95)
     with zipfile.ZipFile(folder / "remotion-source.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for file in folder.rglob('*'):
             if file.is_file() and not file.is_symlink() and 'node_modules' not in file.parts and file.suffix not in ('.zip', '.mp4') and not file.name.startswith('.'):
                 archive.write(file, file.relative_to(folder))
+    progress.advance(3, 100)
     return result

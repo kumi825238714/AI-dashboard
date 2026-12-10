@@ -1,4 +1,5 @@
 """Authenticated dashboard reads, team preferences and evidence-linked editorial actions."""
+from . import operation_progress as progress
 import json
 from . import dashboard14, dashboard_production, events
 from .store import config, pack, stamp, uid
@@ -158,6 +159,8 @@ def _merge(c,event,other):
 
 
 def write(store,method,path,data,role):
+    progress.declare('dashboard', '看板数据处理', ['校验任务与数据版本', '采集与计算', '汇总入库'])
+    progress.advance(0, 15)
     bits = path.strip("/").split("/")
     if role not in ("editor","admin"):
         raise PermissionError("此操作需要内容运营权限")
@@ -179,6 +182,7 @@ def write(store,method,path,data,role):
         from . import jobs, video_collection, video_scope
         if set(data) - {"view","platform","sort"} or data.get("view") not in video_scope.SCOPES:
             raise ValueError("请选择视频采集范围")
+        progress.advance(1, 55, "采集哔哩哔哩前 20 视频")
         if set(data) == {"view"}:  # Existing clients request only the free Bilibili feed.
             return jobs.run_free(store, "collect", {"platform":"bilibili","scope":"hot","video_scope":data["view"]})
         return video_collection.collect(store,data["view"],data.get("platform","bilibili"),data.get("sort","heat"))

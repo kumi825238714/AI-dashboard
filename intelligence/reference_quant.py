@@ -1,4 +1,5 @@
 """Deterministic, ephemeral RGB measurements and provenance-aware pool matching."""
+from . import operation_progress as progress
 import base64
 import binascii
 from collections import Counter
@@ -238,6 +239,8 @@ def extraction(c, box, video):
 
 def quantify(c, data):
     """Backfill measurements or decode an explicitly authorized same-edition upload."""
+    progress.declare('quantify', '量化参考视频', ['解析来源与快照', 'FFmpeg 切点节奏与主色板量化', '匹配参考框并落库'])
+    progress.advance(0, 20)
     from . import reference_boxes, reference_file, reference_listen
     allowed = {'content_id','snapshot_id','file','extension','authorized','same_edition'}
     if not isinstance(data,dict) or set(data)-allowed:
@@ -261,6 +264,7 @@ def quantify(c, data):
             known = video.get('duration_seconds')
             if type(known) in (int,float) and known>0 and abs(known-duration)>1.5:
                 raise ValueError('原件时长与快照不一致，请核对同版完整原件')
+            progress.advance(1, 65, "FFmpeg 切点节奏与主色板量化")
             frames = reference_file.frames(source,duration)
             p = record_from_frames(c,cid,sid,duration,frames,source_kind='authorized_file')
         if not p:
@@ -288,6 +292,7 @@ def quantify(c, data):
             return dict(status='pending',profile=None,message='没有可回填的实测数据，请上传同版授权原件；历史观片未保留帧。')
         values['lighting_key'] = lighting(values.get('mean_luma'))
         p = _persist(c,cid,sid,source_kind,values)
+    progress.advance(2, 100)
     return dict(status='observed',profile=p,quant_motion=extraction(c,'motion',video),quant_style=extraction(c,'style',video))
 
 
@@ -367,6 +372,8 @@ def recommend(c, *, content_id=None, duration_seconds=None):
 
 
 def auto_fill(c, data, role):
+    progress.declare('auto_fill', '智能配齐参考框', ['解析来源与快照', '匹配已拆解与量化素材', '匹配参考框并落库'])
+    progress.advance(0, 20)
     from . import reference_boxes as boxes
     if role not in ('editor','admin'):
         raise PermissionError('需要内容运营或管理员权限')
@@ -397,6 +404,7 @@ def auto_fill(c, data, role):
         requested_sid = number(data['snapshot_id'],'快照 ID',1)
         if boxes._video(c,text(cid,'内容 ID'),requested_sid)['snapshot_id']!=requested_sid:
             raise ValueError('自动配框必须绑定匹配的有效快照')
+    progress.advance(1, 65, "匹配已拆解与量化素材")
     recommendations = recommend(c,content_id=cid,duration_seconds=data.get('duration_seconds'))['recommendations']
     c.execute('SAVEPOINT reference_auto_fill')
     try:
@@ -417,4 +425,5 @@ def auto_fill(c, data, role):
     except BaseException:
         c.execute('ROLLBACK TO reference_auto_fill');c.execute('RELEASE reference_auto_fill')
         raise
+    progress.advance(2, 100)
     return dict(filled=any(items.values()),items=items,box_ids={k:v['id'] for k,v in items.items() if v})

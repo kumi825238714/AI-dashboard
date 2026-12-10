@@ -22,10 +22,69 @@ const check=(label,key,on)=>`<label class="check"><input name="${key}" type="che
 const list=v=>v.split(/[\n，,]/).map(s=>s.trim()).filter(Boolean);
 const canWrite=()=>["editor","admin"].includes(S.overview?.role);
 const admin=()=>S.overview?.role==="admin";
-async function api(path,method="GET",body){
- const opt={method,headers:{"X-Local-Dashboard":"view"}};
+// Native progress elements keep this layer compatible with style-src 'self'.
+window.ProgressUI=(()=>{
+ const active=new Map();
+ const clock=seconds=>{const n=Math.max(0,Math.floor(seconds||0));return `${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`;};
+ const stagesOf=stages=>(stages||["准备上下文","执行分析","核验与保存"]).map((s,i)=>typeof s==="string"?{key:String(i),label:s}:s);
+ const targetNode=target=>typeof target==="string"?document.querySelector(target):target;
+ function markup(s,compact=false){
+   const pct=Math.round(s.progress_pct),count=Math.min(4,s.stages.length);
+   const steps=Array.from({length:count},(_,i)=>({...s.stages[Math.floor(i*s.stages.length/count)],start:Math.floor(i*s.stages.length/count)}));
+   const current=Math.max(0,steps.findLastIndex(step=>step.start<=s.stage_index));
+   return `<section class="ops-progress-card ${compact?"ops-progress-compact":""} ${s.state==='failed'?'ops-progress-failed':''}" data-op-id="${esc(s.opId)}" data-stage="${s.stage_index}" data-state="${s.state}" aria-label="${esc(s.title)}" aria-live="polite"><div class="ops-progress-head"><div><span class="ops-progress-badge">${s.state==='failed'?'执行失败':s.state==='success'?'已完成':`阶段 ${current+1} / ${steps.length}`}</span><h3>${esc(s.title)}</h3><p>${esc(s.detail||s.stages[s.stage_index]?.label||"已建立分析通道")}</p></div><strong>${pct}<small>%</small></strong></div><progress value="${pct}" max="100" aria-label="${esc(s.title)}"></progress><div class="ops-progress-stats"><span>已用时 <b data-ops-elapsed>${clock(s.elapsed_sec)}</b></span>${s.unit_total?`<span>进度 <b>${s.unit_current||0} / ${s.unit_total}</b> ${esc(s.unit_label||"")}</span>`:""}${s.eta_sec>0?`<span>预计剩余 ~${clock(s.eta_sec)}</span>`:""}</div>${compact?"":`<ol class="ops-progress-steps">${steps.map((step,i)=>`<li class="${s.state==='success'||i<current?'done':i===current?'current':'pending'}"><span>${s.state==='success'||i<current?'✓':i+1}</span>${esc(step.label)}</li>`).join("")}</ol>`}</section>`;
+ }
+ function layer(){
+   const host=document.querySelector('dialog[open]')||document.querySelector('#layout .ops-content')||document.querySelector('#workspace');
+   if(!host)return null;
+   let node=document.querySelector('#ops-progress-layer');
+   if(!node){node=document.createElement('div');node.id='ops-progress-layer';}
+   if(node.parentNode!==host)host.prepend(node);
+   return node;
+ }
+ function defaultTarget(){
+   const dialog=document.querySelector("dialog[open]");
+   const existing=dialog?.querySelector("[data-progress-slot], #prod-panel, #three-way-status")||(!dialog&&document.querySelector(".fusion-progress-slot, #yyl-progress-slot, .news-progress-slot"));
+   if(existing)return existing;
+   const host=dialog?.querySelector("#modalBody")||dialog||document.querySelector("#workspace");if(!host)return null;
+   let slot=host.querySelector("#ops-default-progress-slot");if(!slot){slot=document.createElement("div");slot.id="ops-default-progress-slot";host.prepend(slot);}return slot;
+ }
+ function paint(s){
+   let node=targetNode(s.target);
+   if((!node&&s.target==="#ops-default-progress-slot")||(node&&!node.isConnected)){
+     node=defaultTarget();s.target=node?.id?'#'+node.id:node;
+   }
+   if(node){let card=node.querySelector(`[data-op-id="${s.opId}"]`);const html=markup(s);if(card)card.outerHTML=html;else node.insertAdjacentHTML('afterbegin',html);}
+   const top=layer();if(top){const old=top.querySelector(`[data-op-id="${s.opId}"]`);const html=markup(s,true);if(old)old.outerHTML=html;else top.insertAdjacentHTML('beforeend',html);}
+ }
+ function remount(){for(const s of active.values()){const node=targetNode(s.target);const top=document.querySelector('#ops-progress-layer');if((s.target==="#ops-default-progress-slot"&&!node)||(node&&!node.isConnected)||!top?.isConnected||!top.querySelector(`[data-op-id="${s.opId}"]`)||(node&&!node.querySelector(`[data-op-id="${s.opId}"]`)))paint(s);}}
+ new MutationObserver(remount).observe(document.documentElement,{childList:true,subtree:true});
+ function loading(title,detail="读取已保存记录"){return `<div class="ops-progress-card ops-progress-loading" data-progress-loading="1" role="status"><div class="ops-progress-head"><h3>${esc(title)}</h3><span>${esc(detail)}</span></div><progress value="38" max="100" aria-label="${esc(title)}"></progress></div>`;}
+ async function run({title,stages,target,task}){
+   const opId='op_'+(crypto.randomUUID?.()||Date.now().toString(36)+'_'+Math.random().toString(36).slice(2));
+   const resolved=target||defaultTarget();
+   const s={opId,title,stages:stagesOf(stages),target:typeof resolved==='object'&&resolved?.id?'#'+resolved.id:resolved,progress_pct:6,stage_index:0,detail:'已建立分析通道',state:'running',elapsed_sec:0,started:Date.now()};
+   const slot=targetNode(s.target);for(const card of slot?.querySelectorAll(".ops-progress-card[data-op-id]")||[])if(!active.has(card.dataset.opId))card.remove();
+   active.set(opId,s);paint(s);let polling=false,stopped=false;
+   const update=data=>{if(stopped)return;s.progress_pct=Math.max(s.progress_pct,Math.min(99,Number(data.progress_pct)||0));for(const key of ['detail','unit_current','unit_total','unit_label','eta_sec'])if(key in data)s[key]=data[key];if(data.stages?.length&&(!stages||data.stages.length===s.stages.length))s.stages=data.stages.map((v,i)=>v.label==='后续阶段'?(s.stages[i]||v):v);s.stage_index=Math.max(s.stage_index,Math.min(s.stages.length-1,Number(data.stage_index)||0));s.elapsed_sec=(Date.now()-s.started)/1000;paint(s);};
+   const poll=setInterval(async()=>{if(polling||stopped)return;polling=true;try{const r=await api(`progress/${opId}`);if(!stopped&&r.state!=='pending')update(r);}catch(e){if(!stopped){s.detail='进度连接中断：'+e.message;paint(s);}}finally{polling=false;}},350);
+   const timer=setInterval(()=>{s.elapsed_sec=(Date.now()-s.started)/1000;document.querySelectorAll(`[data-op-id="${opId}"] [data-ops-elapsed]`).forEach(n=>n.textContent=clock(s.elapsed_sec));remount();},1000);
+   const ctx={opId,api:(path,method='GET',body,span)=>api(path,method,body,{'X-Progress-Id':opId,...(span?{'X-Progress-Span':span.join(',')}:{})}),clientAdvance:({stageIndex,pct,detail,unitCurrent,unitTotal,unitLabel})=>update({stage_index:stageIndex,progress_pct:pct,detail,unit_current:unitCurrent,unit_total:unitTotal,unit_label:unitLabel})};
+   try{const result=await task(ctx);stopped=true;s.state='success';s.progress_pct=100;s.stage_index=s.stages.length-1;s.detail='结果已保存';s.eta_sec=0;paint(s);return result;}
+   catch(error){stopped=true;s.state='failed';s.detail=error.message;paint(s);throw error;}
+   finally{stopped=true;clearInterval(poll);clearInterval(timer);active.delete(opId);const top=document.querySelector('#ops-progress-layer');if(s.state==='success')top?.querySelector(`[data-op-id="${opId}"]`)?.remove();if(top&&!top.children.length)top.remove();}
+ }
+ function focus(){document.querySelector('.ops-progress-card[data-op-id]')?.scrollIntoView({behavior:'smooth',block:'center'});}
+ function title(path,body){const action=body?.action;const labels={run_step1_breakdown:"全片深度拆解",sync_step1_to_pool:"同步四维参考",run_step2_prompts:"生成导演提示词",run_step3_remotion:"渲染动态讲解素材",run_step4_thumbnail:"生成三比例封面",run_step5_bundle:"打包后期终混素材",generate_topics:"生成选题",generate_script:"生成口播脚本",regenerate_script:"重写口播脚本",resize_script:"改编脚本时长",measure_script:"中文试读测时",generate_storyboard:"生成分镜",generate_prompt:"生成视频提示词",approve_run:"抖音三路检索与指标补全"};return labels[action]||({"structures/reports":"视频结构拆解","topic-agent/priority":"生成优先池选题","references/collect":"采集参考视频","references/auto-fill":"智能配齐参考框","references/boxes":"保存四维参考","references/manual":"保存来源与量化证据","dashboard/collect-videos":"采集前 20 视频","governance/events/rebuild":"重算热点事件","evaluation/seed":"提取标注样本"})[path]||({classify:"热点分类计算",score:"热点价值评分",competitor_scan:"同行记录分析"})[body?.kind]||"核验并保存工作台记录";}
+ return {run,loading,focus,title};
+})();
+
+async function api(path,method="GET",body,progressHeaders){
+ if(method!=="GET"&&!progressHeaders&&!/^(login|logout|references\/(next|progress|reply|watch|watch-file))$/.test(path))return ProgressUI.run({title:ProgressUI.title(path,body),task:ctx=>ctx.api(path,method,body)});
+ const opt={method,headers:{"X-Local-Dashboard":"view",...progressHeaders}};
  if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
  const r=await fetch("/api/"+path,opt);const result=await r.json();
+ if(r.ok&&result.progress_async&&progressHeaders?.["X-Progress-Id"]){for(;;){await new Promise(resolve=>setTimeout(resolve,350));const status=await api("progress/"+progressHeaders["X-Progress-Id"]);if(status.state==="failed")throw Error(status.detail);if(status.state==="pending")throw Error("进度记录已失效，请在任务记录核对执行结果");if(status.state==="success")break;}}
  if(!r.ok){if(r.status===401||r.status===403)toast("当前工作台没有此操作权限");const error=new Error(result.error||String(r.status));error.status=r.status;throw error}
  return result;
 }
@@ -458,7 +517,7 @@ function auditWindows(data){
 }
 function news(){
  queueMicrotask(()=>NewsWorkspace.show("news"));
- return '<p class="ops-empty" role="status">正在读取行业资讯…</p>';
+ return ProgressUI.loading("行业资讯");
 }
 function keywords(){return intro("关键词中心",admin()?btn("管理分类","categories")+btn("新增关键词","keyword","","primary"):"")+panel("行业监控词库",table(["关键词","一级 / 二级分类","同义词","优先级","监控周期","状态"],S.terms.map(k=>[btn(k.term,"keyword",k.id,"link")+(k.brand?" · 品牌":""),esc(k.category+" / "+k.subcategory),esc(k.synonyms.join("、")||"—"),val(k.priority),val(k.minutes)+" 分钟",k.enabled?"启用":"暂停"]),"词库为空"))}
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}

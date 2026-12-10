@@ -12,7 +12,7 @@
      video.addEventListener(event,ok);video.addEventListener("error",bad);
    });
  }
- async function sample(file,form){
+ async function sample(file,form,progress){
    const video=document.createElement("video"),url=URL.createObjectURL(file);
    video.muted=true;video.preload="auto";
    const canvas=document.createElement("canvas");
@@ -31,7 +31,8 @@
        let gray="";
        for(let i=0;i<rgb.length;i+=4)gray+=String.fromCharCode(Math.round(.299*rgb[i]+.587*rgb[i+1]+.114*rgb[i+2]));
        frames.push({ms,gray:btoa(gray)});
-       form.querySelector("output").textContent="已抽取 "+frames.length+" 帧";
+       const total=Math.ceil(Math.min(60000,video.duration*1000)/500);
+       progress.clientAdvance({stageIndex:1,pct:10+72*frames.length/total,detail:"逐帧抽取灰度样本",unitCurrent:frames.length,unitTotal:total,unitLabel:"帧"});
      }
      return frames;
    }finally{video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
@@ -51,11 +52,13 @@
      '<label>对应视频的无声画面文件<input type="file" name="file" accept="video/mp4,video/webm" required></label>'+
      field("画面授权与来源依据","source","","maxlength=160 required")+
      '<label><input name="confirm" type="checkbox" required>确认画面与所选视频对应，且有权进行本地分析</label>'+
-     hint("浏览器抽取 32 × 18 灰度样本，仅发送到本机。一次保存动效和光影两份测量结果。")+'<output></output>',
+     hint("浏览器抽取 32 × 18 灰度样本，仅发送到本机。一次保存动效和光影两份测量结果。")+'<div id="optics-progress-slot" data-progress-slot></div>',
      async(f,form)=>{
-       const frames=await sample(f.file,form);
+       return ProgressUI.run({title:"授权视频抽样分析",target:"#optics-progress-slot",stages:["读取视频","逐帧灰度抽样","计算曲线并入库"],task:async ctx=>{
+       const frames=await sample(f.file,form,ctx);
        if(!form.isConnected||!$("#modal").open)throw Error("已取消");
-       return post(key,{action:"measure",content_id:f.content_id,source:f.source,frames});
+       return ctx.api("ops/"+key,"POST",{action:"measure",content_id:f.content_id,source:f.source,frames},[82,100,2,3]);
+       }});
      },"开始分析");
  }
  define(["motion","lighting"],render,act);

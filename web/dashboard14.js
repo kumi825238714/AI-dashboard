@@ -348,7 +348,7 @@ function summaryTab(d){
 }
 function detailBody(){
   const d=state.detail,c=d?.card;
-  if(!c)return info(state.active?"正在读取事件详情…":"选择热点以查看评分和证据。");
+  if(!c)return state.active?ProgressUI.loading("事件详情"):info("选择热点以查看评分和证据。");
   const sources=d.sources||c.sources||[],m=d.meta||c;
   const tabs={detail:"概览",sources:"来源",trend:"历史趋势",score:"评分"};
   const body=state.tab==="sources"?(sources.length?sources.map(sourceDetail).join(""):info("暂无原始来源。")):state.tab==="trend"?observedTrend(d):state.tab==="score"?detailScores(d.score):summaryTab(d);
@@ -424,7 +424,7 @@ async function show(view){
     if(!keepSort)state.filters.sort=preferredSort[view]||"score";
  }
  const epoch=++state.epoch;
- if(!root().querySelector("#ops-filters")||root().dataset.dashboardView!==view)root().innerHTML=`<h1>${titles[view]}</h1>`+info("正在读取看板…");
+ if(!root().querySelector("#ops-filters")||root().dataset.dashboardView!==view)root().innerHTML=`<h1>${titles[view]}</h1>`+ProgressUI.loading("看板");
  root().dataset.dashboardView=view;
  try{
    const f={...state.filters,view,page:state.page};
@@ -469,10 +469,10 @@ async function exportRows(){
 async function openThreeWay(view){
  const batch=await api("dashboard/collect-douyin-three-way","POST",{view});
  function draw(b){
-   modal("DataX 抖音三路检索",`<div class="ref-save-form"><p>固定按下列顺序检索，每路最多 20 条有效视频；最多 ${b.max_pages} 页 / 路。</p><ol>${b.routes.map(r=>`<li>${html(r.label)} · 单页上限 $${r.unit_usd.toFixed(3)} · 已保存 ${r.count}/20</li>`).join("")}</ol><p>热榜缺失互动指标逐条补全：$${b.hydration_unit_usd.toFixed(3)} / 条，最多 20 条。</p><div class="local-stats"><div><span>本批次费用上限</span><strong>$${b.cap_usd.toFixed(3)}</strong></div><div><span>当日预算剩余</span><strong>$${b.remaining_daily_usd.toFixed(3)}</strong></div></div><p>已预留 / 结算 $${b.spent_usd.toFixed(3)} · ${html(b.message)} · ${b.budget_ready?"预算充足":"预算不足，请在调度设置中调整"}</p><p role="status" id="three-way-status"></p><button type="button" id="three-way-run" class="primary" ${["success","partial","running"].includes(b.state)?"disabled":""}>${admin()?b.approved_at?"继续原批次（复用计费请求）":"一键批准并顺序执行":"切换管理员以批准执行"}</button><a href="#tasks">任务与账单</a></div>`);
+   modal("DataX 抖音三路检索",`<div class="ref-save-form"><p>固定按下列顺序检索，每路最多 20 条有效视频；最多 ${b.max_pages} 页 / 路。</p><ol>${b.routes.map(r=>`<li>${html(r.label)} · 单页上限 $${r.unit_usd.toFixed(3)} · 已保存 ${r.count}/20</li>`).join("")}</ol><p>热榜缺失互动指标逐条补全：$${b.hydration_unit_usd.toFixed(3)} / 条，最多 20 条。</p><div class="local-stats"><div><span>本批次费用上限</span><strong>$${b.cap_usd.toFixed(3)}</strong></div><div><span>当日预算剩余</span><strong>$${b.remaining_daily_usd.toFixed(3)}</strong></div></div><p>已预留 / 结算 $${b.spent_usd.toFixed(3)} · ${html(b.message)} · ${b.budget_ready?"预算充足":"预算不足，请在调度设置中调整"}</p><div role="status" id="three-way-status"></div><button type="button" id="three-way-run" class="primary" ${["success","partial","running"].includes(b.state)?"disabled":""}>${admin()?b.approved_at?"继续原批次（复用计费请求）":"一键批准并顺序执行":"切换管理员以批准执行"}</button><a href="#tasks">任务与账单</a></div>`);
    document.querySelector("#three-way-run").onclick=()=>window.ReferenceShelves.requireRole(async()=>{
      const button=document.querySelector("#three-way-run");if(button)button.disabled=true;
-     document.querySelector("#three-way-status").textContent="正在顺序检索与补全，请稍候。每次调用遵循供应商间隔和回执核对。";
+
      try{const result=await api("dashboard/collect-douyin-three-way","POST",{action:"approve_run",id:b.id});await show(view);draw(result);}
      catch(err){document.querySelector("#three-way-status").textContent=err.message;if(button)button.disabled=false;}
    },"admin");
@@ -493,7 +493,7 @@ async function doAction(act,arg){
  if(act==="collect-videos"&&videoViews.has(state.view)&&canWrite()){
    const view=state.view;
    const platform=state.filters.platform||"all",sort=state.filters.sort;
-   toast("正在按「"+titles[view]+"」和"+videoSortNames[sort]+"创建采集任务…");
+
    const result=await api("dashboard/collect-videos","POST",{view,platform,sort});
    if(state.view===view){state.page=1;await show(view);}
    if(result.results) return modal("前20采集结果",result.results.map(r=>`<p><strong>${html(platformNames[r.platform])}</strong>　${html(r.message)} ${r.task?btn("查看任务","task",r.task,"link"):""}</p>`).join(""));

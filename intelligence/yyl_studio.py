@@ -1,4 +1,5 @@
 """Persisted five-step workshop; subprocess work never holds a SQLite write lock."""
+from . import operation_progress as progress
 import hashlib
 import importlib
 import inspect
@@ -442,6 +443,8 @@ def _draft(title, shots, video, audio, duration):
 
 
 def build_bundle(store, project, params):
+    progress.declare('yyl_bundle', '打包后期终混 ZIP', ['生成 SRT 字幕时间轴', '合成中文参考配音轨' if params.get('with_voice') else '核对音频素材与配音选项', '编译剪映 11.8 双格式草稿', '打包五目录收口 ZIP'])
+    progress.advance(0, 20)
     folder = root(store, project['id'])
     bundle = folder / ('bundle-' + uuid.uuid4().hex)
     names = ['01_爆款拆解与口播字幕','02_导演分段视频提示词','03_Remotion_16x9动态讲解','04_高点击三比例封面','05_剪映草稿与后期混音核对单']
@@ -456,6 +459,7 @@ def build_bundle(store, project, params):
     video_ready = video.is_file() and not project.get('step3', {}).get('stale')
     duration = project.get('step3', {}).get('duration_seconds') if video_ready else None
     voice, notes = None, []
+    progress.advance(1, 50)
     if params.get('with_voice'):
         voices = fusion_media.voices()
         if voices:
@@ -514,6 +518,7 @@ def build_bundle(store, project, params):
     if voice:
         (assets / 'audio').mkdir()
         shutil.copyfile(voice, assets / 'audio/reference_voice.m4a')
+    progress.advance(2, 78)
     draft = _draft(project['title'], shots, video_ready, bool(voice), duration)
     if video_ready:
         actual = round(project['step3']['duration_seconds'] * 1000000)
@@ -530,6 +535,7 @@ def build_bundle(store, project, params):
     name = 'yyl-master-pack-' + project['id'] + '.zip'
     target = folder / name
     staging = target.with_suffix('.tmp')
+    progress.advance(3, 95)
     with zipfile.ZipFile(staging, 'w', zipfile.ZIP_DEFLATED) as archive:
         for file in bundle.rglob('*'):
             if file.is_file() and not file.is_symlink():
@@ -541,6 +547,7 @@ def build_bundle(store, project, params):
             raise ValueError('收口包校验失败')
         listing = archive.namelist()
     staging.replace(target)
+    progress.advance(3, 100)
     shutil.rmtree(bundle)
     return {'status': 'ready', 'url': media_url(project['id'], name), 'file': name, 'assets': listing,
             'voice_ready': bool(voice), 'video_ready': video_ready, 'covers': covers, 'notes': notes,

@@ -1,4 +1,5 @@
 """Evidence-bound, local editorial workflow. No inference, rendering or publication calls."""
+from . import operation_progress as progress
 import hashlib
 import json
 import re
@@ -435,6 +436,9 @@ def _dispatch(c, state, card, action, b, role):
 
 
 def apply(c, event_id, body, role):
+    if progress.current_kind() != 'priority':
+        progress.declare('production', '热点内容制作', ['准备上下文与校验版本', '生成与测时计算', '时长与契约核验入库'])
+        progress.advance(0, 20)
     if role not in ("editor", "admin"):
         raise PermissionError("需要编辑权限")
     if not isinstance(body, dict) or not isinstance(body.get("action"), str) or body["action"] not in FIELDS:
@@ -471,11 +475,15 @@ def apply(c, event_id, body, role):
                     raise ValueError(card["gate_reason"] or "当前热点尚未通过教培生产准入")
                 state["last_input"] = card
                 state["inputs"][card["source_version"]] = card
+                if progress.current_kind() != 'priority':
+                    progress.advance(1, 65)
                 changed = _dispatch(c, state, card, action, body, role)
                 if changed is False:
                     result = event_state(c, event_id)
                     c.execute("RELEASE dashboard_production_apply")
                     return result
+            if progress.current_kind() != 'priority':
+                progress.advance(2, 95)
             c.execute("""INSERT INTO dashboard_production_event VALUES(?,?,?) ON CONFLICT(event_id) DO UPDATE
                          SET revision=excluded.revision,body=excluded.body""", (event_id, revision + 1, pack(state)))
             c.execute("INSERT INTO dashboard_production_action VALUES(?,?,?,?,?,?,?,?,?)",

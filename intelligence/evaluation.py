@@ -140,8 +140,13 @@ def sample(c, data):
 
 def seed(c):
     """Fill up to five distinct evidence-backed content items per platform, independent of predictions."""
+    from . import operation_progress as progress
+    progress.declare('evaluation_seed', '提取标注样本', ['读取已有来源', '按平台筛选可追溯样本', '保存抽样结果'])
+    progress.advance(0, 20)
     added = []
-    for platform, in c.execute("SELECT DISTINCT platform FROM raw_content ORDER BY platform").fetchall():
+    platforms = c.execute("SELECT DISTINCT platform FROM raw_content ORDER BY platform").fetchall()
+    for index, (platform,) in enumerate(platforms):
+        progress.advance(1, 30+60*index/max(1,len(platforms)), detail='核对 '+platform+' 来源证据', unit_current=index, unit_total=len(platforms), unit_label='个平台')
         count = c.execute("""SELECT COUNT(DISTINCT content_id) FROM education_eval_sample
                              WHERE kind='content' AND source=?""", (platform,)).fetchone()[0]
         if count >= 5:
@@ -163,6 +168,7 @@ def seed(c):
             count += 1
             if count == 5:
                 break
+    progress.advance(2, 100, unit_current=len(platforms), unit_total=len(platforms), unit_label='个平台')
     return {"added": len(added), "sample_ids": added}
 
 

@@ -1,4 +1,5 @@
 """Evidence-bound structural observations of high-performing AI education videos."""
+from . import operation_progress as progress
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 import hashlib
@@ -438,6 +439,8 @@ def _decompose(row,materials,questions,vocab):
 
 
 def analyze(c,content_id):
+    progress.declare('structure', '视频结构拆解', ['读取高表现快照与观片证据', '七维结构拆解与模板匹配', '生成原创改编方案并保存报告'])
+    progress.advance(0, 20)
     row=_pool(c).get(content_id)
     if row is None:
         raise ValueError("作品未满足有来源的 AI 教培视频及同平台高表现条件")
@@ -468,11 +471,14 @@ def analyze(c,content_id):
                                           (pack(inputs["question_evidence_ids"]),)))
     c.executemany("INSERT INTO deps(task,parent) VALUES(?,?)",((tid,parent) for parent in sorted(parents)))
     log(c,tid,"running","已绑定来源、同平台比较快照与素材，执行可复算的结构分析。")
+    progress.advance(1, 62)
     analysis=_decompose(row,material_rows,questions,vocab)
     base=dict(_summary(row),**analysis,comparison=row["cohort"],category=inputs["category"],algorithm_version=VERSION)
     end=stamp()
     report=dict(base,id=report_id,task_id=tid,version=version,created_at=end,input_hash=fingerprint)
+    progress.advance(2, 92)
     c.execute("INSERT INTO video_structure_report VALUES(?,?,?,?,?,?,?)",(report_id,content_id,version,tid,fingerprint,end,pack(report)))
     c.execute("UPDATE tasks SET state='success',ended=?,output=? WHERE id=?",(end,pack({"report_id":report_id,"version":version,"input_hash":fingerprint}),tid))
     log(c,tid,"success","已保存结构维度、覆盖范围和有出处的原创改编建议。")
+    progress.advance(2, 100)
     return report

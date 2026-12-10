@@ -3,6 +3,7 @@
 The validator incorporates prompt_builder.py's checks and promotes missing
 reference bindings, phone/cinema conflicts and missing end states to errors.
 """
+from . import operation_progress as progress
 import math
 import re
 
@@ -319,6 +320,8 @@ def _normalize_model(value, options, fallback):
 
 
 def generate_prompts(store, project: dict, data: dict, role: str, *, transport=None, runner=None) -> dict:
+    progress.declare('yyl_prompt', '生成分段导演提示词', ['解析脚本与参考图绑定', '导演分段镜头与运镜生成', '硬约束与接续状态自检', '保存提示词版本'])
+    progress.advance(0, 15)
     _role(role)
     if not isinstance(data, dict) or not isinstance(project, dict):
         raise ValueError("项目和输入须为对象")
@@ -342,9 +345,11 @@ def generate_prompts(store, project: dict, data: dict, role: str, *, transport=N
               "写法 A 是一镜到底高密度段落；写法 B 必须基础设定/场景/声音/氛围与画质/画面内容，每镜景别/构图/运镜。"
               "电影精品须全文地图/人物一致性/场景与空间/风格与画质/分镜时间轴/声音设计/硬约束/核心要求，有参考时加参考绑定。"
               "电影关键表情可写 AU 但必须配中文可见动作，非关键镜头轻写。")
+    progress.advance(1, 58)
     output, info = _model_json(store, project, data, "yyl_prompt", system, dict(script_text=script, options=options,
                                   plan=[{k: row[k] for k in ("index", "duration_seconds", "source_text", "end_state", "full_block_markdown")} for row in fallback]),
                               transport=transport, runner=runner)
+    progress.advance(2, 86)
     segments = _normalize_model(output, options, fallback)
     validation = validate_prompts("\n\n".join(s["full_block_markdown"] for s in segments), tone=options["tone"]) if segments else None
     if not segments or not validation["valid"]:
@@ -353,5 +358,6 @@ def generate_prompts(store, project: dict, data: dict, role: str, *, transport=N
         segments, validation = fallback, initial_validation
     if not options["references"]:
         validation["suggestions"].append("当前为纯文生；建议准备主体身份图和场景空间图，每张图分别绑定一个任务。")
+    progress.advance(3, 95)
     return dict(options, segments=segments, full_markdown="\n\n".join(s["full_block_markdown"] for s in segments), validation=validation,
                 generation=info, source_script=script, timing_basis="3.5 字/秒保守估计；最终时长须由 TTS 或真人测时核验", status="completed")

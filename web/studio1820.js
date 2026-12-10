@@ -139,7 +139,7 @@ window.Studio1820 = (() => {
     return registry;
   }
   function modelPanel(r=registry) {
-    if(!r)return empty("正在查询本机模型注册信息");
+    if(!r)return ProgressUI.loading("本机模型注册信息");
     if(r.loadError)return `<p role="alert" class="prod-warning">模型与素材读取失败 · ${esc(r.loadError)}</p>`;
     if(!r.models.length)return empty("本机尚无可用的已验证模型档位。登记接入平台的能力验证记录后可重新检查。");
     return r.models.map(m=>`<details><summary>${esc(m.label||m.model_id)} · ${esc(m.model_id)}</summary>

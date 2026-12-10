@@ -3,6 +3,7 @@
 No model service, download, or paid request is made here. Browser rendering is
 shared with the silent explainer renderer. Templates are backed up in this module.
 """
+from . import operation_progress as progress
 import base64
 import html
 import json
@@ -250,6 +251,8 @@ def build_html(brief, ratio):
 
 
 def generate(directory, params, *, renderer=None):
+    progress.declare('yyl_thumbnail', '生成三比例封面', ['读取原图与标题排版', 'Vision 神经网络整幅人像抠图' if params.get('photo_base64') else '核对已有照片或占位排版', '三比例 Chrome 2x 渲染', '落盘校验'])
+    progress.advance(0, 15)
     started = time.monotonic()
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
@@ -286,6 +289,7 @@ def generate(directory, params, *, renderer=None):
         width, height = image_size(photo)
         if min(width, height) < 1 or width * height > 50000000:
             raise ValueError("照片像素尺寸过大或无效")
+        progress.advance(1, 40)
         cutout = cutout_person(photo, person)
         brief["photo"] = str(photo.resolve())
         if cutout["status"] == "ready":
@@ -298,12 +302,17 @@ def generate(directory, params, *, renderer=None):
                 brief[key] = str((folder / name).resolve())
         if brief.get('photo'):
             cutout = previous.get('cutout', {'status': 'ready' if brief.get('person_image') else 'no_person', 'note': '沿用本作品已上传照片'})
+    if not encoded:
+        progress.advance(1, 40, "沿用已存照片" if brief.get("photo") else "未提供照片，生成文字排版预览")
     jobs = []
     for ratio, (width, height) in RATIOS.items():
         document = folder / ("cover-" + ratio + ".html")
         document.write_text(build_html(brief, ratio), encoding="utf-8")
         jobs.append(dict(url=document.resolve().as_uri(), output=str((folder / ("cover-" + ratio + ".png")).resolve()), width=width, height=height, scale=2))
-    render_html(jobs, renderer)
+    for index, job in enumerate(jobs):
+        render_html([job], renderer)
+        progress.advance(2, 52+40*(index+1)/len(jobs), unit_current=index+1, unit_total=len(jobs), unit_label="张封面")
+    progress.advance(3, 96)
     saved = dict(brief)
     saved['cutout'] = cutout
     for key in ("photo", "person_image"):

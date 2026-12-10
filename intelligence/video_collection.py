@@ -1,4 +1,5 @@
 """Dispatch hotspot video jobs without running unrelated or unapproved work."""
+from . import operation_progress as progress
 import json
 
 from . import jobs, video_scope
@@ -47,10 +48,14 @@ def _paid_request(store, data):
 
 def collect(store, view, platform, sort):
     """One independently evidenced or approval-gated request per platform."""
+    progress.declare('video_collection', '采集前 20 视频', ['校验采集范围与配额', '按平台采集与核对', '汇总保存结果'])
+    progress.advance(0, 15)
     if view not in video_scope.SCOPES or platform not in ("all", *PLATFORMS) or sort not in SORTS:
         raise ValueError("请选择支持的视频分类、平台和排序")
     results = []
-    for name in PLATFORMS if platform == "all" else (platform,):
+    platforms = list(PLATFORMS) if platform == "all" else [platform]
+    for index, name in enumerate(platforms):
+        progress.advance(1, 25+60*index/len(platforms), "采集 "+PLATFORMS[name], unit_current=index, unit_total=len(platforms), unit_label="个平台")
         data = _inputs(name, view, sort)
         try:
             if jobs.is_paid("collect", data):
@@ -62,6 +67,8 @@ def collect(store, view, platform, sort):
                 raise
             result = {"task":None, "input":data, "state":"blocked", "count":0, "message":str(error)}
         results.append(dict(result, platform=name))
+        progress.advance(1, 25+60*(index+1)/len(platforms), unit_current=index+1, unit_total=len(platforms), unit_label="个平台")
+    progress.advance(2, 100)
     summary = "；".join(f"{PLATFORMS[r['platform']]} {r['message']}" for r in results)
     return {"results":results, "message":summary}
 

@@ -172,7 +172,7 @@
  function projectWorkspace(state){
    const {data:d,query:q}=state,p=d.project,stage=stages[q.stage]?q.stage:"recipe";
    const cards=d.projects.map(row=>`<article class="original-card ${p?.id===row.id?"is-selected":""}"><h3>${button(row.title,"project-open",row.id)}</h3>${hint(`${platforms[row.target_platform]} · ${row.duration_seconds}秒`)}<span class="original-status">${states[row.status]||"待写脚本"}</span></article>`).join("");
-   const detail=p?`<section class="original-detail"><div class="original-detail-head"><div class="fusion-title-line"><h2>${esc(p.title)}</h2><details class="fusion-more-menu"><summary>⋯ 更多</summary><div>${canWrite()?button("修改项目信息","project-edit")+button("复制配方做下一条","project-clone")+button("登记发布数据","project-publish"):""}${button("历史版本记录","project-history")}${canWrite()?button(p.status==="archived"?"恢复项目":"归档项目","project-archive")+button("导出 Hypit 工程包","project-hypit"):""}</div></details></div>${hint(`${platforms[p.target_platform]} · ${p.duration_seconds} 秒`)}</div>
+   const detail=p?`<section class="original-detail"><div id="fusion-progress-slot" class="fusion-progress-slot"></div><div class="original-detail-head"><div class="fusion-title-line"><h2>${esc(p.title)}</h2><details class="fusion-more-menu"><summary>⋯ 更多</summary><div>${canWrite()?button("修改项目信息","project-edit")+button("复制配方做下一条","project-clone")+button("登记发布数据","project-publish"):""}${button("历史版本记录","project-history")}${canWrite()?button(p.status==="archived"?"恢复项目":"归档项目","project-archive")+button("导出 Hypit 工程包","project-hypit"):""}</div></details></div>${hint(`${platforms[p.target_platform]} · ${p.duration_seconds} 秒`)}</div>
      <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-label="${v}" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}"><strong>${v}</strong><small>${stageHints[k]}</small></button>`).join("")}</div>
      <div class="original-stage" role="tabpanel">${stageBody(p,stage)}</div></section>`:
      `<div class="original-empty"><h2>从一个想法，做出一条原创视频</h2><p>新建项目，选参考、写台词、看分镜。</p></div>`;
@@ -297,7 +297,7 @@
  async function act(state,action,id){
    if(!action.startsWith("project-"))return legacyAct(state,action,id);
    const {data:d,key}=state,q={...state.query},p=d.project;
-   if(workingProjects.has(p?.id))return toast("正在完成这一步，请稍候…");
+   if(workingProjects.has(p?.id))return ProgressUI.focus();
    if(action==="project-settings"||action==="project-provider")return dialog("创作台设置",
      pick("编导模型","provider",{codex:"Codex gpt-6.2-astra · 本机免费",kimi:"Kimi · 按 API 用量计费",deepseek:"DeepSeek · 按 API 用量计费",openai:"OpenAI · 按 API 用量计费",local_rules:"经典本地规则 v1 · 免费"},engine()==="local_rules"?"local_rules":provider())+
      controls(button("管理公司课程库","project-courses")),f=>{
@@ -308,9 +308,17 @@
    if(action==="project-view")return LocalOps.update({view:id});
    if(action==="project-open")return LocalOps.update({...q,project_id:id,view:"projects"});
    if(action==="project-stage"&&!["board","delivery"].includes(id))return LocalOps.update({...q,stage:id});
-   let current=p,fellBack=false;
+   let current=p,fellBack=false,progressContext=null;
+   const requestSpan=(command,fields)=>{
+     if(["project-animatic","project-jianying","project-hypit"].includes(action)){
+       if(command==="review_project_storyboard")return fields.decision==="approve"?[12,22,1,6]:[0,12,0,6];
+       if(command==="build_project_delivery")return [22,35,2,6];
+       return p.delivery?.current?undefined:[35,100,3,6];
+     }
+     return command==="ai_compose_project"?[0,48,0,6]:command==="ai_generate_script"?[48,100,3,6]:command==="review_project_storyboard"?(fields.decision==="approve"?[45,70,3,9]:[0,45,0,9]):command==="build_project_delivery"?[70,100,6,9]:undefined;
+   };
    // Every chained mutation gets a fresh request ID and the revision returned by a new read.
-   const send=(action,fields={})=>post(key,{action,project_id:current?.id,revision:current?.revision,request_id:crypto.randomUUID(),...fields});
+   const send=(action,fields={})=>{const body={action,project_id:current?.id,revision:current?.revision,request_id:crypto.randomUUID(),...fields};return progressContext?progressContext.api("ops/"+key,"POST",body,requestSpan(action,fields)):post(key,body);};
    const mutate=async(action,fields={})=>{
      const result=await send(action,fields);
      current=(await api("ops/fusion?project_id="+encodeURIComponent(current.id))).project;
@@ -322,16 +330,16 @@
      ...(paid()?{approved:true,budget_cap_usd:d.fusion_budget.reserve_usd_per_call}:{})});
    const run=async(task,stage=q.stage)=>{
      workingProjects.add(p.id);
-     try{await task();await LocalOps.update({...q,stage});if(fellBack)toast("已使用本地规则完成，可在设置中切换模型。");}
+     try{await ProgressUI.run({title:"原创项目 · "+(stages[stage]||"创作与导出"),target:"#fusion-progress-slot",task:async ctx=>{progressContext=ctx;return task();}});await LocalOps.update({...q,stage});if(fellBack)toast("已使用本地规则完成，可在设置中切换模型。");}
      catch(e){await LocalOps.update(q);throw e;}
-     finally{workingProjects.delete(p.id);}
+     finally{progressContext=null;workingProjects.delete(p.id);}
    };
    const ensureDelivery=async()=>{
      if(current.delivery?.current)return true;
      if(!canWrite()||current.status==="archived")throw Error("当前项目只能查看，请先恢复项目或使用可编辑账号。");
      if(!current.script?.current)throw Error("请先在第二步生成当前参考的脚本。");
      if(!current.storyboard?.current||current.storyboard.status==="rejected"){
-       toast("正在把台词安排成镜头…");
+
        await mutate("review_project_storyboard",{decision:"build",script_version:current.script_version,storyboard_version:current.storyboard?.version||0});
      }
      if(current.storyboard.status==="pending"&&admin())await mutate("review_project_storyboard",{
@@ -343,10 +351,10 @@
    const requireDelivery=async()=>{if(!await ensureDelivery())throw Error("分镜已保存；当前账号没有导出权限，请使用本机管理员账号继续。");};
    const generate=force=>run(async()=>{
      if(force||!current.brief?.current){
-       toast("正在吸收四维参考并设计开头（1/2）…");
+
        await mutate("ai_compose_project",aiFields());
      }
-     toast("正在撰写逐句口播稿（2/2）…");
+
      await mutate("ai_generate_script",{...aiFields(),base_version:current.script_version});
    },"script");
    if(action==="project-new"||action==="project-derive"){
@@ -375,7 +383,7 @@
    if(action==="project-auto-fill")return run(async()=>{
      const missingSlots=boxes.map(([k])=>k).filter(k=>!p.references[k]);
      if(!missingSlots.length)return toast("四个参考框均已绑定，无需补齐");
-     const result=await api("references/auto-fill","POST",{project_id:p.id,slots:missingSlots,duration_seconds:p.duration_seconds,
+     const result=await progressContext.api("references/auto-fill","POST",{project_id:p.id,slots:missingSlots,duration_seconds:p.duration_seconds,
        ...(p.references.hotspot?.content_id?{content_id:p.references.hotspot.content_id,snapshot_id:p.references.hotspot.snapshot_id}:{})});
      const refs=result.box_ids||result.references;
      if(!refs||typeof refs!=="object"||Array.isArray(refs))throw Error("暂时没有找到合适的参考，请手动选择。");
@@ -387,18 +395,18 @@
      if(current.script)await mutate("switch_hook_variant",{hook_index:Number(id),engine:engine()});
      localStorage.setItem("fusion_hook_"+p.id,String(id));
    });
-   if(action==="project-tts")return run(async()=>{toast("正在试读台词并测语速…");await mutate("measure_project_tts",{engine:engine()});});
+   if(action==="project-tts")return run(async()=>{await mutate("measure_project_tts",{engine:engine()});});
    if(["project-animatic","project-jianying","project-hypit"].includes(action))return run(async()=>{
      await requireDelivery();
      const kind={"project-animatic":"animatic","project-jianying":"jianying_bundle","project-hypit":"hypit_bundle"}[action];
      if(!artifactCurrent(current,current.artifacts?.[kind])){
-       toast(action==="project-animatic"?"正在生成有声动态样片…":"正在准备下载文件…");
+
        await mutate({"project-animatic":"render_project_animatic","project-jianying":"export_jianying_bundle","project-hypit":"export_hypit_bundle"}[action],{engine:engine()});
      }
      if(action!=="project-animatic")downloadArtifact(current.artifacts[kind]);
    },"board");
    if(action==="project-rewrite"||action==="project-rewrite-custom"){
-     const rewrite=f=>run(async()=>{toast("正在打磨这一段台词…");await mutate("ai_rewrite_shot",{...aiFields(),mode:"tighten",...f,shot_id:id});});
+     const rewrite=f=>run(async()=>{await mutate("ai_rewrite_shot",{...aiFields(),mode:"tighten",...f,shot_id:id});});
      if(action==="project-rewrite"&&!paid())return rewrite({});
      return dialog(action==="project-rewrite"?"一键缩字":"AI 换句话",
        (paid()?hint(`本次使用 ${provider()}，预留 $${d.fusion_budget.reserve_usd_per_call}。`):"")+

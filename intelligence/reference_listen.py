@@ -1,4 +1,5 @@
 """Offline classification of an explicitly selected original. No network or playback."""
+from . import operation_progress as progress
 import base64
 import binascii
 import hashlib
@@ -56,6 +57,7 @@ def _run(source, duration, tolerance, cache):
         raise ValueError("需要在装有 Swift 和声音分类器的 Mac 上使用本机听音")
     try:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        progress.advance(2, 78, "Apple SoundAnalysis 单声道解码与逐时窗听音分类")
         result = subprocess.run(["/usr/bin/swift", "-suppress-warnings", "-module-cache-path", str(cache),
             str(SCRIPT.resolve()), str(source), str(duration), str(tolerance)],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=180,
@@ -190,6 +192,8 @@ def _check_duplicate(c, cid, fingerprint):
 
 
 def analyze(store,data):
+    progress.declare('reference_sound', '用本机原件核验声音', ['读取并校验本机媒体原件', '校验本机音轨与解码环境', 'Apple SoundAnalysis 逐时窗听音分类', '写入人声与配乐证据'])
+    progress.advance(0, 15)
     from .reference_watch import analysis
     if (set(data)!={"content_id","snapshot_id","watch_id","extension","file","same_edition"}
             or data["same_edition"] is not True or type(data["snapshot_id"]) is not int
@@ -215,13 +219,16 @@ def analyze(store,data):
         with tempfile.TemporaryDirectory(prefix="edu-local-sound-") as folder:
             source = Path(folder)/("original."+data["extension"])
             source.write_bytes(raw)
+            progress.advance(1, 42)
             result = _run(source,duration,tolerance,Path(store.path).resolve().parent/".sound-modules")
+            progress.advance(2, 78)
             summary = summarize(result,duration,tolerance,threshold)
         with store.tx() as c:
             watch,report = _current(c,data)
             if report.get("sound_identity")!=previous:
                 raise ValueError("本片已有更新的声音核验，请刷新报告")
             _check_duplicate(c,data["content_id"],fingerprint)
+            progress.advance(3, 95)
             report.update(local_sound=dict(summary,analyzed_at=stamp()),sound_identity=identity)
             c.execute("UPDATE reference_watch SET report=? WHERE id=?",(pack(report),watch["id"]))
             return analysis(c,data["content_id"])

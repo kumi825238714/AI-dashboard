@@ -131,7 +131,7 @@ try {
       selected.length===1&&selected[0].hash==='#'+o&&(!selected[0].closest('details')||selected[0].closest('details').open)&&
       tabs.length===1&&tabs[0].hash==='#'+view&&
       document.querySelector('#workspace h1')?.textContent===t && !document.querySelector('#workspace .error') &&
-      !document.querySelector('#workspace')?.textContent.includes('正在读取看板') &&
+      !document.querySelector('#workspace [data-progress-loading]') &&
       !document.querySelector('#workspace')?.textContent.includes('读取失败');
     },name,owner,title,subview));
   };

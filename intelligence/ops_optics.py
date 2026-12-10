@@ -1,4 +1,5 @@
 """Analyze only the submitted, time-stamped 32x18 grayscale samples."""
+from . import operation_progress as progress
 import base64
 import binascii
 import json
@@ -87,6 +88,8 @@ def _measure(times, images):
 
 
 def write(c, page, data, role):
+    progress.declare('optics', '画面抽样分析', ['校验授权与来源', '计算灰度变化曲线', '保存测量结果'])
+    progress.advance(0, 20)
     if role not in ("editor","admin"):
         raise PermissionError("只读用户不能提交素材")
     if page not in PAGES or set(data) != {"action","content_id","source","frames"} or data["action"] != "measure":
@@ -101,10 +104,12 @@ def write(c, page, data, role):
     key = digest([VERSION, video["id"], [(r["ms"],r["gray"]) for r in data["frames"]]])
     if c.execute("SELECT 1 FROM ops_optics WHERE id=?",(key,)).fetchone():
         return {"id":key,"inserted":False}
+    progress.advance(1, 65, "计算逐帧灰度与变化曲线")
     motion, lighting = _measure(times,samples)
     c.execute("""INSERT INTO ops_optics(id,content_id,snapshot_id,title,url,created_at,source,version,motion,lighting)
                  VALUES(?,?,?,?,?,?,?,?,?,?)""",
               (key,video["id"],video["snapshot_id"],video["title"],href,stamp(),source,VERSION,pack(motion),pack(lighting)))
+    progress.advance(2, 100)
     return {"id":key,"inserted":True}
 
 

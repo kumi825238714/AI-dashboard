@@ -51,7 +51,7 @@ window.LocalOps=(()=>{
     const ticket=++seq,root=$("#workspace");
     if(!current||current.key!==key||current.role!==S.overview.role||!root.querySelector(".local-page")){
       current={key,title,query:{},role:S.overview.role};
-      root.innerHTML=hint("正在读取本地记录…");
+      root.innerHTML=ProgressUI.loading("本地记录");
     }
     const state=current;
     try{

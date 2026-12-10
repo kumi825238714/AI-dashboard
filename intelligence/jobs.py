@@ -604,7 +604,14 @@ def claim_created(c, task_id):
 
 
 def run_claimed(store, job, fetch=None, generate=None):
+    from . import operation_progress as progress
+    telemetry = progress.current_kind() == "operation"
+    if telemetry:
+        progress.declare("calculation", "热点与同行数据计算", ["读取来源与任务参数", "分类、评分或同行计算", "核验并保存结果"])
+        progress.advance(0, 20)
     task,kind,data,token=job
+    if telemetry:
+        progress.advance(1, 55)
     result=None
     try:
         with store.connect() as c:
@@ -668,6 +675,8 @@ def run_claimed(store, job, fetch=None, generate=None):
                 cards = hotspots.cards(c, public_ai=data.get("scope") == "public_ai", at=at)
                 run = value_scoring.calculate(c, task, cards, at)
                 output = {"run_id": task, "policy_id": run["policy"]["id"], "count": len(run["items"])}
+            if telemetry:
+                progress.advance(2, 95)
             change(c,task,state,output.get("message","输出已保存"),output)
             if kind == "competitor_scan":
                 competitor_jobs.enqueue_findings(c, task, output)

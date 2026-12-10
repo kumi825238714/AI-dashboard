@@ -64,10 +64,12 @@
    dialog(voice?"测量独立人声":"登记视频主曲目",inputs,async f=>{
      if(!voice)return post(key,{action:"attribute",...f});
      if(f.file.size>5*1024*1024)throw Error("请使用 5 MB 以内的文件");
+     return ProgressUI.run({title:"测量独立人声",stages:["读取 WAV","100ms 电平与削波检测","保存测量报告"],task:async ctx=>{
      const wav=await new Promise((resolve,reject)=>{
-       const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(Error("读取失败"));reader.readAsDataURL(f.file);
+       const reader=new FileReader();reader.onprogress=e=>{if(e.lengthComputable)ctx.clientAdvance({stageIndex:0,pct:20*e.loaded/e.total,detail:"读取 WAV"});};reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(Error("读取失败"));reader.readAsDataURL(f.file);
      });
-     return post(key,{action:"measure",source:f.source,content_id:f.content_id,wav,authorized_speech_only:f.consent==="on"});
+     return ctx.api("ops/"+key,"POST",{action:"measure",source:f.source,content_id:f.content_id,wav,authorized_speech_only:f.consent==="on"},[20,100,0,3]);
+     }});
    });
  }
  define(["voiceAnalysis","musicAnalysis"],render,act);

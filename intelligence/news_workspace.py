@@ -1,4 +1,5 @@
 """Government and news reading workspace; deterministic enrichment, no model calls."""
+from . import operation_progress as progress
 import hashlib
 import json
 import re
@@ -221,6 +222,8 @@ def collect_dynamic(job, cfg, fetch):
 
 
 def excerpt(store, data):
+    progress.declare('news_excerpt', '读取官网原文摘要', ['连接官网原文', '安全解析正文与摘要', '缓存入库'])
+    progress.advance(0, 25)
     from . import jobs
     if set(data) != {"content_id"} or not isinstance(data["content_id"], str):
         raise ValueError("摘要读取仅接受已入库的 content_id")
@@ -240,7 +243,9 @@ def excerpt(store, data):
     result = dict(status="failed", text=None, url=target, fetched_at=stamp())
     payload = None
     try:
+        progress.advance(0, 25, "连接官网原文")
         payload = jobs.network(store, "webintel")(target)
+        progress.advance(1, 72, "安全解析正文与摘要")
         _, text = article_text(payload)
         if not text:
             raise ValueError("官网未提供可提取正文，请打开原文查看")
@@ -258,6 +263,7 @@ def excerpt(store, data):
         c.execute("INSERT INTO source_evidence VALUES(?,?,?,?,?,?,?)", (eid, task, "webintel", target, stamp(), pack(payload), digest(payload)))
         jobs.change(c, task, result["status"], result["message"])
         c.execute("UPDATE tasks SET output=? WHERE id=?", (pack(result), task))
+        progress.advance(2, 95, "缓存入库")
         result["evidence"] = eid
         latest = c.execute("SELECT analysis FROM metric_snapshot WHERE id=?", (row["id"],)).fetchone()
         analysis = json.loads(latest[0])
@@ -295,8 +301,14 @@ def write(store, action, data):
         inputs = [dict(source="import_url", url=news_safety.public_url(data["url"]))]
     else:
         raise LookupError()
+    progress.declare("news", "公开资讯采集与检索", ["校验来源与检索词", "逐源抓取与解析", "教培场景打标与入库"])
+    progress.advance(0, 15)
     results = []
-    for job in inputs:
+    for index, job in enumerate(inputs):
+        label = webintel.SOURCES.get(job["source"], {}).get("label", {"google_news":"Google News","bing_news":"Bing News","import_url":"官网原文"}.get(job["source"],job["source"]))
+        progress.advance(1, 25+60*index/len(inputs), "抓取与解析 "+label, unit_current=index, unit_total=len(inputs), unit_label="个公开来源")
         result = jobs.run_free(store, "collect", dict(platform="webintel", scope="feed", **job))
         results.append(dict(result, source=job["source"]))
+        progress.advance(1, 25+60*(index+1)/len(inputs), "已核对 "+label, unit_current=index+1, unit_total=len(inputs), unit_label="个公开来源")
+    progress.advance(2, 100, unit_current=len(inputs), unit_total=len(inputs), unit_label="个公开来源")
     return dict(results=results, count=sum(r["count"] for r in results), added=sum(r["added"] for r in results))

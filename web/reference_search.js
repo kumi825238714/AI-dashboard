@@ -54,7 +54,7 @@ function layout(){
         .map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select></label>
         <label class="ref-check"><input id="ref-complete" type="checkbox">仅看四项指标完整视频</label></div>
     </form>
-    <details class="ref-settings-drawer"><summary>⚙ 浏览器扩展与视觉模型设置 <span id="ref-settings-summary">· 正在检查</span></summary>
+    <details class="ref-settings-drawer"><summary>⚙ 浏览器扩展与视觉模型设置 <span id="ref-settings-summary">· 配置状态</span></summary>
     <div class="ref-monitor" id="ref-monitor">
       ${canWrite()?button("collect","立即采集",'disabled'):""}
       <div id="ref-browser"></div>
@@ -64,7 +64,7 @@ function layout(){
         <div id="ref-profile-note" role="status"></div>
       </details>`:""}
       <div id="ref-open-note" role="status" class="ref-message"></div>
-      <div id="ref-status" aria-live="polite">正在读取采集状态…</div>
+      <div id="ref-status" aria-live="polite">${ProgressUI.loading("采集状态")}</div>
       <div class="ref-muted">立即采集使用所选平台，每小时采集覆盖三站。关键词会发到平台网页，请勿填写敏感信息。采集不调用视觉模型，受限时保留历史结果。${canWrite()?"":" 当前只读。切换到内容运营或管理员后可登录、采集和保存参考。"}</div>
     </div>
     <div class="ref-models" id="ref-models">
@@ -184,7 +184,7 @@ async function changeCollection(s,action){
 async function openSite(s,platform){
   if(!canWrite()||s.opening||!s.status?.browser?.available||!Object.hasOwn(platforms,platform))return;
   const note=s.find("#ref-open-note");
-  s.opening=true;paintStatus(s);note.textContent="正在打开本机 Chrome…";
+  s.opening=true;paintStatus(s);note.innerHTML=ProgressUI.loading("打开本机 Chrome");
   try{
     const d=await api("references/open","POST",{platform});
     if(active(s))note.textContent=d.message||"请在新打开的窗口中完成登录，返回看板后点击立即采集。";
@@ -197,7 +197,7 @@ async function saveCredential(s,remove){
   const field=f.elements.key,key=remove?"":field.value.trim();
   if(remove&&!confirm("确认删除本机保存的 "+providerNames[provider]+" 密钥？"))return;
   if(!remove&&!key){note.textContent="请填写有效的 API 密钥。";return;}
-  field.value="";s.credentialBusy=true;s.statusId++;note.textContent="正在更新…";
+  field.value="";s.credentialBusy=true;s.statusId++;note.innerHTML=ProgressUI.loading("更新设置");
   Array.from(f.elements).forEach(el=>el.disabled=true);
   try{
     const d=await api("references/credential","POST",{provider,key});
@@ -246,7 +246,7 @@ function paintOptions(s,row){
 }
 async function saveBoxes(s,row){
   if(!canWrite()||!s.saved||row.hasAttribute("data-busy"))return;
-  if(s.searching){toast("正在更新搜索结果，请稍后保存");return;}
+  if(s.searching){ProgressUI.focus();return;}
   const item=s.items[row.dataset.index],query=s.query;
   if(window.ReferenceShelves){
     const selected=[...row.querySelectorAll('.ref-options input:checked')].map(el=>el.value);
@@ -403,24 +403,26 @@ function bindSound(s,row,v){
     if(s.searching){note.textContent="请在搜索更新完成后再提交。";return;}
     input.disabled=check.disabled=submit.disabled=true;
     s.sending.add(item.content_id);body.dataset.sending="";
-    note.textContent="正在读取本机文件…";
+    note.innerHTML="";
     try{
+      await ProgressUI.run({title:"用本机原件核验声音",target:note,stages:["读取与校验原件","解码分析音轨","逐时窗听音分类","保存声音证据"],task:async ctx=>{
       const encoded=await new Promise((resolve,reject)=>{
         const reader=new FileReader();
+        reader.onprogress=e=>{if(e.lengthComputable)ctx.clientAdvance({stageIndex:0,pct:15*e.loaded/e.total,detail:"读取本机原件",unitCurrent:e.loaded,unitTotal:e.total,unitLabel:"字节"});};
         reader.onload=()=>resolve(reader.result.split(",")[1]);
         reader.onabort=reader.onerror=()=>reject(Error());
         reader.readAsDataURL(file);
       });
       if(!current()||body.hidden||!check.checked||file!==input.files[0])return;
-      note.textContent="正在本机分类声音，首次启动可能需要约一分钟，请保留此页面…";
+      ctx.clientAdvance({stageIndex:0,pct:15,detail:"校验本机媒体原件"});
       const response=await fetch(url,{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({content_id:item.content_id,
+        headers:{"Content-Type":"application/json","X-Progress-Id":ctx.opId,"X-Progress-Span":"15,100,0,4"},body:JSON.stringify({content_id:item.content_id,
           snapshot_id:item.snapshot_id,watch_id:v.id,same_edition:true,extension:extension(file),file:encoded})});
       if(!current())return;
       if(!response.ok){
         note.textContent=({401:"登录已过期，请重新登录。",403:"当前账号无权核验原件。",409:"观片记录已变更，请刷新报告。",
           413:"文件过大，请选择 40 MiB 以内的原件。",400:"无法核验原件，请检查格式、时长及作品版本。",503:"本机声音分类器暂不可用。"})[response.status]||"分析未完成，请核对原件与本机服务后重试。";
-        return;
+        throw Error(note.textContent);
       }
       const data=await response.json();
       if(!current())return;
@@ -430,8 +432,9 @@ function bindSound(s,row,v){
       paintVision(s,row,data);
       const evidence=body.querySelector(".ref-sound-evidence");
       if(evidence)evidence.open=true;
-    }catch{
-      if(current())note.textContent="未能确认分析结果。请重新打开报告核对记录后再试。";
+      }});
+    }catch(error){
+      if(current())note.textContent=error.message||"未能确认分析结果。请重新打开报告核对记录后再试。";
     }finally{
       s.sending.delete(item.content_id);delete body.dataset.sending;
       if(form.isConnected){
@@ -531,7 +534,7 @@ async function readVision(s,row,approval){
   if(approval){
     s.sending.add(item.content_id);body.dataset.sending="";
     paintPending(s,row,"正在提交本片授权并加载作品…");
-  }else if(!body.dataset.loaded){body.textContent="正在核对全片观看记录…";}
+  }else if(!body.dataset.loaded){body.innerHTML=ProgressUI.loading("核对全片观看记录");}
   try{
     const data=await (approval?api("references/watch","POST",approval):api("references/analysis/"+encodeURIComponent(item.content_id)));
     // Older search cards omit duration; reuse the authenticated content detail endpoint.
@@ -702,9 +705,9 @@ function openApiSearch(s){
   form.onsubmit=async e=>{
     e.preventDefault();if(posting||submit.disabled||!active(s))return;
     const selected=choices(),query=form.elements.keyword.value.trim();if(!query||!selected.length)return;
-    posting=true;Array.from(form.elements).forEach(el=>el.disabled=true);note.textContent="正在按词采集，保留来源证据并核对账本…";
+    posting=true;Array.from(form.elements).forEach(el=>el.disabled=true);note.innerHTML="";
     try{
-      const result=await api("references/api-collect","POST",{query,platforms:selected,request_id:requestId,paid_confirmed:selected.some(p=>p!=="bilibili")});
+      const result=await ProgressUI.run({title:"全网接口实时搜片",target:note,task:ctx=>ctx.api("references/api-collect","POST",{query,platforms:selected,request_id:requestId,paid_confirmed:selected.some(p=>p!=="bilibili")})});
       if(!active(s))return;
       note.textContent=result.results.map(r=>`${platforms[r.platform]}：${r.count||0} 条 · ${r.state==="success"?"完成":r.message||r.state}`).join("；")||result.message;
       if(result.results?.length){
@@ -719,7 +722,7 @@ function openApiSearch(s){
   };
 }
 async function search(s){
-  if(s.saving){toast("正在保存参考，请稍后搜索");return;}
+  if(s.saving){ProgressUI.focus();return;}
   const seq=++s.searchId,query=s.input.value.trim(),platform=s.find("#ref-platform").value;
   const params=new URLSearchParams();
   if(s.work)params.set("work",s.work);
@@ -733,7 +736,7 @@ async function search(s){
   if(sort!=="match")params.set("sort",sort);
   if(s.find("#ref-complete").checked)params.set("complete_metrics","1");
   const feedback=s.find("#ref-feedback"),results=s.find("#ref-results");
-  s.searching=true;feedback.textContent="正在匹配参考视频…";results.setAttribute("aria-busy","true");
+  s.searching=true;feedback.innerHTML=ProgressUI.loading("匹配参考视频");results.setAttribute("aria-busy","true");
   try{
     const data=await api("references/search"+(params.size?"?"+params:""));
     if(!active(s)||s.searchId!==seq)return;

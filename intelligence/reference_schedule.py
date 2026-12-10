@@ -1,4 +1,5 @@
 """Independent, free-only reference collector. A database lease coordinates local servers."""
+from . import operation_progress as progress
 import json
 import sys
 import threading
@@ -78,17 +79,23 @@ def _claim(store, manual, platform=""):
 
 
 def _run(store, run, query, platform, send):
+    progress.declare("reference_collect", "跨平台网页采集", ["校验检索需求", "逐平台采集与核对", "清洗去重与保存"])
+    progress.advance(0, 15)
     results = []
     state,message = "failed","本机网页搜集失败，已保留历史结果"
     try:
         with store.connect() as c:
             plan = reference_search.intent(query,policy(c))
         term = reference_search.keyword(plan) or "热门视频"
-        for site in ([platform] if platform else reference_local.PLATFORMS):
+        sites = [platform] if platform else list(reference_local.PLATFORMS)
+        for index, site in enumerate(sites):
+            progress.advance(1, 25+60*index/len(sites), "采集 "+reference_local.PLATFORMS[site], unit_current=index, unit_total=len(sites), unit_label="个平台")
             try:
                 results.append(reference_local.collect(store,run,site,term,send))
             except Exception as exc:
                 results.append(dict(state="failed",count=0,message=reference_local.PLATFORMS[site]+" 未完成（"+type(exc).__name__+"）"))
+            progress.advance(1, 25+60*(index+1)/len(sites), unit_current=index+1, unit_total=len(sites), unit_label="个平台")
+        progress.advance(2, 95)
         states = {r["state"] for r in results}
         state = results[0]["state"] if len(states)==1 else "partial"
         message = " · ".join(r["message"] for r in results)
@@ -203,6 +210,9 @@ def write(store, path, data, role):
         return reference_primary.handle(store,path,data,role)
     if role not in ("editor","admin"):
         raise PermissionError("需要内容运营或管理员权限")
+    if path in ("manual","collect"):
+        progress.declare("reference_collect", "参考归集", ["校验检索词与来源", "采集与核对证据", "清洗去重入库"])
+        progress.advance(0, 15)
     if path=='manual':
         from . import manual_library
         if data.get('action')=='register_existing':
@@ -228,7 +238,8 @@ def write(store, path, data, role):
     if path == "collect":
         if set(data) not in ({"query"},{"query","platform"}):
             raise ValueError("请提交搜集需求及可选平台")
-        start(store,reference_search.clean(data["query"]),platform=data.get("platform",""))
+        progress.advance(1, 58, "建立本机平台采集任务")
+        start(store,reference_search.clean(data["query"]),platform=data.get("platform",""),background=progress.current_kind() is None)
         with store.connect() as c:
             return overview(c)
     with store.tx() as c:

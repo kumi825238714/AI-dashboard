@@ -1,4 +1,5 @@
 """Speech-only PCM analysis and separate, metadata-only track usage research."""
+from . import operation_progress as progress
 import base64
 import binascii
 import io
@@ -52,6 +53,7 @@ def measure_voice(encoded):
         if ss < count*(32768*0.01)**2:
             quiet+=count
         squares+=ss
+        progress.advance(1, 30+55*min(n,index+width)/n, unit_current=min(n,index+width), unit_total=n, unit_label="采样点")
     def db(power):
         return round(10*math.log10(power/32768**2),2) if power else None
     return {"duration":round(n/hz,3),"peak_dbfs":db(peak**2),"rms_dbfs":db(squares/n),
@@ -119,6 +121,8 @@ def _normalized(page, result):
 
 
 def write(c,page,data,role):
+    progress.declare('audio', '独立人声测量', ['读取 WAV', '100ms 电平与削波检测', '保存测量报告'])
+    progress.advance(0, 20)
     if role not in ("admin","editor"):
         raise PermissionError("仅运营人员可登记")
     cid=text(data.get("content_id"),"视频")
@@ -134,6 +138,7 @@ def write(c,page,data,role):
     elif page=="voiceAnalysis":
         if data.get("action")!="measure" or data.get("authorized_speech_only") is not True:
             raise ValueError("须确认是有权分析的独立人声，不含音乐")
+        progress.advance(1, 65)
         result=measure_voice(data.get("wav"))
         fingerprint=digest(data["wav"])
     elif page=="musicAnalysis":
@@ -153,6 +158,7 @@ def write(c,page,data,role):
     if row and row["source"]==source and _normalized(page,json.loads(row["result"]))==_normalized(page,result):
         return {"id":row["id"],"inserted":False}
     oid=digest([page,cid,source,fingerprint,row["id"] if row else None])
+    progress.advance(2, 95)
     c.execute("INSERT INTO ops_audio_observation VALUES(?,?,?,?,?,?)",(oid,cid,page,source,pack(result),stamp()))
     return {"id":oid,"inserted":True}
 

@@ -1,4 +1,5 @@
 """Explicit, idempotent reference searches through existing free/paid collectors."""
+from . import operation_progress as progress
 import json
 import re
 
@@ -20,6 +21,8 @@ def budget(c):
 
 
 def collect(store, data, role, *, fetch=None):
+    progress.declare('reference_api', '跨平台采集候选视频', ['校验检索词与配额账本', '请求平台接口采集候选视频', '清洗互动指标与去重入库'])
+    progress.advance(0, 15)
     if set(data) != {'query', 'platforms', 'request_id', 'paid_confirmed'}:
         raise ValueError('请提交关键词、平台、本次请求 ID 与费用确认')
     query = reference_search.clean(data['query'])
@@ -46,7 +49,8 @@ def collect(store, data, role, *, fetch=None):
         c.execute('INSERT INTO audit(at,role,action,resource) VALUES(?,?,?,?)',
                   (stamp(),role,'reference_api_approved',pack(dict(request_id=rid,query=query,platforms=platforms,cap_usd=paid*.02))))
     results = []
-    for platform in platforms:
+    for index, platform in enumerate(platforms):
+        progress.advance(1, 30+50*index/len(platforms), "检索 "+platform, unit_current=index, unit_total=len(platforms), unit_label="个平台")
         job = dict(platform=platform,scope='keyword',query=query)
         try:
             if platform=='bilibili':
@@ -65,6 +69,7 @@ def collect(store, data, role, *, fetch=None):
             results.append(dict(platform=platform,**result))
         except Exception as exc:
             results.append(dict(platform=platform,state='failed',count=0,message='采集未完成（'+type(exc).__name__+'），请核对任务记录'))
+    progress.advance(2, 88, unit_current=len(platforms), unit_total=len(platforms), unit_label="个平台")
     states = {r['state'] for r in results}
     result = dict(query=query,results=results,state=next(iter(states)) if len(states)==1 else 'partial')
     with store.tx() as c:

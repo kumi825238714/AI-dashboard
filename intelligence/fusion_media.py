@@ -1,4 +1,5 @@
 """Local media production. Work directories are owned by the caller's isolated Store."""
+from . import operation_progress as progress
 import json
 import math
 import os
@@ -77,6 +78,8 @@ def synthesize(text, output, voice):
 
 
 def measure(project, script, directory, *, tts_runner=None, voice=None):
+    progress.declare('fusion_tts', '中文逐镜语音测时', ['初始化中文语音测时', '逐镜 TTS 合成与毫秒测时', 'FFmpeg 拼接全片试听轨', '写回实测时长'])
+    progress.advance(0, 10)
     selected = voices() if tts_runner is None else [voice or "injected"]
     if not selected or voice and voice not in selected:
         raise ValueError("未找到可用中文发音人，请在系统语音设置下载中文声音；人工编辑仍可使用")
@@ -98,6 +101,7 @@ def measure(project, script, directory, *, tts_runner=None, voice=None):
                               over_budget_ms=max(0, measured-shot["timing"]["budget_ms"]), voice=voice)
         shot["timing"]["audio_url"] = url(pid, name)
         files.append(path)
+        progress.advance(1, 15+67*(i+1)/len(shots), unit_current=i+1, unit_total=len(shots), unit_label="镜语音测时")
     inputs, filters = [], []
     for i, (shot, path) in enumerate(zip(shots, files)):
         inputs += ["-i", path]
@@ -105,7 +109,9 @@ def measure(project, script, directory, *, tts_runner=None, voice=None):
     length = max(project["duration_seconds"]*1000, *(s["start_ms"]+s["timing"]["measured_ms"] for s in shots)) / 1000
     filters.append("".join(f"[a{i}]" for i in range(len(shots)))+f"amix=inputs={len(shots)}:normalize=0,apad,atrim=duration={length}[out]")
     name = f"voiceover-v{ver}.m4a"
+    progress.advance(2, 92)
     ff(*inputs, "-filter_complex", ";".join(filters), "-map", "[out]", "-c:a", "aac", directory/name)
+    progress.advance(3, 100)
     return dict(shots=shots, audio_url=url(pid, name), audio_files=[p.name for p in files]+[name],
                 timing_scope="本机中文 TTS 实测；超预算音轨保留完整发音，请缩字后重新测时", voice=voice)
 
@@ -169,6 +175,9 @@ def geometric_card(path, colors, index, count):
 
 
 def cards(project, shots, directory):
+    export = progress.current_kind() == "fusion_export"
+    def report_card(index, total):
+        progress.advance(0 if export else 1, (30 if export else 25)+(30 if export else 47)*index/total, unit_current=index, unit_total=total, unit_label="镜画面卡")
     colors, jobs = palette(project), []
     for i, s in enumerate(shots):
         visual=s["visual"]
@@ -181,9 +190,11 @@ def cards(project, shots, directory):
     if shutil.which("swift") and os.uname().sysname == "Darwin":
         script, source = directory/"cards.swift", directory/"cards.json"
         script.write_text(SWIFT, encoding="utf-8")
-        source.write_text(json.dumps(jobs, ensure_ascii=False), encoding="utf-8")
         try:
-            run([shutil.which("swift"), str(script), str(source)], timeout=120)
+            for index, job in enumerate(jobs):
+                source.write_text(json.dumps([job], ensure_ascii=False), encoding="utf-8")
+                run([shutil.which("swift"), str(script), str(source)], timeout=120)
+                report_card(index+1, len(jobs))
             return [Path(j["path"]) for j in jobs], "coretext_chinese"
         except ValueError:
             pass
@@ -192,6 +203,7 @@ def cards(project, shots, directory):
         path = directory/f"card-{i+1}.bmp"
         geometric_card(path, colors, i, len(shots))
         paths.append(path)
+        report_card(i+1, len(shots))
     return paths, "geometric_fallback_with_soft_subtitles"
 
 
@@ -207,6 +219,8 @@ def srt(shots):
 
 
 def render_animatic(store, project, board, script, directory):
+    progress.declare('fusion_animatic', '生成有声动态样片', ['准备口播音轨', '逐镜绘制分镜画面卡', 'FFmpeg 合成 H.264/AAC 有声动态样片'])
+    progress.advance(0, 15)
     shots = board["shots"]
     images, renderer = cards(project, shots, directory)
     parts = []
@@ -224,6 +238,7 @@ def render_animatic(store, project, board, script, directory):
     args = ["-f", "concat", "-safe", "1", "-i", listing]
     args += ["-i", audio] if audio else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
     name = f"animatic-v{board['version']}.mp4"
+    progress.advance(2, 92)
     ff(*args, "-i", subtitle, "-map", "0:v:0", "-map", "1:a:0", "-map", "2:s:0", "-t", project["duration_seconds"],
        "-c:v", "copy", "-c:a", "aac", "-c:s", "mov_text", "-movflags", "+faststart", directory/name)
     return dict(name=name, url=url(project["id"], name), renderer=renderer, has_tts=bool(audio),
@@ -263,7 +278,10 @@ def seedance(project, shots):
 
 
 def build_jianying_bundle(store, project, board, script, directory):
+    progress.declare('fusion_export', '导出剪映草稿包', ['准备分镜图卡与音频素材', '编译时间轴草稿与安全安装脚本', '打包 ZIP 归档'])
+    progress.advance(0, 30)
     images, renderer = cards(project, board["shots"], directory)
+    progress.advance(1, 72)
     uid = lambda: str(uuid.uuid4()).upper()
     videos, texts, audios, tracks = [], [], [], []
     video_segments, narration_segments, overlay_segments, audio_segments = [], [], [], []
@@ -318,6 +336,7 @@ def build_jianying_bundle(store, project, board, script, directory):
         "本包是多轨道可编辑草稿候选；尚未在你的剪映版本完成导入验收。占位图需替换为自有拍摄/录屏。字幕也可单独拖入 subtitles.srt。",
         "预览后核对中文字体、画幅、字幕、安全区和配音。没有 TTS 时音频轨为空，请自行录音。",
         *[f"{s['shot_id']} {s['start_ms']}–{s['end_ms']}ms | {s['visual']} | {s['action']} | {s['material_source']}" for s in board["shots"]]])
+    progress.advance(2, 95, "打包 ZIP 归档")
     with zipfile.ZipFile(directory/name, "w", zipfile.ZIP_DEFLATED) as archive:
         for filename, body in (("draft_content.json", draft),("draft_info.json", draft),("draft_meta_info.json",meta)):
             archive.writestr(filename,json.dumps(body,ensure_ascii=False,indent=2))
@@ -411,7 +430,10 @@ if __name__ == "__main__":
 
 
 def build_hypit_bundle(project, board, script, directory):
+    progress.declare('fusion_export', '导出 Hypit 工程包', ['准备分镜图卡与音频素材', '编译时间轴草稿与安全安装脚本', '打包 ZIP 归档'])
+    progress.advance(0, 30)
     shots = board["shots"]
+    progress.advance(1, 72)
     documents = {
         "Brief.md": f"# {project['title']}\n\n受众：{project['target_audience']}\n时长：{project['duration_seconds']} 秒，9:16。\n目标：{project['business_goal']}\n原创场景：{project['idea']}\n\n本包是 Hypit 导演交接资料，尚未编写 SVML/Recipe/Run 或提交 Runtime Build；无新增付费授权。\n",
         "Treatment.md": "# 导演处理\n\n"+"\n".join(f"{k}：{v}" for k,v in project["continuity"].items())+"\n\n"+"\n".join(f"{s['shot_id']}：{s['visual']}；{s['action']}；{s['transition']}" for s in shots),
@@ -422,6 +444,7 @@ def build_hypit_bundle(project, board, script, directory):
         "subtitles.srt": srt(shots),
     }
     name = f"hypit-{project['id']}-v{board['version']}.zip"
+    progress.advance(2, 95, "打包 ZIP 归档")
     with zipfile.ZipFile(directory/name,"w",zipfile.ZIP_DEFLATED) as archive:
         for filename, text in documents.items():
             archive.writestr(filename,text)

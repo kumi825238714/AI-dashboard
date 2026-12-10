@@ -34,7 +34,7 @@ window.ReferenceShelves=(()=>{
     if(!canWrite())return requireRole(()=>openSaveModal(target));
     document.querySelectorAll(".ref-save-dialog").forEach(old=>{old.close();old.remove();});
     const dialog=document.createElement("dialog");dialog.className="ref-save-dialog";
-    dialog.innerHTML='<p role="status">正在读取来源与原创项目…</p><button type="button" data-close>取消</button>';
+    dialog.innerHTML=ProgressUI.loading("来源与原创项目")+'<button type="button" data-close>取消</button>';
     document.body.append(dialog);dialog.showModal();
     dialog.addEventListener("close",()=>dialog.remove(),{once:true});
     const dismiss=()=>{dialog.close();dialog.remove();};

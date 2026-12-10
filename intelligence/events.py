@@ -275,6 +275,11 @@ def decision(c, action, left, right):
 
 
 def rebuild(c, cfg):
+    from . import operation_progress as progress
+    telemetry = progress.current_kind() == "operation"
+    if telemetry:
+        progress.declare("events", "重算热点事件", ["读取原始记录与治理规则", "计算跨源聚类与人工决策", "保存事件与来源关联"])
+        progress.advance(0, 20)
     from .store import keywords, pack
 
     settings = {**DEFAULTS, **cfg.get("governance", {})}
@@ -307,6 +312,8 @@ def rebuild(c, cfg):
             else:
                 representatives.append(item.id)
 
+    if telemetry:
+        progress.advance(1, 62)
     near = _near_pairs(items, window, {**DEFAULT_WEIGHTS, **settings["event_weights"]},
                        settings["event_candidate_threshold"])
     for score, a, b, eligible, reasons in near:
@@ -317,6 +324,8 @@ def rebuild(c, cfg):
     links = defaultdict(list)
     for edge in accepted:
         links[groups.owner[edge["left"]]].append(edge)
+    if telemetry:
+        progress.advance(2, 92)
     previous = {r["anchor"]: r["id"] for r in c.execute("select id,anchor from hotspot_event")}
     c.execute("delete from hotspot_candidate")
     c.execute("delete from hotspot_event_member")

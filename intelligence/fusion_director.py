@@ -1,4 +1,5 @@
 """PDERR direction from frozen inputs. No database or network calls during validation."""
+from . import operation_progress as progress
 import json
 import math
 import os
@@ -193,6 +194,7 @@ def generate(action, project, brief, script, data, policy, credentials, *, trans
     for claim in re.findall(r"https?://[^\s\"<>]+|\d+(?:\.\d+)?(?:%|％|万人|亿元|万元补贴)",rendered):
         if claim not in source:
             raise ValueError("模型引入未提供来源的 URL 或统计数字")
+    progress.advance(2, 86, "结构、字数与语速自检")
     if action == "ai_compose_project":
         result = validate_brief(result,policy)
     elif action == "ai_generate_script":

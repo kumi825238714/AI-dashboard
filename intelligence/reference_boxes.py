@@ -1,4 +1,5 @@
 """Saved video references. Preserve provenance, with no media or rights transfer."""
+from . import operation_progress as progress
 import json
 import math
 import re
@@ -489,6 +490,10 @@ def _prepare(c, data, box):
 
 
 def write(c, data, role):
+    own_progress = progress.current_kind() not in ('auto_fill', 'yyl_sync')
+    if own_progress:
+        progress.declare('references', '保存四维参考', ['解析来源与快照', '核对结构与量化证据', '匹配参考框并落库'])
+        progress.advance(0, 20)
     if role not in ("admin", "editor"):
         raise PermissionError("仅运营人员可修改参考框")
     allowed={"action","box","boxes","content_id","snapshot_id","query","reason","carrier_type",
@@ -535,6 +540,8 @@ def write(c, data, role):
                 for key in ("query","reason","clip_start_sec","clip_end_sec","script_id","script_version","report_id"):
                     if key not in fields and key in previous:
                         fields[key]=previous[key]
+            if own_progress:
+                progress.advance(1, 65, "核对四维结构与已保存量化证据")
             body=_prepare(c,fields,box)
             cid,sid=body["content_id"],body["snapshot_id"]
             rid=digest([box,cid,sid,body])
@@ -543,6 +550,8 @@ def write(c, data, role):
                 snapshot_id=excluded.snapshot_id,id=excluded.id,saved_at=excluded.saved_at,body=excluded.body
                 WHERE reference_box_item.id!=excluded.id""",(box,cid,sid,rid,stamp(),pack(body)))
             items[box]=select(c,{box:rid})[box]
+        if own_progress:
+            progress.advance(2, 100, "参考框已保存")
         c.execute("RELEASE reference_boxes_write")
     except BaseException:
         c.execute("ROLLBACK TO reference_boxes_write")
