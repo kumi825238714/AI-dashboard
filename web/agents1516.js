@@ -228,14 +228,18 @@ function studioField(title,name,value="",kind="text",extra=""){
 function studioSelect(title,name,choices,value){return `<label>${esc(title)}<select name="${name}">${select(choices,value)}</select></label>`;}
 function studioChoices(name,choices,value){return `<div class="yyl-choices">${Object.entries(choices).map(([key,title])=>`<label class="yyl-choice"><input type="radio" name="${name}" value="${key}" ${key===value?"checked":""}><span>${esc(title)}</span></label>`).join("")}</div>`;}
 function studioCard(title,body){return `<article class="yyl-card"><h3>${esc(title)}</h3>${body}</article>`;}
-function studioNote(result){return result?.note?`<p class="yyl-notice" role="status">${esc(result.note)}</p>`:"";}
+function studioNote(result){const note=result?.note||result?.message;return note?`<p class="yyl-notice" role="status">${esc(note)}</p>`:"";}
 function studioResult1(r){
  if(!r)return "";
- const report=r.report||r.analysis||r, timeline=report.timeline||report.segments||report.visual_voice_table||[];
- const adapted=r.adapted_script||r.adaptation_script||report.adapted_script||report.original_script||studio.project?.script;
- const formula=studioText(report.reusable_formula||report.formula||report.viral_formula||report.reusable_patterns)||"尚未取得完整拆解结果。";
- const points=studioText(report.takeaways||report.best_three||report.top_points||report.highlights)||"完成拆解后显示可复用的创作方法。";
- return studioNote(r)+`<div class="yyl-report-grid">${studioCard("可复用爆款公式",`<p class="yyl-prose">${esc(formula)}</p>${adapted?`<h4>👉 套到我们账号的原创改编稿</h4><p class="yyl-prose">${esc(studioText(adapted))}</p>`:""}`)}${studioCard("画面 × 口播协同",timeline.length?table(["时间","画面","口播"],timeline.map(x=>[esc(x.time||x.timecode||`${x.start_seconds??x.start??""}–${x.end_seconds??x.end??""}`),esc(studioText(x.visual||x.picture||x.screen)),esc(studioText(x.narration||x.spoken||x.voice||x.text))]),""):blank("取得视频或带时间码字幕后显示。"))}${studioCard("最值得借鉴的 3 个点",`<p class="yyl-prose">${esc(points)}</p><details><summary>完整文字转写稿</summary><p class="yyl-prose">${esc(studioText(r.transcript||report.transcript)||"尚未取得转写")}</p></details>`)}</div>
+ const report=r.report||r.analysis||r, timeline=report.timeline_alignment||report.timeline||report.segments||report.visual_voice_table||[];
+ const formula=report.formula||{}, example=formula.adaptation_example||{}, persona=report.persona||{};
+ const adapted=example.spoken_script||r.adapted_script||r.adaptation_script||report.adapted_script||report.original_script;
+ const formulaFields={topic_formula:"选题公式",structure_formula:"结构公式",title_cover_formula:"标题与封面公式",visual_hook_formula:"视觉钩子公式",pacing_formula:"节奏公式"};
+ const formulaHTML=Object.entries(formulaFields).filter(([key])=>formula[key]).map(([key,name])=>`<h4>${esc(name)}</h4><p class="yyl-prose">${esc(studioText(formula[key]))}</p>`).join("")||`<p class="yyl-prose">${esc(studioText(report.reusable_formula||report.formula||report.viral_formula||report.reusable_patterns)||"尚未取得完整拆解结果。")}</p>`;
+ const points=report.top_3_takeaways||report.takeaways||report.best_three||report.top_points||report.highlights||[];
+ const pointsHTML=Array.isArray(points)?`<ol class="yyl-takeaways">${points.map(x=>`<li>${esc(studioText(x))}</li>`).join("")}</ol>`:`<p class="yyl-prose">${esc(studioText(points))}</p>`;
+ const personaHTML=typeof persona==="object"?Object.entries({tags:"人设标签",audio_memory:"声音记忆点",visual_memory:"视觉记忆点",positioning:"内容定位"}).filter(([key])=>persona[key]).map(([key,name])=>`<h4>${esc(name)}</h4><p class="yyl-prose">${esc(studioText(persona[key]))}</p>`).join(""):esc(studioText(persona));
+ return studioNote(r)+`<div class="yyl-report-grid">${studioCard("可复用爆款公式",formulaHTML+`${adapted?`<h4>👉 套到我们账号的原创改编稿</h4><p>${esc(example.new_title||"")}</p><p class="yyl-prose yyl-adapted-script">${esc(studioText(adapted))}</p><h4>原创画面方案</h4><p class="yyl-prose">${esc(studioText(example.visual_plan))}</p>`:""}`)}${studioCard("画面 × 口播协同",timeline.length?table(["段落","时间","画面","口播","协同方式","为什么有效"],timeline.map(x=>[esc(studioText(x.segment)),esc(x.time_range||x.time||x.timecode||`${x.start_seconds??x.start??""}–${x.end_seconds??x.end??""}`),esc(studioText(x.visual||x.picture||x.screen)),esc(studioText(x.spoken||x.narration||x.voice||x.text)),esc(studioText(x.synergy)),esc(studioText(x.why_effective))]),""):blank("取得视频或带时间码字幕后显示。"))}${studioCard("最值得借鉴的 3 个点",pointsHTML+`<h4>人设与内容定位</h4>${personaHTML}<h4>下一步行动</h4><p class="yyl-prose">${esc(studioText(report.next_action))}</p><details class="yyl-transcript"><summary>完整文字转写稿</summary><p class="yyl-prose">${esc(studioText(r.full_transcript||report.full_transcript||r.transcript||report.transcript)||"尚未取得转写")}</p></details>`)}</div>
  ${r.contact_sheet_url?`<a href="${esc(r.contact_sheet_url)}" target="_blank" rel="noopener"><img class="yyl-contact" src="${esc(r.contact_sheet_url)}" alt="视频时间码九宫格"></a>`:""}
  ${r.archive_path||r.benchmark_path?`<p class="minor">已存档：${esc(r.archive_path||r.benchmark_path)}</p>`:""}${r.status!=="needs_paste"?studioButton("同步到四维参考池","sync"):""}`;
 }
@@ -244,7 +248,7 @@ function studioResult2(r){
  const segments=r.segments||r.prompts?.segments||r.prompts||[];
  const valid=r.validation===true||r.validation?.valid===true||r.validation?.passed===true||r.validated===true;
  return studioNote(r)+(valid?'<p class="yyl-pass">✓ 已过自检：每段自包含 · 末拍留 0.5s · 单图单任务</p>':'<p class="minor">请核对每段画面、参考图绑定和接续状态。</p>')+
- (Array.isArray(segments)?segments.map((segment,index)=>studioCard(`第 ${index+1} 段`, `<p class="yyl-prose" id="yyl-prompt-${index}">${esc(studioText(segment.prompt||segment.text||segment))}</p><p class="minor">${esc(studioText(segment.continuity||segment.end_state||segment.next_state))}</p>${studioButton("复制本段提示词","copy",String(index))}`)).join(""):"");
+ (Array.isArray(segments)&&segments.length?studioButton("复制全部段落提示词","copy-all")+segments.map((segment,index)=>studioCard(segment.title||`第 ${index+1} 段`, `<p class="minor">模型参数：${esc(typeof segment.model_params==="object"?JSON.stringify(segment.model_params):studioText(segment.model_params))}</p><p class="yyl-prose" id="yyl-prompt-${index}">${esc(studioText(segment.prompt_text||segment.full_block_markdown||segment.prompt||segment.text||segment))}</p><p class="minor">段尾状态：${esc(studioText(segment.end_state||segment.continuity||segment.next_state))}</p>${studioButton("复制本段提示词","copy",String(index))}`)).join(""):"");
 }
 function studioBody(p){
  const step=studio.step, saved=p.inputs?.[String(step)]||{}, v=(key,def="")=>saved[key]??def;
@@ -308,7 +312,7 @@ async function studioPage(){
 }
 function studioRead(){
  const form=$("#yyl-form"), values=form?Object.fromEntries([...new FormData(form)].filter(([,v])=>!(v instanceof File))):{};
- if(studio.step===2){values.references=[];for(let i=0;i<studio.bindings;i++){if(values[`lock_${i}`]||values[`exclude_${i}`])values.references.push({image:`图片${i+1}`,lock:values[`lock_${i}`]||"",exclude:values[`exclude_${i}`]||""});delete values[`lock_${i}`];delete values[`exclude_${i}`];}}
+ if(studio.step===2){values.references=[];for(let i=0;i<studio.bindings;i++){if(values[`lock_${i}`]?.trim()||values[`exclude_${i}`]?.trim())values.references.push({slot:`图片${i+1}`,lock:values[`lock_${i}`]||"",exclude:values[`exclude_${i}`]||""});delete values[`lock_${i}`];delete values[`exclude_${i}`];}}
  if(studio.step===4){values.results=(values.results_text||"").split("\n").filter(Boolean).map((label,i)=>({label,sel:i===0}));values.menu=(values.menu_text||"").split(/[,，]/).filter(Boolean);}
  if(studio.step===5)values.with_voice=!!form?.elements.with_voice?.checked;
  return values;
@@ -331,8 +335,13 @@ async function studioFile(input){
 function studioStatus(text){studio.message=text;const target=$("#yyl-status");if(target)target.textContent=text;}
 async function studioAction(action,id){
  if(studio.busy)return;
- if(action==="copy"){const text=document.getElementById("yyl-prompt-"+id)?.textContent||"";await navigator.clipboard.writeText(text);toast("本段提示词已复制");return;}
+ if(action==="copy"||action==="copy-all"){
+  const result=studio.project?.step2,segments=result?.segments||[];
+  const text=action==="copy-all"?(result?.full_markdown||segments.map(x=>x.full_block_markdown||x.prompt_text||x.prompt||"").join("\n\n")):(segments[Number(id)]?.full_block_markdown||document.getElementById("yyl-prompt-"+id)?.textContent||"");
+  await navigator.clipboard.writeText(text);toast(action==="copy-all"?"全部段落提示词已复制":"本段提示词已复制");return;
+ }
  studio.busy=true;
+ if(["run","stills","render","sync"].includes(action))studioStatus("正在处理，请稍候…");
  try{
   if(action==="candidate"){
    studio.id="";studio.project=null;studio.step=1;await studioEnsure();
@@ -359,9 +368,14 @@ async function studioAction(action,id){
    const commands={1:"run_step1_breakdown",2:"run_step2_prompts",3:"run_step3_remotion",4:"run_step4_thumbnail",5:"run_step5_bundle"};
    const payload={...values,action:action==="sync"?"sync_step1_to_pool":commands[step],project_id:studio.id,revision:studio.project.revision};
    if(step===3){payload.mode=action==="render"?"render":"stills";payload.title=studio.project.title;}
-   if(file){if(step===1){payload.video_base64=file.base64;payload.filename=file.name;}else{payload.photo_base64=file.base64;payload.photo_ext=file.name.split('.').pop();}}
+   if(file){if(step===1){payload.video_base64=file.base64;payload.video_ext=file.name.split('.').pop().toLowerCase();payload.filename=file.name;}else{payload.photo_base64=file.base64;payload.photo_ext=file.name.split('.').pop();}}
    studioStatus(step===3?"正在本机排版与渲染，请保留这个页面…":"正在处理，请稍候…");
    const response=await api("yyl-studio","POST",payload);studio.project=response.project;studio.message="本步内容已保存。";
+   if(action==="sync"){
+    const sync=response.project.step1?.pool_sync,boxes={hotspot:"热点参考框",structure:"结构参考框",motion:"动效参考框",visual:"视觉参考框"};
+    studio.message=sync?.target==="script_library"?`已存入脚本库，资产 ID：${sync.id}`:`已同步到${Object.keys(sync?.items||{}).map(k=>boxes[k]||k).join("、")||"四维参考池"}`;
+    toast(studio.message);
+   }
    if(step===5&&response.project.step5?.url){const anchor=document.createElement("a");anchor.href=response.project.step5.url;anchor.download="";document.body.append(anchor);anchor.click();anchor.remove();}
   }
   await show("videoStructures");

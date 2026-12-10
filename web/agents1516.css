@@ -59,6 +59,7 @@
 .yyl-report-grid{display:grid;gap:13px;min-width:0}.yyl-card{padding:16px;border:1px solid var(--border);border-radius:11px;min-width:0;overflow-wrap:anywhere}
 .yyl-card h3{font-size:15px;margin:0 0 12px}.yyl-card h4{font-size:13px}.yyl-prose{white-space:pre-wrap;font-size:14px;line-height:1.85;margin:6px 0 14px;overflow-wrap:anywhere}
 .yyl-card .tablewrap{max-width:100%;overflow-x:auto}.yyl-card th,.yyl-card td{font-size:12px;white-space:normal}
+body:has(.yyl-workspace) #toast{width:max-content;max-width:calc(100vw - 32px);overflow-wrap:anywhere}
 .yyl-contact{max-width:100%;border-radius:9px}.yyl-binding{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;margin:12px 0}.yyl-binding strong{font-size:12px}
 .yyl-stills,.yyl-covers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
 .yyl-workspace figure{margin:0;min-width:0}.yyl-workspace figure img{width:100%;display:block;border-radius:8px;border:1px solid var(--border)}
@@ -67,3 +68,13 @@
 .yyl-checkbox{display:flex!important;align-items:center}.yyl-form details{min-width:0;overflow-wrap:anywhere}.yyl-form details summary{font-size:13px;cursor:pointer;margin:5px 0 12px}.yyl-form details li{overflow-wrap:anywhere;font-size:12px;line-height:1.8}
 @media(max-width:1000px){.yyl-workspace{grid-template-columns:150px minmax(0,1fr);gap:12px}.yyl-form{padding:16px}.yyl-choices{grid-template-columns:1fr}.yyl-covers,.yyl-stills{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.yyl-workspace{grid-template-columns:minmax(0,1fr)}.yyl-projects{padding:12px}.yyl-project-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:170px;overflow:auto}.yyl-project-title{align-items:end}.yyl-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.yyl-steps button{font-size:10px;padding:9px 3px}.yyl-steps span{font-size:19px}.yyl-form{padding:13px;gap:15px}.yyl-fields,.yyl-covers,.yyl-stills{grid-template-columns:minmax(0,1fr)}.yyl-next button{width:100%}.yyl-binding{grid-template-columns:minmax(0,1fr)}.yyl-checklist li{gap:8px;padding:12px}.yyl-step-heading h2{font-size:19px}}
+@media(max-width:700px){
+ .yyl-report-grid :is(table,tbody,tr){display:block;width:100%}
+ .yyl-report-grid thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .yyl-report-grid tr{border-bottom:1px solid var(--border);padding:8px 0}
+ .yyl-report-grid td{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;padding:7px 0;border:0;line-height:1.8}
+ .yyl-report-grid td::before{font-weight:600;color:var(--muted)}
+ .yyl-report-grid td:nth-child(1)::before{content:"段落"}.yyl-report-grid td:nth-child(2)::before{content:"时间"}
+ .yyl-report-grid td:nth-child(3)::before{content:"画面"}.yyl-report-grid td:nth-child(4)::before{content:"口播"}
+ .yyl-report-grid td:nth-child(5)::before{content:"协同方式"}.yyl-report-grid td:nth-child(6)::before{content:"为什么有效"}
+}

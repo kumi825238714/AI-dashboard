@@ -145,17 +145,70 @@ def _invoke(fn, store, project, params):
 
 
 def _spoken(project):
-    return str(project.get('script') or project.get('inputs', {}).get('2', {}).get('script') or project.get('step1', {}).get('adapted_script') or project.get('step3', {}).get('script') or '').strip()
+    return str(project.get('script') or project.get('inputs', {}).get('2', {}).get('script_text') or project.get('inputs', {}).get('2', {}).get('script') or project.get('step1', {}).get('adapted_script') or project.get('step3', {}).get('script') or '').strip()
+
+
+def _breakdown_params(params):
+    mapped = dict(params)
+    for key in ('content_id', 'url', 'pasted_text'):
+        if isinstance(mapped.get(key), str):
+            mapped[key] = mapped[key].strip()
+    if params.get('video_base64'):
+        mapped['file'] = params['video_base64']
+        mapped['extension'] = params.get('video_ext') or params.get('extension') or 'mp4'
+    if not mapped.get('source_mode'):
+        for key, mode in (('file', 'upload'), ('content_id', 'content'), ('url', 'url'), ('pasted_text', 'paste')):
+            value = mapped.get(key)
+            if value and (not isinstance(value, str) or value.strip()):
+                mapped['source_mode'] = mode
+                break
+    return mapped
+
+
+def _prompt_params(params, project):
+    mapped = dict(params)
+    mapped['script_text'] = params.get('script_text') or params.get('script') or _spoken(project)
+    gear = params.get('gear') or params.get('tier', 'short')
+    mapped['gear'] = {'short': 'short_video', 'cinema': 'cinematic'}.get(gear, gear)
+    style = params.get('short_style') or params.get('writing', 'B')
+    mapped['short_style'] = {'A': 'one_take', 'B': 'multi_shot'}.get(style, style)
+    tool = params.get('tool', 'seedance-2.5')
+    mapped['tool'] = {'seedance-2.5': 'seedance_2_5', 'seedance-2.0': 'seedance_2_0'}.get(tool, tool)
+    tone = params.get('tone', 'phone')
+    mapped['tone'] = {'cinematic': 'cinema'}.get(tone, tone)
+    refs = params.get('references', [])
+    if not isinstance(refs, list) or any(not isinstance(row, dict) for row in refs):
+        raise ValueError('参考图绑定须为对象列表')
+    mapped['references'] = [dict(row, slot=row.get('slot') or row.get('image') or f'图片{i+1}')
+                            for i, row in enumerate(refs)
+                            if any(str(row.get(k) or '').strip() for k in ('lock', 'exclude'))]
+    return mapped
+
+
+def _benchmarks_dir(store):
+    repository_data = Path(__file__).resolve().parents[1] / 'data'
+    return None if Path(store.path).resolve().is_relative_to(repository_data) else Path(store.path).parent / 'benchmarks'
 
 
 def _external_media(store, project, result):
-    """Only expose files already underneath this project's artifact directory."""
+    """Copy a real archived JPEG into the project's guarded media directory."""
     folder = root(store, project['id'])
     for key in ('contact_sheet', 'contact_sheet_path'):
         if isinstance(result.get(key), str):
             path = Path(result[key])
-            if path.is_file() and path.resolve().is_relative_to(folder.resolve()) and not path.is_symlink():
-                result['contact_sheet_url'] = media_url(project['id'], path.relative_to(folder))
+            if not path.is_file() or path.is_symlink() or path.suffix.lower() not in ('.jpg', '.jpeg'):
+                continue
+            if not 4 <= path.stat().st_size <= 20 * 1024 * 1024:
+                continue
+            with path.open('rb') as source:
+                if source.read(3) != b'\xff\xd8\xff':
+                    continue
+            if not path.resolve().is_relative_to(folder.resolve()):
+                copied = folder / ('contact-sheet-' + uuid.uuid4().hex[:8] + '.jpg')
+                shutil.copyfile(path, copied)
+                path = copied
+            result['contact_sheet_url'] = media_url(project['id'], path.resolve().relative_to(folder.resolve()))
+            break
     return result
 
 
@@ -221,7 +274,8 @@ def write(store, data, role='editor'):
                 fn = (getattr(module, 'sync_to_pool', None) or getattr(module, 'sync_step1_to_pool', None)) if module else None
                 if not fn:
                     raise ValueError('参考池同步模块尚未就绪，请在合入拆解模块后重试')
-                result = _invoke(fn, store, project, {**data, 'breakdown': project.get('step1', {}), 'result': project.get('step1', {})})
+                with store.tx() as con:
+                    result = fn(con, project.get('step1') or {}, role)
                 project.setdefault('step1', {})['pool_sync'] = result
                 return {'project': _save(store, project, revision)}
             if not match or action not in ('run_step1_breakdown', 'run_step2_prompts', 'run_step3_remotion', 'run_step4_thumbnail', 'run_step5_bundle'):
@@ -230,6 +284,8 @@ def write(store, data, role='editor'):
             if project['status'] == 'archived':
                 raise ValueError('已归档项目不能继续生成')
             params = {**project.get('inputs', {}).get(str(step), {}), **data}
+            if step == 2:
+                params['script'] = params.get('script_text') or params.get('script') or _spoken(project)
             if step in (2, 3) and not params.get('script'):
                 params['script'] = _spoken(project)
             if step in (2, 3) and params.get('script'):
@@ -237,7 +293,7 @@ def write(store, data, role='editor'):
             params.setdefault('title', project['title'])
             fingerprint = hashlib.sha256(json.dumps({k:v for k,v in params.items() if k not in ('revision','project_id','action')}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             old = project.get('step' + str(step), {})
-            if old.get('request_hash') == fingerprint and not old.get('stale') and old.get('status') == 'ready':
+            if old.get('request_hash') == fingerprint and not old.get('stale') and old.get('status') in ('ready', 'completed'):
                 return {'project': project, 'cached': True}
             folder = root(store, ident)
             folder.mkdir(parents=True, exist_ok=True)
@@ -245,27 +301,36 @@ def write(store, data, role='editor'):
                 raise ValueError('项目素材不能包含符号链接')
             if step == 1:
                 module = _module('yyl_teardown')
-                result = _invoke(module.run_breakdown, store, project, params) if module else {
+                result = module.run_breakdown(store, project, _breakdown_params(params), role,
+                                              benchmarks_dir=_benchmarks_dir(store)) if module else {
                     'status': 'needs_paste', 'note': '拆解模块尚未合入。可以粘贴已核对的字幕，或先到第 2 步编辑原创脚本。',
                     'transcript': params.get('transcript', params.get('pasted_text', ''))}
                 _external_media(store, project, result)
-                adapted = result.get('adapted_script') or result.get('adaptation_script') or result.get('original_script')
+                example = (result.get('formula') or {}).get('adaptation_example') or {}
+                adapted = example.get('spoken_script') or result.get('adapted_script') or result.get('adaptation_script') or result.get('original_script')
+                if result.get('message'):
+                    result.setdefault('note', result['message'])
                 if adapted and isinstance(adapted, str):
+                    result['adapted_script'] = adapted
                     project['script'] = adapted
+                    inputs2 = project.setdefault('inputs', {}).setdefault('2', {})
+                    inputs2['script'] = adapted
+                    inputs2.pop('script_text', None)
             elif step == 2:
                 module = _module('yyl_prompt')
                 if not module:
                     result = {'status': 'unavailable', 'note': '导演提示词模块尚未合入。脚本已保存，可直接跳到动态片段或封面。', 'segments': []}
                 else:
-                    result = _invoke(module.generate_prompts, store, project, params)
-                    validate = getattr(module, 'validate_prompts', None)
-                    if validate:
-                        validation = _invoke(validate, store, project, {**params, 'prompts': result, 'result': result, 'output': result})
+                    mapped = _prompt_params(params, project)
+                    result = module.generate_prompts(store, project, mapped, role)
+                    validation = result.get('validation')
+                    if validation is None:
+                        validation = module.validate_prompts(markdown_text=result.get('full_markdown', ''), tone=mapped.get('tone', 'auto'))
                         result['validation'] = validation
-                        if validation is False or isinstance(validation, dict) and (
-                                any(validation.get(k) is False for k in ('valid','passed','ok')) or validation.get('errors')):
-                            raise ValueError('导演提示词未通过硬约束自检，请调整脚本重试')
-                        result['validated'] = True
+                    if not isinstance(validation, dict) or validation.get('valid') is not True:
+                        raise ValueError('导演提示词未通过硬约束自检，请调整脚本重试')
+                    result['validated'] = True
+                    project['script'] = mapped['script_text']
             elif step == 3:
                 relative = 'remotion/' + uuid.uuid4().hex
                 directory = folder / relative
@@ -306,7 +371,7 @@ def write(store, data, role='editor'):
             result['generated_at'] = time.time()
             project['step' + str(step)] = result
             project['current_step'] = step
-            project.setdefault('inputs', {})[str(step)] = {k: v for k, v in params.items() if not k.endswith('base64') and k not in ('action', 'project_id', 'revision')}
+            project.setdefault('inputs', {})[str(step)] = {k: v for k, v in params.items() if not k.endswith('base64') and k not in ('action', 'project_id', 'revision', 'file')}
             _invalidate(project, step)
         return {'project': _save(store, project, revision)}
     finally:
@@ -411,11 +476,18 @@ def build_bundle(store, project, params):
             notes.append('本机未安装中文系统语音，包内未生成参考口播。')
     shots = subtitle_shots(script, duration)
     duration = shots[-1]['end_ms'] / 1000
-    (dirs[0] / 'benchmark_report.md').write_text(_markdown(project.get('step1', {'说明': '此步已跳过，没有拆解报告'})))
+    step1, step2 = project.get('step1') or {}, project.get('step2') or {}
+    (dirs[0] / 'benchmark_report.md').write_text(step1.get('markdown_report') or _markdown(step1 or {'说明': '此步已跳过，没有拆解报告'}))
+    if step1.get('full_transcript'):
+        (dirs[0] / 'full_transcript.txt').write_text(step1['full_transcript'])
+    sheet_url = step1.get('contact_sheet_url')
+    if sheet_url and sheet_url.startswith(media_url(project['id'], '')):
+        sheet = safe_file(store, project['id'], sheet_url[len(media_url(project['id'], '')):])
+        shutil.copyfile(sheet, dirs[0] / 'contact-sheet.jpg')
     (dirs[0] / 'spoken_script.txt').write_text(script)
     subtitles = fusion_media.srt(shots)
     (dirs[0] / 'subtitles.srt').write_text(subtitles)
-    (dirs[1] / 'video_prompts.md').write_text(_markdown(project.get('step2', {'说明': '此步已跳过，没有导演提示词'})))
+    (dirs[1] / 'video_prompts.md').write_text(step2.get('full_markdown') or _markdown(step2 or {'说明': '此步已跳过，没有导演提示词'}))
     source = remotion_dir
     if source.is_dir() and not project.get('step3', {}).get('stale'):
         for file in source.rglob('*'):
