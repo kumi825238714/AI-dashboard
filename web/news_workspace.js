@@ -49,7 +49,7 @@ window.NewsWorkspace=(()=>{
    finally{state.busy=false;render();}
  }
  function importDialog(){
-   modal("粘贴公文 / 新闻链接入库",`<form id="news-import-form"><label>公开 HTTPS 原文链接<input type="url" name="url" required pattern="https://.*" maxlength="4096" placeholder="https://…"></label><p>读取标题和正文前段，保留来源。访问受限时会停止读取，可直接在浏览器查看。</p><p role="alert" class="error"></p><button type="submit" class="primary">读取并入库</button></form>`);
+   modal("粘贴公文 / 新闻链接入库",`<form id="news-import-form"><label>公开原文链接（教育部官网支持 HTTP）<input type="url" name="url" required pattern="https://.*|http://www[.]moe[.]gov[.]cn/.*" maxlength="4096" placeholder="https://…"></label><p>读取标题和正文前段，保留来源。访问受限时会停止读取，可直接在浏览器查看。</p><p role="alert" class="error"></p><button type="submit" class="primary">读取并入库</button></form>`);
  }
  document.addEventListener("input",e=>{if(e.target.id==="news-query"){state.query=e.target.value;document.querySelector("#news-baidu").href=baidu();}});
  document.addEventListener("submit",async e=>{

@@ -10,12 +10,15 @@ from .store import keywords
 
 
 def canonical(url):
+    from .news_safety import HTTP_OFFICIAL_HOSTS
     parts = urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.port not in (None, 443):
-        raise ValueError("文章需要有效的 HTTPS 原始链接")
+    allowed_http = parts.scheme == "http" and parts.hostname in HTTP_OFFICIAL_HOSTS
+    if (parts.scheme != "https" and not allowed_http or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.port not in (None, 80 if allowed_http else 443)):
+        raise ValueError("文章需要有效的 HTTPS 原始链接（仅教育部官网允许 HTTP）")
     args = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
             if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid"}]
-    return urlunsplit(("https", parts.hostname.lower(), parts.path or "/", urlencode(args), ""))
+    return urlunsplit((parts.scheme, parts.hostname.lower(), parts.path or "/", urlencode(args), ""))
 
 
 def authorized(record):

@@ -265,15 +265,15 @@ def _claim_ready(c, candidates):
         return r["id"],r["kind"],json.loads(r["input"]),token
     return None
 
-def network(store, platform):
+def network(store, platform, *, feed=False):
     def fetch(url_, *, headers=None):
         u=parse.urlsplit(url(url_))
-        if u.scheme!="https":
+        if u.scheme!="https" and platform != "webintel":
             raise ValueError("外部采集仅支持 HTTPS")
         reserve(store,"request","daily_requests")
         if platform == "webintel":
-            from .news_safety import fetch_public
-            return fetch_public(url_)
+            from .news_safety import fetch_public, fetch_feed
+            return (fetch_feed if feed else fetch_public)(url_)
         h={"User-Agent":"EduIntel/1.0","Accept":"application/json,text/html;q=0.8"}
         h.update(headers or {})
         # Retain credentials only on their original host.
@@ -518,7 +518,10 @@ def collect(store,task,kind,data,cfg,terms,fetch):
         return provider.collect(store,task,data,mod)
     if data["platform"] == "webintel":
         settings["feed_item_limit"] = cfg["web_monitor"].get("limit", 30)
-    return mod.collect(data,settings,fetch or network(store,data["platform"]))
+    if fetch is None:
+        fetch = (network(store,"webintel",feed=True) if data["platform"] == "webintel" and data.get("source") != "import_url"
+                 else network(store,data["platform"]))
+    return mod.collect(data,settings,fetch)
 
 def validate_draft(data, draft, *, text_limit=16000):
     if not isinstance(draft,dict) or not isinstance(draft.get("text"),str) or not 1<=len(draft["text"].strip())<=text_limit:

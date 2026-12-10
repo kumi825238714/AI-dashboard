@@ -53,9 +53,21 @@ def permalink(platform, external_id, body):
     return social_url(platform, ext, "video")
 
 
+def display_title(body):
+    """Presentation fallback only; never rewrite the collected body or evidence."""
+    title = body.get("title")
+    if isinstance(title, str) and title.strip():
+        return title
+    for key in ("description", "text"):
+        value = body.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().splitlines()[0].strip()[:80]
+    return None
+
+
 def card(cid, platform, external_id, body, metrics):
     return {
-        "content_id": cid, "platform": platform, "title": body.get("title"), "author": body.get("author"),
+        "content_id": cid, "platform": platform, "title": display_title(body), "author": body.get("author"),
         "cover": _cover(body.get("cover") or body.get("cover_url")), "published_at": body.get("published_at"),
         "original_url": permalink(platform, external_id, body),
         "metrics": {key: metrics.get(key) for key in COUNTERS},

@@ -1,5 +1,7 @@
 """News contracts use temporary SQLite, real HTTP routes, and explicit network fixtures."""
 import json
+import io
+from email.message import Message
 import secrets
 import socket
 import tempfile
@@ -23,20 +25,20 @@ def rss(url="https://example.org/news/1", title="AI 教育培训新趋势", sour
 class NewsParsingTests(unittest.TestCase):
     def test_all_new_official_portal_paths_relative_http_and_dates(self):
         cases = {
-            "yunnan_gov_news":"./202612/t20261209_123.html", "yunnan_hrss":"/NewsView.aspx?NewsID=123",
+            "yunnan_gov_news":"./202612/t20261209_123.html", "yunnan_hrss":"./202612/t20261209_4397626.html",
             "yunnan_drc":"/html/2026/1209/12345.html", "kunming_city":"/c/2026-12-09/123.shtml",
             "gov_cn_policy":"/zhengce/content/202612/content_12345.htm", "moe_cn_news":"./s5987/202612/t20261209_123.html",
         }
-        # The human resources portal's current static article links are .html.
-        cases["yunnan_hrss"] = "/html/2026/12/12345.html"
         for key, path in cases.items():
             with self.subTest(key=key):
                 host = webintel.SOURCES[key]["host"]
-                second = "/zhengce/456.html" if key == "gov_cn_policy" else "/news/456.html"
+                second = {"gov_cn_policy":"/zhengce/456.html", "yunnan_hrss":"/xwzx/gzdt/202612/t20261208_456.html",
+                          "kunming_city":"/c/2026-12-08/456.shtml", "moe_cn_news":"/jyb_xwfb/s5987/202612/t20261208_456.html"}.get(key,"/news/456.html")
                 html = f'<ul><li><a href="{path}"><b>关于职业技能培训补贴的通知</b></a><span>2026年12月09日</span></li><li><a href="http://{host}{second}" title="一般工作动态标题">简讯</a><time>2026/12/08</time></li><li><a href="https://evil.example/1.html">外站文章不予导入</a></li></ul>'
                 records = government_feeds.entries(key, html)
                 self.assertEqual(len(records), 2)
-                self.assertTrue(all(r["url"].startswith("https://"+host) for r in records))
+                scheme = "http" if key == "moe_cn_news" else "https"
+                self.assertTrue(all(r["url"].startswith(scheme+"://"+host) for r in records))
                 self.assertEqual(records[0]["published_date"], "2026-12-09")
                 self.assertTrue(records[0]["relevant"])
                 self.assertIsNone(records[0]["description"])
@@ -47,6 +49,95 @@ class NewsParsingTests(unittest.TestCase):
         for html in ("服务暂时不可用", '<a href="/index.html">返回网站首页</a>'):
             with self.assertRaises(ValueError):
                 government_feeds.entries("yunnan_gov_news", html)
+
+    def test_kunming_homepage_dedup_long_title_and_path_date(self):
+        path="/c/2026-12-09/5132469.shtml"
+        records=government_feeds.entries("kunming_city",f'<div><a href="{path}">昆明要闻短标题</a><a href="{path}" title="昆明要闻短标题">昆明市推进人工智能与数字经济高质量发展工作会议</a></div>')
+        self.assertEqual(len(records),1)
+        self.assertEqual(records[0]["published_date"],"2026-12-09")
+        self.assertEqual(records[0]["title"],"昆明市推进人工智能与数字经济高质量发展工作会议")
+        self.assertTrue(webintel.valid_article_url("kunming_city",records[0]["url"]))
+        self.assertFalse(webintel.valid_article_url("kunming_city","https://www.km.gov.cn/news/123.html"))
+
+    def test_hrss_real_dom_keeps_nested_timestamp_out_of_title(self):
+        html='<ul class="list"><li class="list-item"><a class="clearfix" href="./202612/t20261209_4397626.html" title="云南省技工院校职业技能活动"><div class="text f-otw lf">云南省技工院校职业技能活动</div><div class="time rt">2026-12-09</div></a></li></ul>'
+        row=government_feeds.entries('yunnan_hrss',html)[0]
+        self.assertEqual(row['title'],'云南省技工院校职业技能活动')
+        self.assertEqual(row['published_date'],'2026-12-09')
+        self.assertEqual(row['url'],'https://hrss.yn.gov.cn/xwzx/rsdt/202612/t20261209_4397626.html')
+
+    def test_http_is_reserved_for_exact_moe_host_and_standard_port(self):
+        original="http://www.moe.gov.cn/jyb_xwfb/gzdt_gzdt/moe_1485/202612/t20261210_1461853.html"
+        self.assertEqual(news_safety.public_url(original+"?utm_source=test#top"),original)
+        self.assertEqual(articles.canonical(original),original)
+        self.assertTrue(webintel.valid_article_url("moe_cn_news",original))
+        for bad in ("http://moe.gov.cn/a","http://www.moe.gov.cn.evil.org/a","http://www.moe.gov.cn:8080/a",
+                    "http://user@www.moe.gov.cn/a","http://www.moe.gov.cn@evil.org/a","http://example.org/a"):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):
+                news_safety.public_url(bad)
+        self.assertFalse(webintel.valid_article_url("openai",original))
+
+    def transport(self, replies):
+        """Socket-level fake, so HTTPS redirects, limits and challenge checks still run."""
+        connection=Mock()
+        connection.getresponse.side_effect=replies
+        return (patch.object(news_safety.socket,"getaddrinfo",return_value=[(socket.AF_INET,socket.SOCK_STREAM,6,"",("8.8.8.8",443))]),
+                patch.object(news_safety.request,"getproxies",return_value={}),
+                patch.object(news_safety.socket,"socket"),
+                patch.object(news_safety.ssl,"create_default_context"),
+                patch.object(news_safety.http.client,"HTTPSConnection",return_value=connection),
+                patch.object(news_safety.http.client,"HTTPConnection",return_value=connection),connection)
+
+    @staticmethod
+    def response(payload="", status=200, location=None, content_length=True):
+        body=payload.encode(); stream=io.BytesIO(body); headers=Message()
+        headers["Content-Type"]="text/html; charset=utf-8"
+        if content_length: headers["Content-Length"]=str(len(body))
+        if location: headers["Location"]=location
+        return Mock(status=status,headers=headers,getheader=lambda key,default=None:headers.get(key,default),read1=stream.read)
+
+    def test_moe_http_redirect_is_followed_and_unknown_http_redirect_stops(self):
+        from contextlib import ExitStack
+        for host,allowed in (("www.moe.gov.cn",True),("example.org",False)):
+            replies=[self.response(status=302,location="http://"+host+"/list"),self.response("正文内容")]
+            *patches,connection=self.transport(replies)
+            with ExitStack() as stack:
+                for context in patches: stack.enter_context(context)
+                if allowed:
+                    self.assertEqual(news_safety.fetch_feed("https://"+host+"/list"),"正文内容")
+                    self.assertEqual(connection.request.call_count,2)
+                else:
+                    with self.assertRaises(ValueError):news_safety.fetch_feed("https://"+host+"/list")
+                    self.assertEqual(connection.request.call_count,1)
+
+    def test_github_feed_over_two_mib_and_article_size_limits(self):
+        from contextlib import ExitStack
+        payload=json.dumps([dict(id=123,html_url="https://github.com/openai/codex/releases/tag/v1",name="Codex v1",body="x"*(3*1024*1024))])
+        for feed,declared in ((True,True),(True,False),(False,True),(False,False)):
+            *patches,connection=self.transport([self.response(payload,content_length=declared)])
+            with ExitStack() as stack:
+                for context in patches:stack.enter_context(context)
+                if feed:
+                    result=webintel.collect(dict(source="github_codex"),{},news_safety.fetch_feed)
+                    self.assertEqual((result["status"],len(result["items"])),("success",1))
+                    self.assertEqual(result["response"],payload)
+                else:
+                    with self.assertRaisesRegex(ValueError,"2 MiB"):
+                        news_safety.fetch_public("https://example.org/article")
+                self.assertEqual(connection.request.call_count,1)
+        with patch.object(news_safety,"_fetch") as read:
+            news_safety.fetch_feed("https://api.github.com/repos/openai/codex/releases?per_page=10")
+            self.assertEqual(read.call_args.args[1],webintel.MAX_BYTES)
+
+    def test_http_moe_challenge_and_http_403_never_retry(self):
+        from contextlib import ExitStack
+        for response in (self.response("安全验证码"),self.response(status=403),self.response(status=429)):
+            *patches,connection=self.transport([response])
+            with ExitStack() as stack:
+                for context in patches:stack.enter_context(context)
+                with self.assertRaises(news_safety.Blocked):
+                    news_safety.fetch_feed("http://www.moe.gov.cn/list")
+                self.assertEqual(connection.request.call_count,1)
 
     def test_government_live_layout_json_and_drc_relevance_priority(self):
         # Layout and field names verified against the live official responses on 2026-12-10.
@@ -165,6 +256,30 @@ class NewsHTTPTests(unittest.TestCase):
         self.assertIn("sources",desk)
         self.assertEqual(len(desk["groups"]),5)
         self.assertEqual(len(desk["categories_summary"]),6)
+
+    def test_moe_http_article_collect_excerpt_and_both_reference_destinations(self):
+        path="./moe_1485/202612/t20261210_1461853.html"
+        html=f'<li><a href="{path}">教育部推进人工智能素养教育工作</a><span>2026-12-10</span></li>'
+        with patch("intelligence.news_safety.fetch_feed",return_value=html) as feed, \
+                patch("intelligence.news_safety.fetch_public",side_effect=AssertionError("feed used article cap")):
+            result=self.call("web-intelligence/collect",dict(source="moe_cn_news"))
+        self.assertEqual(result["count"],1)
+        feed.assert_called_once_with(webintel.SOURCES["moe_cn_news"]["url"])
+        item=self.call("web-intelligence")["items"][0]
+        self.assertTrue(item["original_url"].startswith("http://www.moe.gov.cn/"))
+        with patch("intelligence.news_safety.fetch_public",return_value='<article><p>教育部官网正文</p></article>') as article, \
+                patch("intelligence.news_safety.fetch_feed",side_effect=AssertionError("excerpt used feed cap")):
+            result=self.call("web-intelligence/excerpt",dict(content_id=item["content_id"]))
+        article.assert_called_once_with(item["original_url"])
+        self.assertEqual(result["text"],"教育部官网正文")
+        saved=self.call("references/manual",dict(content_id=item["content_id"],manual=True,boxes=["hotspot"]))
+        self.assertEqual(saved["items"]["hotspot"]["original_url"],item["original_url"])
+        self.assertEqual(self.call("references/manual")["items"][0]["original_url"],item["original_url"])
+        with patch("intelligence.news_safety.fetch_public",return_value='<title>教育部新闻导入</title><article>公开文章</article>') as article, \
+                patch("intelligence.news_safety.fetch_feed",side_effect=AssertionError("import used feed cap")):
+            result=self.call("web-intelligence/import-url",dict(url=item["original_url"]))
+        self.assertEqual(result["count"],1)
+        article.assert_called_once()
 
     def test_sync_collect_without_worker_and_article_save_to_both_shelves(self):
         html='<li><a href="./202612/t20261209_123.html">云南人工智能教育技能培训</a><span>2026-12-09</span></li>'

@@ -33,14 +33,19 @@ _LISTS = {
 # The original two feeds retain their strict path contracts and public export scope.
 for _key, _label, _url, _publisher in (
     ("yunnan_gov_news", "云南省人民政府 · 云南要闻", "https://www.yn.gov.cn/ywdt/ynyw/", "yunnan_government"),
-    ("yunnan_hrss", "云南省人社厅 · 要闻动态", "https://hrss.yn.gov.cn/ywdt.html", "yunnan_hrss"),
+    ("yunnan_hrss", "云南省人社厅 · 人社动态", "https://hrss.yn.gov.cn/xwzx/rsdt/", "yunnan_hrss"),
     ("yunnan_drc", "云南省发改委 · 发改动态", "https://yndrc.yn.gov.cn/", "yunnan_drc"),
-    ("kunming_city", "昆明市人民政府 · 昆明要闻", "https://www.km.gov.cn/xwzx/kmyw/", "kunming_government"),
+    ("kunming_city", "昆明市人民政府 · 昆明要闻", "https://www.km.gov.cn/", "kunming_government"),
     ("gov_cn_policy", "中国政府网（国务院）· 最新政策", "https://www.gov.cn/zhengce/zuixin/", "state_council"),
     ("moe_cn_news", "中华人民共和国教育部 · 工作动态", "https://www.moe.gov.cn/jyb_xwfb/gzdt_gzdt/", "ministry_of_education"),
 ):
     GOVERNMENT_SOURCES[_key] = dict(label=_label, url=_url, host=urlsplit(_url).hostname,
         publisher_id=_publisher, source_type="official_news", format="government_html")
+
+GOVERNMENT_SOURCES["yunnan_hrss"]["article_path"] = r"/xwzx/[a-z]+/\d{6}/t\d{8}_\d+\.html"
+GOVERNMENT_SOURCES["kunming_city"]["article_path"] = r"/c/\d{4}-\d{2}-\d{2}/\d+\.shtml"
+GOVERNMENT_SOURCES["moe_cn_news"].update(
+    article_path=r"/jyb_xwfb/(?:[a-z0-9_]+/)*\d{6}/t\d{8}_\d+\.html", article_scheme="http")
 
 RELEVANT = re.compile(r"人工智能|\bAI\b|数字|教育|学校|科技|技能|培训|补贴|就业|创业|人才|大模型|算力", re.I)
 
@@ -50,6 +55,7 @@ class _GeneralListing(HTMLParser):
     def __init__(self, source_id):
         super().__init__(convert_charrefs=True)
         self.source = GOVERNMENT_SOURCES[source_id]
+        self.source_id = source_id
         self.records, self.pending = [], []
         self.anchor = None
         self.row_text = []
@@ -83,7 +89,10 @@ class _GeneralListing(HTMLParser):
         text = " ".join(self.row_text)
         for a in self.pending:
             href = a.get("href", "")
-            title = " ".join((a.get("title") or "".join(a["text"])).split())
+            labels = [" ".join(t.split()) for t in (a.get("title") or "", "".join(a["text"]))]
+            # HRSS wraps its timestamp inside the anchor; its title attribute
+            # is the clean headline. Kunming's carousel sometimes truncates it.
+            title = max(labels, key=len) if self.source_id == "kunming_city" else labels[0] or labels[1]
             if len(title) < 6 or re.search(r"[\x00-\x20\x7f\\]", href):
                 continue
             try:
@@ -93,11 +102,15 @@ class _GeneralListing(HTMLParser):
                     continue
                 if self.source["host"] == "www.gov.cn" and not u.path.startswith("/zhengce/"):
                     continue
-                link = u._replace(scheme="https", fragment="").geturl()
+                if self.source.get("article_path") and not re.fullmatch(self.source["article_path"], u.path):
+                    continue
+                link = u._replace(scheme=self.source.get("article_scheme", "https"), fragment="").geturl()
             except ValueError:
                 continue
             dates = re.search(r"(20\d{2})[-年/.](\d{1,2})[-月/.](\d{1,2})日?(?:\s+(\d{2}:\d{2}(?::\d{2})?))?", text)
             raw_date = (f"{dates[1]}-{int(dates[2]):02}-{int(dates[3]):02}" + (" " + dates[4] if dates[4] else "")) if dates else ""
+            if not raw_date and self.source_id == "kunming_city":
+                raw_date = u.path.split("/")[2]
             published_date, published_at = _publication(raw_date)
             self.records.append(dict(title=title, url=link, description=None, author=None, tags=[],
                 published_date=published_date, published_at=published_at,

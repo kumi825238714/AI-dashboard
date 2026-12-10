@@ -85,7 +85,12 @@ def _video(c, cid, sid):
         if not social_url(platform, ext, "video"):
             raise ValueError("仅支持来源可追溯且可访问原始链接的视频")
     else:
-        video["original_url"] = url(body.get("url") or body.get("original_url") or video['original_url'])
+        original = body.get("url") or body.get("original_url") or video['original_url']
+        if platform == "webintel":
+            from .articles import canonical
+            video["original_url"] = canonical(original)
+        else:
+            video["original_url"] = url(original)
     return {**video, "carrier_type":carrier, "duration_seconds":body.get("duration_seconds"),
             **{k:row[k] for k in ("snapshot_id", "observed_at", "evidence_id", "collected_at", "sha256", "source_url")}}
 

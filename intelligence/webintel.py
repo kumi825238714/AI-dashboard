@@ -51,7 +51,9 @@ def _article_url(source, value):
         return None
     try:
         parts = urlsplit(value)
-        if parts.scheme != "https" or parts.netloc.lower() not in source.get("article_hosts", [source["host"]]):
+        allowed_http = parts.scheme == "http" and parts.hostname in news_safety.HTTP_OFFICIAL_HOSTS
+        if (parts.scheme != "https" and not allowed_http
+                or parts.netloc.lower() not in source.get("article_hosts", [source["host"]])):
             return None
         path = unquote(parts.path)
         if len(path.strip("/")) == 0 or any(p in (".", "..") for p in path.split("/")):
@@ -66,7 +68,7 @@ def _article_url(source, value):
                 return None
         query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=100)
                  if not k.lower().startswith("utm_") and k.lower() not in TRACKING]
-        return urlunsplit(("https", parts.netloc.lower(), parts.path, urlencode(query), ""))
+        return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path, urlencode(query), ""))
     except ValueError:
         return None
 

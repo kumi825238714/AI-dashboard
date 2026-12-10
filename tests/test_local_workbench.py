@@ -135,6 +135,48 @@ class LocalServeConfigurationTests(unittest.TestCase):
                     self.assertEqual(server.call_args.kwargs['local_role'], role)
                     server.return_value.serve_forever.assert_called_once()
 
+    def test_cli_no_schedule_keeps_queue_worker_and_no_worker_still_disables_it(self):
+        with tempfile.TemporaryDirectory(dir='/tmp',prefix='queue-cli-') as directory:
+            for flags,expected in (([],True),(['--no-schedule'],False),(['--no-worker','--no-schedule'],None)):
+                with self.subTest(flags=flags),patch('sys.argv',['app.py','--db',str(Path(directory)/'db'),'serve',*flags]), \
+                        patch.object(app,'LocalServer'),patch.object(app.threading,'Thread') as thread,redirect_stdout(StringIO()):
+                    app.main()
+                    queues=[call for call in thread.call_args_list if call.kwargs.get('target') is app.queue_loop]
+                    self.assertEqual(len(queues),0 if expected is None else 1)
+                    if expected is not None:
+                        self.assertEqual(queues[0].kwargs['kwargs'],{'schedule':expected})
+
+    def test_queue_only_consumes_free_jobs_without_scheduling_or_paid_approval(self):
+        with tempfile.TemporaryDirectory(dir='/tmp',prefix='queue-only-') as directory:
+            store=Store(Path(directory)/'db')
+            with store.tx() as c:
+                ready=[jobs.create(c,kind,{}) for kind in ('classify','score')]
+                paid=jobs.create(c,'collect',{'platform':'douyin','scope':'hot'})
+            event=threading.Event()
+            original=jobs.run_one
+            def consume(db):
+                result=original(db)
+                if result is None:event.set()
+                return result
+            with patch.object(jobs,'tick') as tick,patch.object(jobs,'run_one',side_effect=consume), \
+                    patch('intelligence.provider.collect',side_effect=AssertionError('unapproved paid request')):
+                app.queue_loop(store,event,schedule=False)
+            tick.assert_not_called()
+            with store.connect() as c:
+                states=dict(c.execute('SELECT id,state FROM tasks'))
+                self.assertTrue(all(states[k]=='success' for k in ready),states)
+                self.assertEqual(states[paid],'approval')
+                self.assertEqual(len(states),3)
+                self.assertEqual(c.execute('SELECT count(*) FROM datax_calls').fetchone()[0],0)
+
+    def test_default_worker_still_calls_periodic_scheduler(self):
+        event=threading.Event()
+        def consume(_):event.set()
+        with patch.object(jobs,'tick') as tick,patch.object(jobs,'run_one',side_effect=consume) as run:
+            app.queue_loop('isolated-test-store',event)
+        tick.assert_called_once_with('isolated-test-store')
+        run.assert_called_once_with('isolated-test-store')
+
 
 if __name__ == '__main__':
     unittest.main()

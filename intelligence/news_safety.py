@@ -1,4 +1,4 @@
-"""Bounded public HTTPS reading. No challenge solving, retries or private-network access."""
+"""Bounded public reading; HTTP is reserved for the Ministry of Education host."""
 import http.client
 import ipaddress
 import json
@@ -10,6 +10,7 @@ from urllib import request
 from urllib.parse import urlencode, urljoin, urlsplit
 
 MAX_BYTES = 2 * 1024 * 1024
+HTTP_OFFICIAL_HOSTS = frozenset({"www.moe.gov.cn"})
 TIMEOUT = 12
 CHALLENGE = re.compile(r"安全验证码|人机验证|人机校验|wappass\.baidu\.com|captcha|cf-chl-|verify you are human|just a moment\.\.\.", re.I)
 
@@ -46,13 +47,26 @@ def public_url(value):
 
 
 def fetch_public(value):
-    """Resolve once per hop, validate every address, then pin the TLS socket to it."""
+    """Article/import reads keep the smaller limit, including official articles."""
+    return _fetch(value, MAX_BYTES)
+
+
+def fetch_feed(value):
+    """Official feeds may include large GitHub release bodies; keep their 8 MiB contract."""
+    from .webintel import MAX_BYTES as feed_limit
+    return _fetch(value, feed_limit)
+
+
+def _fetch(value, max_bytes):
+    """Validate each redirect and resolved address; never retry a challenge."""
     deadline = time.monotonic() + TIMEOUT
     value = public_url(value)
     for _ in range(4):
         parts = urlsplit(value)
-        addresses = socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)
-        proxy_url = request.getproxies().get("https")
+        secure = parts.scheme == "https"
+        port = 443 if secure else 80
+        addresses = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
+        proxy_url = request.getproxies().get(parts.scheme)
         proxy = urlsplit(proxy_url) if proxy_url else None
         # Some configured local proxies use the reserved benchmark range as a
         # synthetic DNS map. Resolve through authenticated HTTPS DNS in that
@@ -65,14 +79,15 @@ def fetch_public(value):
                 if len(raw_dns) > 65536:
                     raise ValueError("DNS 响应超限")
                 answer = json.loads(raw_dns)
-            addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a["data"], 443))
+            addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a["data"], port))
                          for a in answer.get("Answer", []) if a.get("type") == 1]
         if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
             raise ValueError("新闻链接指向非公开网络，已停止读取")
         if time.monotonic() >= deadline:
             raise TimeoutError("读取公开页面超时")
         # Bypass HTTPConnection DNS resolution to prevent DNS rebinding.
-        conn = http.client.HTTPSConnection(parts.hostname, timeout=max(.1, deadline-time.monotonic()))
+        connection_type = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+        conn = connection_type(parts.hostname, port, timeout=max(.1, deadline-time.monotonic()))
         raw = None
         tunnel = None
         try:
@@ -85,15 +100,15 @@ def fetch_public(value):
                 # name. Only the immutable feed allowlist uses that route;
                 # user-supplied hosts remain pinned to validated public IPs.
                 trusted = {urlsplit(s["url"]).hostname for s in SOURCES.values()}
-                tunnel.set_tunnel(parts.hostname if parts.hostname in trusted else addresses[0][4][0], 443)
+                tunnel.set_tunnel(parts.hostname if parts.hostname in trusted else addresses[0][4][0], port)
                 tunnel.connect()
                 raw = tunnel.sock
             else:
                 raw = socket.socket(addresses[0][0], socket.SOCK_STREAM)
                 raw.settimeout(max(.1, deadline-time.monotonic()))
                 raw.connect(addresses[0][4])
-            tls = ssl.create_default_context().wrap_socket(raw, server_hostname=parts.hostname)
-            conn.sock = tls
+            transport = ssl.create_default_context().wrap_socket(raw, server_hostname=parts.hostname) if secure else raw
+            conn.sock = transport
             conn.request("GET", parts.path + ("?" + parts.query if parts.query else ""),
                          headers={"User-Agent":"EduIntel/1.0", "Accept":"text/html,application/rss+xml,application/xml,application/json", "Accept-Encoding":"identity"})
             res = conn.getresponse()
@@ -105,18 +120,18 @@ def fetch_public(value):
                 continue
             if res.status != 200:
                 raise ValueError(f"网站 HTTP {res.status}")
-            if int(res.getheader("Content-Length", "0")) > MAX_BYTES:
-                raise ValueError("页面超过 2 MiB 读取限额")
+            if int(res.getheader("Content-Length", "0")) > max_bytes:
+                raise ValueError(f"页面超过 {max_bytes // (1024 * 1024)} MiB 读取限额")
             chunks, size = [], 0
             while True:
-                tls.settimeout(max(.1, deadline-time.monotonic()))
-                chunk = res.read1(min(65536, MAX_BYTES + 1 - size))
+                transport.settimeout(max(.1, deadline-time.monotonic()))
+                chunk = res.read1(min(65536, max_bytes + 1 - size))
                 if not chunk:
                     break
                 chunks.append(chunk)
                 size += len(chunk)
-                if size > MAX_BYTES:
-                    raise ValueError("页面超过 2 MiB 读取限额")
+                if size > max_bytes:
+                    raise ValueError(f"页面超过 {max_bytes // (1024 * 1024)} MiB 读取限额")
                 if time.monotonic() >= deadline:
                     raise TimeoutError("读取公开页面超时")
             data = b"".join(chunks)

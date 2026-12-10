@@ -11,6 +11,25 @@ from intelligence.service import LocalServer, load_keys
 from intelligence.store import Store, pack, task_row
 
 ROOT=Path(__file__).resolve().parent
+
+
+def queue_loop(store, event, *, schedule=True):
+    """Consume ready/approved tasks independently of periodic task creation."""
+    import time
+    last = 0
+    while not event.is_set():
+        try:
+            now = time.monotonic()
+            if schedule and (now-last > 20 or not last):
+                jobs.tick(store)
+                last = now
+            if jobs.run_one(store):
+                continue
+        except Exception as exc:
+            print("调度异常", type(exc).__name__, file=sys.stderr, flush=True)
+        event.wait(1)
+
+
 def main():
     p=argparse.ArgumentParser(description="AI 教培热点情报总控")
     p.add_argument("--db",default=str(ROOT/"data"/"intelligence.sqlite"))
@@ -36,6 +55,7 @@ def main():
     server=sub.add_parser("serve")
     server.add_argument("--port",type=int,default=18746)
     server.add_argument("--no-worker",action="store_true")
+    server.add_argument("--no-schedule",action="store_true",help="消费已就绪/已审批队列，不自动派发周期任务")
     server.add_argument("--require-role-login",action="store_true",help="本机默认只读，编辑和审批须使用角色密钥登录")
     server.add_argument("--reference-worker",action="store_true",help="停用通用队列时仍运行免费的参考视频调度")
     en=sub.add_parser("enqueue")
@@ -66,22 +86,8 @@ def main():
         keys=load_keys(base/"access.json")
         http=LocalServer(("127.0.0.1",args.port),store,keys,local_role="viewer" if args.require_role_login else "admin")
         event=threading.Event()
-        def loop():
-            last=0
-            import time
-            while not event.is_set():
-                try:
-                    now=time.monotonic()
-                    if now-last>20 or not last:
-                        jobs.tick(store)
-                        last=now
-                    if jobs.run_one(store):
-                        continue
-                except Exception as e:
-                    print("调度异常",type(e).__name__,file=sys.stderr,flush=True)
-                event.wait(1)
         if not args.no_worker:
-            threading.Thread(target=loop,daemon=True).start()
+            threading.Thread(target=queue_loop,args=(store,event),kwargs={"schedule":not args.no_schedule},daemon=True).start()
         if not args.no_worker or args.reference_worker:
             from intelligence import reference_schedule
             threading.Thread(target=reference_schedule.loop,args=(store,event),daemon=True).start()
