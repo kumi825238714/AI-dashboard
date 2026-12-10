@@ -27,3 +27,43 @@
 .agent-card-fields fieldset,.agent-direction-choices label{border:1px solid var(--border);border-radius:10px;background:var(--ops-subtle);padding:12px}
 .agent-report .tablewrap{border:1px solid var(--border);border-radius:10px}
 .agent-report h4,.agent-card h4{letter-spacing:-.01em}
+
+/* Five-step studio: all layout stays in the same-origin stylesheet. */
+.yyl-workspace{display:grid;grid-template-columns:190px minmax(0,1fr);gap:18px;align-items:start}
+.yyl-workspace *{box-sizing:border-box}.yyl-workspace :is(button,input,select,textarea){max-width:100%}
+.yyl-projects{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--ops-subtle);min-width:0}
+.yyl-projects h2{font-size:14px;margin:0 0 12px}.yyl-project-list{display:grid;gap:8px;margin:14px 0}
+.yyl-project-list button{text-align:left;white-space:normal;overflow-wrap:anywhere;padding:11px;background:var(--ops-surface);border:1px solid var(--border);border-radius:9px;width:100%}
+.yyl-project-list button[aria-current=true]{border-color:var(--ops-accent)}
+.yyl-legacy-entry{border-top:1px solid var(--border);margin-top:15px;padding-top:7px}
+.yyl-project-list small{display:block;font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5}
+.yyl-main{min-width:0}.yyl-project-title{display:flex;align-items:end;gap:12px;margin-bottom:16px}.yyl-project-title label{flex:1;min-width:0}
+.yyl-workspace label{font-size:12px;color:var(--muted);display:grid;gap:7px}
+.yyl-workspace :is(input,select,textarea){width:100%;min-width:0;font:inherit;font-size:14px;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--ops-surface)}
+.yyl-workspace textarea{resize:vertical;line-height:1.7;min-height:90px}
+.yyl-workspace button{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+.yyl-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.yyl-steps button{padding:12px 7px;font-size:11px;display:grid;gap:6px;justify-items:center;border:1px solid var(--border);border-radius:10px;background:var(--ops-surface)}
+.yyl-steps span{font-size:22px;color:var(--muted)}.yyl-steps button[aria-current=true]{border-color:var(--ops-accent);background:var(--ops-accent-bg);color:var(--ops-accent)}.yyl-steps button[aria-current=true] span{color:inherit}
+.yyl-status:empty{display:none}.yyl-status{font-size:13px;color:var(--ops-accent);padding:10px 0;overflow-wrap:anywhere}
+.yyl-form{display:grid;gap:18px;padding:22px;border:1px solid var(--border);border-radius:14px;margin-top:16px;background:var(--ops-surface);min-width:0}
+.yyl-step-heading span{font-size:11px;color:var(--muted)}.yyl-step-heading h2{font-size:21px;letter-spacing:-.03em;margin:6px 0}
+.yyl-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.yyl-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.yyl-choice{display:flex!important;align-items:center;gap:9px!important;border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--ops-subtle);cursor:pointer;line-height:1.5}
+.yyl-choice:has(input:checked){border-color:var(--ops-accent);background:var(--ops-accent-bg);color:var(--ops-accent)}
+.yyl-choice input,.yyl-checkbox input{width:auto!important;flex:none;accent-color:var(--ops-accent)}
+.yyl-actions,.yyl-next{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.yyl-next{justify-content:flex-end;border-top:1px solid var(--border);padding-top:18px;margin-top:8px}
+.yyl-actions a{font-size:13px}.yyl-notice{font-size:13px;line-height:1.8;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--ops-subtle);overflow-wrap:anywhere}
+.yyl-notice p{margin:6px 0}.yyl-pass{font-size:13px;color:var(--ops-accent);padding:12px;background:var(--ops-accent-bg);border-radius:9px}
+.yyl-report-grid{display:grid;gap:13px;min-width:0}.yyl-card{padding:16px;border:1px solid var(--border);border-radius:11px;min-width:0;overflow-wrap:anywhere}
+.yyl-card h3{font-size:15px;margin:0 0 12px}.yyl-card h4{font-size:13px}.yyl-prose{white-space:pre-wrap;font-size:14px;line-height:1.85;margin:6px 0 14px;overflow-wrap:anywhere}
+.yyl-card .tablewrap{max-width:100%;overflow-x:auto}.yyl-card th,.yyl-card td{font-size:12px;white-space:normal}
+.yyl-contact{max-width:100%;border-radius:9px}.yyl-binding{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;margin:12px 0}.yyl-binding strong{font-size:12px}
+.yyl-stills,.yyl-covers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+.yyl-workspace figure{margin:0;min-width:0}.yyl-workspace figure img{width:100%;display:block;border-radius:8px;border:1px solid var(--border)}
+.yyl-workspace figcaption{font-size:12px;color:var(--muted);line-height:1.8;padding:8px 0}.yyl-workspace figcaption small{display:block}.yyl-video{width:100%;max-height:520px;background:#101318;border-radius:10px}
+.yyl-checklist{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px}.yyl-checklist li{display:flex;gap:12px;justify-content:space-between;padding:15px;border-bottom:1px solid var(--border);font-size:13px}.yyl-checklist li:last-child{border:0}.yyl-checklist strong{font-size:12px;font-weight:500;color:var(--muted);text-align:right}
+.yyl-checkbox{display:flex!important;align-items:center}.yyl-form details{min-width:0;overflow-wrap:anywhere}.yyl-form details summary{font-size:13px;cursor:pointer;margin:5px 0 12px}.yyl-form details li{overflow-wrap:anywhere;font-size:12px;line-height:1.8}
+@media(max-width:1000px){.yyl-workspace{grid-template-columns:150px minmax(0,1fr);gap:12px}.yyl-form{padding:16px}.yyl-choices{grid-template-columns:1fr}.yyl-covers,.yyl-stills{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.yyl-workspace{grid-template-columns:minmax(0,1fr)}.yyl-projects{padding:12px}.yyl-project-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:170px;overflow:auto}.yyl-project-title{align-items:end}.yyl-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.yyl-steps button{font-size:10px;padding:9px 3px}.yyl-steps span{font-size:19px}.yyl-form{padding:13px;gap:15px}.yyl-fields,.yyl-covers,.yyl-stills{grid-template-columns:minmax(0,1fr)}.yyl-next button{width:100%}.yyl-binding{grid-template-columns:minmax(0,1fr)}.yyl-checklist li{gap:8px;padding:12px}.yyl-step-heading h2{font-size:19px}}
