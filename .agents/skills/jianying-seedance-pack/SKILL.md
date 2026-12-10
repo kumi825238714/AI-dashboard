@@ -15,7 +15,8 @@ description: 将 AI 数据看板已审定分镜编译为剪映草稿 ZIP、中�
 
 ## 剪映草稿与 Hypit
 
-- `export_jianying_bundle` 要求当前分镜已由管理员批准。ZIP 含 `draft_content.json`、`draft_meta_info.json`、独立主视频/口播字幕/花字/配音轨、素材、UTF-8 `subtitles.srt` 与替换素材清单；JSON 时间单位是微秒，即毫秒 ×1000，画布 1080×1920。
+- `export_jianying_bundle` 要求当前分镜已由管理员批准。ZIP 含 `draft_content.json`、macOS 11.8 所需的同内容 `draft_info.json`、`draft_meta_info.json`、独立主视频/口播字幕/花字/配音轨、素材、UTF-8 `subtitles.srt` 与替换素材清单；JSON 时间单位是微秒，即毫秒 ×1000，画布 1080×1920。
+- 先完整解压，在剪映中新建空白草稿并返回首页。运行包内 `python3 install_draft.py --draft-folder "空白草稿目录"` 检查，再加 `--apply`：保留原生 ID 和登记、备份原 JSON、复制素材并将路径改为安装位置的绝对路径。脚本拒绝覆盖非空草稿，不编辑全局草稿索引。剪映原生接口识别工程尺寸/时长不等于视觉和音轨验收；必须打开编辑器检查后才能宣称成功导入。
 - 解压成独立草稿目录，按目标剪映版本导入或放入草稿目录；先备份已有项目。相对素材路径可能需要在客户端重连。未在目标客户端实际打开前，标记“草稿候选 / 导入未验证”；结构校验不能代替导入验收。
 - `export_hypit_bundle` 交接 `Brief.md`、`Treatment.md`、`Timeline.md`、`script.md` 与语义事件锚点。Brief 记录目标和事实，Treatment 记录导演方案，Timeline 记录有限时轴，script 记录词义触发。此包不是已运行的 SVML / Recipe / Run；继续 `/hypit` 时遵循本机 Hypit Skill，配置 Runtime 后再编译与渲染。
 

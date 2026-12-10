@@ -97,7 +97,7 @@ python3 -B scripts/rollback_fusion_v2.py --restore-db --backup-file <备份.sqli
 
 ## 已知限制、阻塞与下一步
 
-1. **剪映客户端导入未验证。** 草稿结构、微秒多轨、素材包与 SRT 已验证。ZIP 需解压为草稿目录，具体版本可能要求重连相对素材路径；`import_verified=false` 和使用说明明确展示。下一步在用户指定剪映专业版中打开隔离草稿并验收字体、字幕位置与音轨；不能将 ZIP 合法宣称为任意版本必然可导入。
+1. **剪映客户端完整播放验收待前台授权。** 后续实机验证发现并修复 macOS 11.8 草稿文件名和素材路径兼容问题，原生接口已识别 15 秒、1080×1920 工程；详见下节。字体、字幕位置和音轨仍未在编辑器中实际播放验收，保持 `import_verified=false`；不能将元数据解析成功宣称为完整导入成功。
 2. **Hypit Runtime 渲染未执行。** 本次实现规格书要求的四份导演文档、语义锚点和项目标记，供 `/hypit` 继续编写 Source / Recipe / Run；未假装已生成 MG 成片。
 3. **Seedance 付费生成未执行。** 每段 ≤15 秒并包含四层提示词；`@图片1/@图片2` 是待上传核验的自有角色/场景锚点。超过 15 秒按连续分段处理。跨段原镜头台词保留参考，最终生成时应按局部时段重分配，不重复整句。
 4. **子任务 A 智能配齐尚待合并联调。** 前端按 `POST /api/references/auto-fill {project_id}` / `{box_ids}` 对接，404 明确提示公共框手选；未把尚不存在的服务标记为可用。
@@ -106,3 +106,21 @@ python3 -B scripts/rollback_fusion_v2.py --restore-db --backup-file <备份.sqli
 7. 强杀进程留下的 running 请求保守保留，防止不明状态重复计费；v1 仍可使用，后续可增加管理员核对并结束遗留请求的界面。当前不自动重新调用付费模型。
 
 格式依据：[Seedance 2.0 官方发布说明](https://seed.bytedance.com/zh/blog/official-launch-of-seedance-2-0)、[字节跳动提示词 Skill](https://github.com/bytedance/agentkit-samples/blob/main/skills/byted-sol-seedance-prompt/SKILL.md)、[pyJianYingDraft 草稿字段模板](https://github.com/GuanYixuan/pyJianYingDraft/blob/main/pyJianYingDraft/assets/draft_content_template.json)。这些依据仅用于格式与能力边界，不构成客户端兼容验证。
+
+## 追加：本机剪映草稿导入兼容验证（2026-12-10）
+
+用户追加要求继续验证导入。发现本机安装的剪映专业版为 `/Applications/VideoFusion-macOS.app`，bundle ID `com.lemon.lvpro`，版本 11.8.0。通过 Orca 在后台启动；原生本地项目查询返回 0 个草稿。仅创建名称带 `Fusion导入验收` / `可删除` 的两个独立测试草稿，未修改其他作品或生产数据库。
+
+发现并修复：
+
+- 原包仅有 `draft_content.json`。本机剪映新建的空白工程实际采用 `draft_info.json`；只放原文件，原生 `/editor/project/preview` 返回 HTTP 409 `preview_metadata_unavailable`。增加同内容 `draft_info.json` 后，接口返回 HTTP 200、`durationUs=15000000`、`width=1080`、`height=1920` 和真实 timelineId。
+- 可移动 ZIP 使用相对素材路径，需要安装时重连。包内新增独立 `install_draft.py`，默认 dry-run，仅允许目标为剪映已创建且当前关闭的空白草稿。应用前备份原 JSON，保留原生项目 ID/登记，复制图片和配音并写入目标绝对路径；拒绝非空草稿与越界/符号链接素材。无需修改全局项目列表。
+- 实际使用修复后 ZIP 的安装脚本安装到 `Fusion导入验收_修复后_可删除`，原生项目 ID `38B94DE4-06CC-44D4-959F-95BC3C7BDCC0`；再次得到上述 HTTP 200 元数据结果。
+
+证据目录：`/tmp/fusion-jianying-import-ivhk2v3a`，含原 ZIP、修复 ZIP、空白原生 JSON 备份、失败/成功预览回执和安装后的真实素材。原始包保留为 `current-bundle.zip`，修复包为 `fixed-bundle.zip`；原生工程在 `~/Movies/JianyingPro/User Data/Projects/com.lveditor.draft/`。鉴权令牌仅用于剪映本机接口请求，未写入报告、代码或证据文件。
+
+**尚未通过完整导入验收。** 剪映窗口处于另一 macOS Space，Orca 后台点击返回 `background_unavailable` 且明确未发送点击。没有改用前台或其他 UI 自动化绕过。依据 `orca-computer-use` 指引要求，已请求前台操作授权；在授权前未打开编辑器播放，因此无法确认文本样式、素材加载和音轨听感。下一步仅需打开上面的修复后工程，检查四条轨道、4 张卡片、8 个字幕/花字片段和整轨配音，实际播放并截图留证；若客户端丢字段，再据实修正，不能提前把 `import_verified` 改为 true。
+
+追加回归：`python3 -B -m unittest discover -s tests -v` 共 484 项，483 通过、1 失败，129.919 秒；日志 `/tmp/fusion-jianying-import-tests.log`。新增安装器、真实 ZIP/FFmpeg 和 Chrome 验证通过。唯一失败是既有 `RollbackTest.test_status_and_hot_backup_restore_only_temporary_database`：共享标签 `checkpoint/pre-fusion-v2-20261210` 此时实际指向 `a8658e797c8a1a48b40ac85ba9d88a6397f69d27`，不再是约定 `470f3a6`，所以脚本 `--status` 正确给出 `anchor_matches=false`。本次未移动或覆盖该共享标签，也未弱化测试；需协调者核对锚点变更。正式备份只读检查仍 `integrity=ok`，当前大小 46,112,768 字节。
+
+安装器测试覆盖 dry-run 无写入、路径重连、原生 ID 保留、原 JSON 备份、重复执行拒绝覆盖。`node --check web/ops_fusion.js`、`git diff --check` 和交付 Skill 校验通过；Chrome 1440/390 均无溢出、CSP 或 JS 异常，音视频 readyState=4。本次没有真实付费 API 请求。

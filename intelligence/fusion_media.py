@@ -312,13 +312,16 @@ def build_jianying_bundle(store, project, board, script, directory):
     meta = dict(draft_id=draft["id"], draft_name=project["title"], draft_fold_path="", draft_root_path="", draft_cover="", draft_content="draft_content.json",
                 tm_duration=draft["duration"], tm_draft_create=0, tm_draft_modified=0, draft_materials=[dict(type=k,value=[]) for k in (0,1,2,3,6,7,8)], draft_type="", draft_is_invisible=False)
     name = f"jianying-{project['id']}-v{board['version']}.zip"
-    checklist = "\n".join([project["title"], "解压为独立草稿目录，备份后放入剪映专业版草稿目录，再打开草稿。不同版本字段存在差异，必要时重连 assets 中的媒体。",
+    checklist = "\n".join([project["title"], "先完整解压本包。在剪映中新建一个空白草稿并返回首页，找到该空白草稿目录。不要覆盖已有作品。",
+        '运行 python3 install_draft.py --draft-folder "空白草稿完整路径" 查看检查结果；确认后添加 --apply。脚本拒绝覆盖非空草稿，自动备份 JSON、复制素材并重连绝对路径。',
+        "本包同时提供 draft_content.json 与 macOS 剪映 11.8 使用的 draft_info.json；仅复制 ZIP 或文件夹不等于完成本地草稿登记。安装到剪映已创建的空白草稿后，从首页重新打开。",
         "本包是多轨道可编辑草稿候选；尚未在你的剪映版本完成导入验收。占位图需替换为自有拍摄/录屏。字幕也可单独拖入 subtitles.srt。",
         "预览后核对中文字体、画幅、字幕、安全区和配音。没有 TTS 时音频轨为空，请自行录音。",
         *[f"{s['shot_id']} {s['start_ms']}–{s['end_ms']}ms | {s['visual']} | {s['action']} | {s['material_source']}" for s in board["shots"]]])
     with zipfile.ZipFile(directory/name, "w", zipfile.ZIP_DEFLATED) as archive:
-        for filename, body in (("draft_content.json", draft),("draft_meta_info.json",meta)):
+        for filename, body in (("draft_content.json", draft),("draft_info.json", draft),("draft_meta_info.json",meta)):
             archive.writestr(filename,json.dumps(body,ensure_ascii=False,indent=2))
+        archive.writestr("install_draft.py", JIANYING_INSTALLER)
         archive.writestr("subtitles.srt",srt(board["shots"]))
         archive.writestr("shooting_and_edit_checklist.txt",checklist)
         for card in images:
@@ -329,6 +332,78 @@ def build_jianying_bundle(store, project, board, script, directory):
                 archive.write(path,"assets/audio/"+path.name)
     return dict(name=name,url=url(project["id"],name),renderer=renderer,import_verified=False,
                 script_version=script["version"],storyboard_version=board["version"],note="草稿结构与素材已打包；剪映客户端导入尚待验收，不是可直接导入 ZIP 的承诺")
+
+
+# Included in each ZIP so relocation works without access to the dashboard repo.
+# Requires a native, empty draft: no global draft index or existing work is replaced.
+JIANYING_INSTALLER = r'''"""Install into a closed, empty draft created by Jianying; dry-run by default."""
+import argparse
+import json
+import os
+import shutil
+import uuid
+import zipfile
+from pathlib import Path
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--draft-folder", required=True)
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    source = Path(__file__).resolve().parent
+    target = Path(args.draft_folder).expanduser()
+    if target.is_symlink() or not target.is_dir() or target.resolve() == source:
+        raise ValueError("目标必须是剪映创建的独立空白草稿目录")
+    target = target.resolve()
+    meta_file = target / "draft_meta_info.json"
+    files = [target / name for name in ("draft_content.json", "draft_info.json") if (target / name).exists()]
+    if not meta_file.is_file() or not files or any(p.is_symlink() for p in [meta_file, *files]):
+        raise ValueError("缺少剪映原生草稿文件，或文件是符号链接")
+    for path in files:
+        native = json.loads(path.read_text(encoding="utf-8"))
+        if native.get("duration", 0) or any(t.get("segments") for t in native.get("tracks", [])):
+            raise ValueError("拒绝覆盖非空草稿，请新建空白草稿并返回首页")
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    if not meta.get("draft_id"):
+        raise ValueError("缺少原生草稿 ID")
+    draft = json.loads((source / "draft_content.json").read_text(encoding="utf-8"))
+    assets = source / "assets"
+    if not assets.is_dir() or assets.is_symlink() or (target / "assets").exists():
+        raise ValueError("缺少素材目录，或目标已有素材；请使用新的空白草稿")
+    for path in assets.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("素材不能是符号链接")
+    for kind in ("videos", "audios"):
+        for material in draft["materials"].get(kind, []):
+            relative = Path(material["path"])
+            if relative.is_absolute() or ".." in relative.parts or not relative.parts or relative.parts[0] != "assets":
+                raise ValueError("素材路径超出包目录")
+            if not (source / relative).is_file():
+                raise ValueError("素材缺失：" + str(relative))
+            material["path"] = str(target / relative)
+    meta.update(tm_duration=draft["duration"], draft_fold_path=str(target), draft_root_path=str(target.parent))
+    print(json.dumps(dict(target=str(target), duration_us=draft["duration"], tracks=len(draft["tracks"]), apply=args.apply), ensure_ascii=False))
+    if not args.apply:
+        print("检查通过。请确保已退出此空白工程到剪映首页，再添加 --apply。")
+        return
+    backup = target / ("fusion-empty-backup-" + uuid.uuid4().hex + ".zip")
+    with zipfile.ZipFile(backup, "x", zipfile.ZIP_DEFLATED) as archive:
+        for path in [meta_file, *files]:
+            archive.write(path, path.name)
+    shutil.copytree(assets, target / "assets")
+    shutil.copy2(source / "subtitles.srt", target / "subtitles.srt")
+    for name, data in (("draft_content.json", draft), ("draft_info.json", draft), ("draft_meta_info.json", meta)):
+        staged = target / (".fusion-" + uuid.uuid4().hex + ".tmp")
+        staged.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(staged, target / name)
+    print("安装完成；保留原生草稿 ID 与登记。请在剪映首页重新打开，核对字幕、配音及画面。备份：" + str(backup))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, KeyError) as error:
+        raise SystemExit(str(error))
+'''
 
 
 def build_hypit_bundle(project, board, script, directory):
