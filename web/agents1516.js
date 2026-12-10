@@ -228,27 +228,67 @@ function studioField(title,name,value="",kind="text",extra=""){
 function studioSelect(title,name,choices,value){return `<label>${esc(title)}<select name="${name}">${select(choices,value)}</select></label>`;}
 function studioChoices(name,choices,value){return `<div class="yyl-choices">${Object.entries(choices).map(([key,title])=>`<label class="yyl-choice"><input type="radio" name="${name}" value="${key}" ${key===value?"checked":""}><span>${esc(title)}</span></label>`).join("")}</div>`;}
 function studioCard(title,body){return `<article class="yyl-card"><h3>${esc(title)}</h3>${body}</article>`;}
-function studioNote(result){const note=result?.note||result?.message;return note?`<p class="yyl-notice" role="status">${esc(note)}</p>`:"";}
+function studioNote(result){const note=result?.note||result?.message||result?.generation?.fallback_reason;return note?`<p class="yyl-notice" role="status">${esc(note)}</p>`:"";}
+// Only generated tags enter the DOM. Raw HTML in a Skill document remains text.
+function skillInline(text){
+ const tokens=[],hold=html=>{tokens.push(html);return `\u0000${tokens.length-1}\u0000`;};
+ let value=String(text).replace(/\u0000/g,"�").replace(/`([^`]+)`/g,(_,code)=>hold(`<code>${esc(code)}</code>`));
+ value=esc(value).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,name,url)=>hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>`));
+ value=value.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/(?<!\*)\*([^*]+)\*(?!\*)/g,"<em>$1</em>").replace(/~~(.+?)~~/g,"<del>$1</del>");
+ return value.replace(/\u0000(\d+)\u0000/g,(_,i)=>tokens[Number(i)]);
+}
+function renderSkillMarkdown(md){
+ const lines=String(md??"").replace(/\r\n/g,"\n").split("\n"),out=[];
+ const cells=line=>line.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(s=>s.trim().replace(/\\\|/g,"|"));
+ const listMatch=line=>line.match(/^(\s*)([-+*]|\d+[.)])\s+(.*)$/);
+ const blockStart=(line,i)=>/^\s*(#{1,4}\s|```|~~~|>|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)||listMatch(line)||(i+1<lines.length&&line.includes('|')&&/^\s*\|?\s*:?-+:?\s*\|/.test(lines[i+1]));
+ for(let i=0;i<lines.length;){
+  const line=lines[i];if(!line.trim()){i++;continue;}
+  const fence=line.match(/^\s*(```+|~~~+)([^\s]*)\s*$/);
+  if(fence){const code=[];i++;while(i<lines.length&&!lines[i].trim().startsWith(fence[1]))code.push(lines[i++]);i++;out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);continue;}
+  const heading=line.match(/^(#{1,4})\s+(.+)$/);if(heading){out.push(`<h${heading[1].length}>${skillInline(heading[2])}</h${heading[1].length}>`);i++;continue;}
+  if(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)){out.push('<hr>');i++;continue;}
+  if(/^\s*>/.test(line)){const quote=[];while(i<lines.length&&/^\s*>/.test(lines[i]))quote.push(lines[i++].replace(/^\s*> ?/,""));out.push(`<blockquote>${renderSkillMarkdown(quote.join("\n"))}</blockquote>`);continue;}
+  if(line.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-+:?\s*\|/.test(lines[i+1])){
+   const headers=cells(line),rows=[];i+=2;while(i<lines.length&&lines[i].trim().startsWith('|'))rows.push(cells(lines[i++]));
+   out.push(`<div class="yyl-md-table" tabindex="0"><table><thead><tr>${headers.map(c=>`<th>${skillInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${headers.map((_,n)=>`<td>${skillInline(row[n]||'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue;
+  }
+  const first=listMatch(line);
+  if(first){const indent=first[1].length,ordered=/\d/.test(first[2]),tag=ordered?'ol':'ul',items=[];
+   while(i<lines.length){const m=listMatch(lines[i]);if(!m||m[1].length!==indent||/\d/.test(m[2])!==ordered)break;
+    const body=[m[3]];i++;
+    while(i<lines.length){if(!lines[i].trim()){if(i+1<lines.length&&(lines[i+1].match(/^\s*/)[0].length>indent||listMatch(lines[i+1])?.[1].length===indent)){body.push('');i++;continue;}break;}
+     const next=listMatch(lines[i]);if(next&&next[1].length<=indent)break;
+     if(lines[i].match(/^\s*/)[0].length<=indent)break;
+     body.push(lines[i++].slice(indent+2));}
+    items.push(`<li>${renderSkillMarkdown(body.join('\n'))}</li>`);
+    while(i<lines.length&&!lines[i].trim())i++;
+   }
+   out.push(`<${tag}${ordered?` class="yyl-takeaways" start="${parseInt(first[2],10)}"`:''}>${items.join('')}</${tag}>`);continue;
+  }
+  const paragraph=[line];i++;while(i<lines.length&&lines[i].trim()&&!blockStart(lines[i],i))paragraph.push(lines[i++]);out.push(`<p>${paragraph.map(skillInline).join('\n')}</p>`);
+ }
+ return out.join('\n');
+}
+const skillViews={};
+function skillDocument(md,key){return `<div class="yyl-actions">${studioButton(skillViews[key]?"原版渲染视图":"原版 .md 源码视图","view",key)}</div>`+(skillViews[key]?`<pre class="yyl-source" data-skill-source="${esc(key)}">${esc(md)}</pre>`:`<article class="yyl-skill-markdown" data-skill-render="${esc(key)}">${renderSkillMarkdown(md)}</article>`);}
+function studioNativeFiles(result){
+ const files=result?.native_files||{},names=Object.keys(files);if(!names.length)return '';
+ const selected=names.includes(studio.nativeFile)?studio.nativeFile:(names.find(n=>n==='outline.md')||names[0]);studio.nativeFile=selected;
+ return `<section class="yyl-file-viewer"><h3>Skill 原生文件</h3><div class="yyl-file-tabs" role="tablist">${names.map(n=>`<button type="button" role="tab" aria-selected="${n===selected}" data-agent-action="yyl-file" data-id="${esc(n)}">${esc(n)}</button>`).join('')}</div>${studioButton('复制当前原生文件','copy-file')}<pre class="yyl-source" data-native-file="${esc(selected)}">${esc(files[selected])}</pre></section>`;
+}
 function studioResult1(r){
- if(!r)return "";
- const report=r.report||r.analysis||r, timeline=report.timeline_alignment||report.timeline||report.segments||report.visual_voice_table||[];
- const formula=report.formula||{}, example=formula.adaptation_example||{}, persona=report.persona||{};
- const adapted=example.spoken_script||r.adapted_script||r.adaptation_script||report.adapted_script||report.original_script;
- const formulaFields={topic_formula:"选题公式",structure_formula:"结构公式",title_cover_formula:"标题与封面公式",visual_hook_formula:"视觉钩子公式",pacing_formula:"节奏公式"};
- const formulaHTML=Object.entries(formulaFields).filter(([key])=>formula[key]).map(([key,name])=>`<h4>${esc(name)}</h4><p class="yyl-prose">${esc(studioText(formula[key]))}</p>`).join("")||`<p class="yyl-prose">${esc(studioText(report.reusable_formula||report.formula||report.viral_formula||report.reusable_patterns)||"尚未取得完整拆解结果。")}</p>`;
- const points=report.top_3_takeaways||report.takeaways||report.best_three||report.top_points||report.highlights||[];
- const pointsHTML=Array.isArray(points)?`<ol class="yyl-takeaways">${points.map(x=>`<li>${esc(studioText(x))}</li>`).join("")}</ol>`:`<p class="yyl-prose">${esc(studioText(points))}</p>`;
- const personaHTML=typeof persona==="object"?Object.entries({tags:"人设标签",audio_memory:"声音记忆点",visual_memory:"视觉记忆点",positioning:"内容定位"}).filter(([key])=>persona[key]).map(([key,name])=>`<h4>${esc(name)}</h4><p class="yyl-prose">${esc(studioText(persona[key]))}</p>`).join(""):esc(studioText(persona));
- return studioNote(r)+`<div class="yyl-report-grid">${studioCard("可复用爆款公式",formulaHTML+`${adapted?`<h4>👉 套到我们账号的原创改编稿</h4><p>${esc(example.new_title||"")}</p><p class="yyl-prose yyl-adapted-script">${esc(studioText(adapted))}</p><h4>原创画面方案</h4><p class="yyl-prose">${esc(studioText(example.visual_plan))}</p>`:""}`)}${studioCard("画面 × 口播协同",timeline.length?table(["段落","时间","画面","口播","协同方式","为什么有效"],timeline.map(x=>[esc(studioText(x.segment)),esc(x.time_range||x.time||x.timecode||`${x.start_seconds??x.start??""}–${x.end_seconds??x.end??""}`),esc(studioText(x.visual||x.picture||x.screen)),esc(studioText(x.spoken||x.narration||x.voice||x.text)),esc(studioText(x.synergy)),esc(studioText(x.why_effective))]),""):blank("取得视频或带时间码字幕后显示。"))}${studioCard("最值得借鉴的 3 个点",pointsHTML+`<h4>人设与内容定位</h4>${personaHTML}<h4>下一步行动</h4><p class="yyl-prose">${esc(studioText(report.next_action))}</p><details class="yyl-transcript"><summary>完整文字转写稿</summary><p class="yyl-prose">${esc(studioText(r.full_transcript||report.full_transcript||r.transcript||report.transcript)||"尚未取得转写")}</p></details>`)}</div>
- ${r.contact_sheet_url?`<a href="${esc(r.contact_sheet_url)}" target="_blank" rel="noopener"><img class="yyl-contact" src="${esc(r.contact_sheet_url)}" alt="视频时间码九宫格"></a>`:""}
- ${r.archive_path||r.benchmark_path?`<p class="minor">已存档：${esc(r.archive_path||r.benchmark_path)}</p>`:""}${r.status!=="needs_paste"?studioButton("同步到四维参考池","sync"):""}`;
+ if(!r)return '';
+ const sheets=r.contact_sheet_urls||[r.contact_sheet_url].filter(Boolean);
+ return studioNote(r)+(r.markdown_report?`<div class="yyl-actions">${studioButton('一键复制整份 Markdown','copy-report')}${studioLink(r.markdown_url,'下载原版 .md',true)}${studioButton('同步到四维参考池','sync')}</div><details class="yyl-evidence"><summary>我抓到了什么 · manifest.txt 与全部接触表</summary><pre class="yyl-source">${esc(r.manifest_text||r.evidence_level||'已载入原生存档；未附证据包')}</pre>${sheets.map((url,i)=>`<a href="${esc(url)}" target="_blank" rel="noopener"><img class="yyl-contact" src="${esc(url)}" alt="原生抽帧接触表 ${i+1}"></a>`).join('')}</details><div class="yyl-card">${skillDocument(r.markdown_report,'step1')}</div><p class="minor">存档：${esc(r.archive_path||'')}</p>`:'');
 }
 function studioResult2(r){
- if(!r)return "";
- const segments=r.segments||r.prompts?.segments||r.prompts||[];
- const valid=r.validation===true||r.validation?.valid===true||r.validation?.passed===true||r.validated===true;
- return studioNote(r)+(valid?'<p class="yyl-pass">✓ 已过自检：每段自包含 · 末拍留 0.5s · 单图单任务</p>':'<p class="minor">请核对每段画面、参考图绑定和接续状态。</p>')+
- (Array.isArray(segments)&&segments.length?studioButton("复制全部段落提示词","copy-all")+segments.map((segment,index)=>studioCard(segment.title||`第 ${index+1} 段`, `<p class="minor">模型参数：${esc(typeof segment.model_params==="object"?JSON.stringify(segment.model_params):studioText(segment.model_params))}</p><p class="yyl-prose" id="yyl-prompt-${index}">${esc(studioText(segment.prompt_text||segment.full_block_markdown||segment.prompt||segment.text||segment))}</p><p class="minor">段尾状态：${esc(studioText(segment.end_state||segment.continuity||segment.next_state))}</p>${studioButton("复制本段提示词","copy",String(index))}`)).join(""):"");
+ if(!r)return '';
+ const segments=r.segments||[];
+ return studioNote(r)+`<p class="yyl-pass">${r.validation?.valid?'✓ 已过自检':'待修订：请检查自检输出'}</p><div class="yyl-actions">${studioButton('复制整份完整 Markdown','copy-all')}${studioButton(skillViews.step2?'原版渲染视图':'原版 Markdown 源码','view','step2')}</div>`+
+ (skillViews.step2?`<pre class="yyl-source" data-skill-source="step2">${esc(r.full_markdown||'')}</pre>`:`<article class="yyl-skill-markdown" data-director-notes>${renderSkillMarkdown(r.director_notes||'')}</article>`)+
+ `<details open class="yyl-validator"><summary>prompt_builder.py --validate 原生自检输出</summary><pre class="yyl-source">${esc(r.skill_validator_output||'此历史记录未保存原生校验输出')}</pre></details>`+
+ (skillViews.step2?'':segments.map((s,i)=>`<article class="yyl-card yyl-skill-markdown" data-prompt-block="${i}">${renderSkillMarkdown(s.full_block_markdown||s.prompt_text||'').replace('<pre><code>',`<pre><code id="yyl-prompt-${i}">`)}<div class="yyl-actions">${studioButton('复制本段完整外壳','copy',String(i))}${studioButton('仅复制本段提示词文本','copy-text',String(i))}</div></article>`).join(''));
 }
 function studioBody(p){
  const step=studio.step, saved=p.inputs?.[String(step)]||{}, v=(key,def="")=>saved[key]??def;
@@ -256,7 +296,7 @@ function studioBody(p){
  const stale=result?.stale?'<p class="yyl-notice">前面内容有更新，本步展示的是上一版结果，建议重新生成。</p>':"";
  let body="";
  if(step===1){
-   body=studioField("竞品视频链接","url",v("url"),"url",'placeholder="粘贴抖音、小红书、B 站等作品链接"')+
+   body=`<details class="yyl-archives"><summary>从已有 benchmarks/ 存档载入</summary>${studioSelect('原生 Skill 报告','archive_relpath',{'':'选择原版报告',...Object.fromEntries((studio.data.benchmark_archives||[]).map(a=>[a.archive_relpath,a.title]))},'')}${studioButton('载入原版报告','load-archive')}</details>`+studioField("竞品视频链接","url",v("url"),"url",'placeholder="粘贴抖音、小红书、B 站等作品链接"')+
     studioSelect("从已采库挑选","content_id",{"":"选择一条已入库作品",...Object.fromEntries((studio.data.candidates||[]).map(x=>[x.content_id,x.title||x.content_id]))},v("content_id"))+
     `<label>或上传本地 MP4<input type="file" name="video_upload" accept="video/mp4,.mp4"><small>使用自己有权处理的完整视频，最大 40 MiB。</small></label>`+
     `<details ${result?.status==="needs_paste"?"open":""}><summary>粘贴视频文案 / 字幕继续拆解</summary>${studioField("文案或带时间码字幕","pasted_text",v("pasted_text"),"textarea")}</details>`+
@@ -267,28 +307,29 @@ function studioBody(p){
    body=studioField("原创口播 / 故事脚本","script",script,"textarea",'rows="8" placeholder="可从拆解带入，也可直接粘贴自己的脚本"')+
     studioChoices("tier",{"short":"短视频档","cinema":"电影精品档"},v("tier","short"))+
     studioChoices("writing",{"A":"写法 A · 一镜到底","B":"写法 B · 多分镜"},v("writing","B"))+
-    `<div class="yyl-fields">${studioSelect("目标工具","tool",{"seedance-2.5":"即梦 Seedance 2.5","seedance-2.0":"Seedance 2.0","libtv":"LibTV","dreamina":"Dreamina"},v("tool","seedance-2.5"))}${studioSelect("画幅","aspect_ratio",{"9:16":"9:16 竖屏","16:9":"16:9 横屏"},v("aspect_ratio","9:16"))}${studioSelect("基调","tone",{"phone":"手机实拍","cinematic":"电影摄影"},v("tone","phone"))}</div>`+
+    `<div class="yyl-fields">${studioSelect("目标工具","tool",{"seedance-2.5":"即梦 Seedance 2.5","seedance-2.0":"Seedance 2.0","libtv":"LibTV","dreamina":"Dreamina","tt_ai":"TT AI"},v("tool","seedance-2.5"))}${studioSelect("画幅","aspect_ratio",{"9:16":"9:16 竖屏","16:9":"16:9 横屏"},v("aspect_ratio","9:16"))}${studioSelect("基调","tone",{"phone":"手机实拍","cinematic":"电影摄影"},v("tone","phone"))}</div>`+
     `<details><summary>参考图任务绑定（留空就是纯文生）</summary><div id="yyl-bindings">${Array.from({length:studio.bindings},(_,i)=>`<div class="yyl-binding"><strong>图片 ${i+1}</strong>${studioField("锁定什么",`lock_${i}`,references[i]?.lock||"")}${studioField("不使用什么",`exclude_${i}`,references[i]?.exclude||"")}</div>`).join("")}</div>${studioButton("添加参考图绑定行","binding")}</details>`+
     studioButton("生成分段导演提示词","run","2","primary")+studioResult2(result)+`<div class="yyl-next">${studioButton("不需要代码动效，直接跳 ④ 做封面 →","step","4")}${studioButton("需要 16:9 动态讲解片段 → ③ Remotion","step","3")}</div>`;
  }else if(step===3){
    body=studioChoices("theme",{"command-film":"command-film · 暗黑命令室","studio-white":"studio-white · 纯白教培室","research-desk":"research-desk · 研报分析台"},v("theme","studio-white"))+
-    `<div class="yyl-fields">${studioSelect("布局模板","layout",{"chapter-explainer":"分章节要点递进卡","luxury-perspective-gallery":"3D 透视卡片展示","comparison-split":"左右前后对比"},v("layout","chapter-explainer"))}${studioSelect("篇幅","strength",{"Quick":"Quick · 60 秒以内","Standard":"Standard · 1–4 分钟","Strict":"Strict · 长篇精修"},v("strength","Quick"))}</div>`+
+    `<div class="yyl-fields">${studioSelect("布局模板","layout",{"chapter-explainer":"分章节要点递进卡","luxury-perspective-gallery":"3D 透视卡片展示","comparison-split":"左右前后对比","charity-doodle-poster":"手绘公益海报"},v("layout","chapter-explainer"))}${studioSelect("篇幅","strength",{"Quick":"Quick · 60 秒以内","Standard":"Standard · 1–4 分钟","Strict":"Strict · 长篇精修"},v("strength","Quick"))}</div>`+
     studioField("讲解文案","script",script,"textarea",'rows="7"')+
     `<div class="yyl-actions">${studioButton("🖼️ 先生成静帧预览","stills","","primary")}${studioButton("🎬 渲染 16:9 高清动态 MP4","render")}</div><p class="minor">1920×1080 · 30 帧。先检查文字与排版；视频为无声片段，配音在后期汇合。长片渲染需要等待。</p>`+
-    `<div class="yyl-stills">${(result?.preview_urls||[]).map((url,i)=>`<figure><a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="第 ${i+1} 章静帧预览" loading="lazy"></a><figcaption>第 ${i+1} 章 · 1920×1080</figcaption></figure>`).join("")}</div>`+
+    (result?.execution_strength_line?`<p class="yyl-execution">Execution Strength<br>${esc(result.execution_strength_line)}</p>`:'')+`<div class="yyl-stills">${(result?.preview_urls||[]).map((url,i)=>`<figure><a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="第 ${i+1} 章静帧预览" loading="lazy"></a><figcaption>第 ${i+1} 章 · 1920×1080</figcaption></figure>`).join("")}</div>`+
     (result?.video_url?`<video class="yyl-video" src="${esc(result.video_url)}" controls preload="metadata"></video>`:"")+
-    `<div class="yyl-actions">${studioLink(result?.source_zip_url,"下载可编辑 Remotion 源码",true)}${studioLink(result?.video_url,"下载 16:9 高清 MP4",true)}</div>`+
+    `<div class="yyl-actions">${studioLink(result?.source_zip_url,"下载可编辑 Remotion 源码",true)}${studioLink(result?.video_url,"下载 16:9 高清 MP4",true)}</div>`+studioNativeFiles(result)+
     `<div class="yyl-next">${studioButton("下一步 → ④ 生成高点击率封面","step","4")}</div>`;
  }else if(step===4){
-   body=studioField("封面标题","title",v("title",p.title==="未命名作品"?"":p.title),"textarea",'rows="3" placeholder="用 [方括号] 圈出关键词，回车控制断行"')+
+   body=studioButton('✨ 按 brand-system.md 智能设计封面 brief.json','draft-brief')+studioField("封面标题","title",v("title",p.title==="未命名作品"?"":p.title),"textarea",'rows="3" placeholder="用 [方括号] 圈出关键词，回车控制断行"')+
     `<div class="yyl-fields">${studioField("左上角小标签","kicker",v("kicker","AI 实操 · 爆款拆解"))}${studioField("左下角账号署名（可修改或留空）","brand_name",v("brand_name","@鱼亦乐"))}${studioField("副标题（可选）","subtitle",v("subtitle"))}</div>`+
     studioChoices("template",{"popout":"深色海报","ui":"AI 命令框","paper":"浅色胶片"},v("template","popout"))+
     `<div class="yyl-fields">${studioSelect("人物位置","person_side",{right:"人物靠右",left:"人物靠左"},v("person_side","right"))}${studioSelect("人物色调","person_grade",{color:"全彩",mono:"黑白"},v("person_grade","color"))}</div>`+
     `<label>上传真人环境原图<input type="file" name="photo_upload" accept="image/jpeg,image/png,image/webp"><small>保留房间、桌面等环境。整幅抠图原位叠回，让人物从文字前方跳出。</small></label>`+
     `<details><summary>命令框结果 / 胶片菜单（可选）</summary>${studioField("命令框结果，每行一条","results_text",v("results_text"),"textarea",'rows="3"')}${studioField("胶片浮层菜单，逗号分隔","menu_text",v("menu_text","复制，重写，收藏"))}</details>`+
+    `<details class="yyl-brief-editor"><summary>原生 brief.json · 直接编辑后应用重渲</summary>${studioField('brief.json','brief_json',v('brief_json',result?.brief_json||''),'textarea','rows="14"')}${studioButton('复制原版 brief.json','copy-brief')}${studioButton('应用 JSON 并重渲','apply-brief','4')}</details>`+
     studioButton("一键生成 3 比例高点击封面","run","4","primary")+studioNote(result?.cutout)+
     `<div class="yyl-covers">${(result?.images||[]).map(img=>`<figure><a href="${esc(img.url)}" target="_blank" rel="noopener"><img src="${esc(img.url)}" alt="${esc(img.ratio)} 高清封面"></a><figcaption>${esc(img.ratio.replace("x",":"))}${img.ratio==="16x9"?" · B站 / YouTube":img.ratio==="3x4"?" · 抖音 / 视频号":""}<small>${img.width} × ${img.height}</small>${studioLink(img.url,"下载这张封面",true)}</figcaption></figure>`).join("")}</div>`+
-    `<div class="yyl-next">${studioButton("下一步 → ⑤ 后期剪辑收口包","step","5")}</div>`;
+    `<section class="yyl-brand-checks"><h3>品牌视觉验收 · brand-system.md 第 9 节</h3><ul>${(result?.brand_checklist||p.step4_brief?.brand_checklist||[]).map(row=>`<li>${esc(row.text)} — ${esc(row.status)}</li>`).join('')}</ul><p>${esc(result?.design_rationale||p.step4_brief?.brief?.design_rationale||'')}</p></section><div class="yyl-next">${studioButton("下一步 → ⑤ 后期剪辑收口包","step","5")}</div>`;
  }else{
    const assets=[["爆款拆解",p.step1?.status==="ready"||p.step1?.status==="completed",p.step1],["原创口播与字幕",!!p.script,null],["分段导演提示词",!!p.step2?.segments?.length,p.step2],["16:9 动态 MP4",!!p.step3?.video_url,p.step3],["三比例封面",p.step4?.images?.length===3,p.step4]];
    body=`<ul class="yyl-checklist">${assets.map(([name,ready,value])=>`<li><span>${esc(name)}</span><strong>${value?.stale?"内容有更新，建议重做":ready?"✓ 已就绪":"可跳过 / 尚未生成"}</strong></li>`).join("")}</ul>`+
@@ -298,7 +339,7 @@ function studioBody(p){
     `<div class="yyl-notice"><strong>剪映导入与混音</strong><p>解压收口包，在剪映 11.8 创建空白草稿，按包内安装指引重连素材。双格式草稿需要在客户端检查兼容性。</p><p>逐句校正字幕，录制正式口播，补充事件音效与配乐；终混参考 −14 LUFS，再完整播放检查。</p></div>`+
     (result?.notes||[]).map(x=>`<p class="minor">${esc(x)}</p>`).join("");
  }
- return `<form id="yyl-form" class="yyl-form"><div class="yyl-step-heading"><span>第 ${step} 步 / 5</span><h2>${studioSteps[step-1]}${step===3?"（可选）":""}</h2></div>${stale}${body}</form>`;
+ return `<form id="yyl-form" class="yyl-form"><div class="yyl-step-heading"><span>第 ${step} 步 / 5</span><h2>${studioSteps[step-1]}${step===3?"（可选）":""}</h2></div>${[1,2,4].includes(step)?studioSelect('执行方式','provider',{codex:'本机 Codex · 原生 Skill',local_rules:'本机规则 · 离线草稿'},v('provider','codex')):''}${stale}${body}</form>`;
 }
 async function studioPage(){
  const data=await api("yyl-studio"+(studio.id?"?project_id="+encodeURIComponent(studio.id):""));
@@ -335,6 +376,12 @@ async function studioFile(input,progress){
 function studioStatus(text){studio.message=text;const target=$("#yyl-status");if(target)target.textContent=text;}
 async function studioAction(action,id){
  if(studio.busy)return ProgressUI.focus();
+ if(action==='view'){skillViews[id]=!skillViews[id];const values=studioRead();studio.project.inputs[String(studio.step)]=values;$("#yyl-form").outerHTML=studioBody(studio.project);return;}
+ if(action==='file'){studio.nativeFile=id;document.querySelector('.yyl-file-viewer').outerHTML=studioNativeFiles(studio.project.step3);return;}
+ if(['copy-report','copy-text','copy-file','copy-brief'].includes(action)){
+  const text=action==='copy-report'?studio.project?.step1?.markdown_report:action==='copy-text'?studio.project?.step2?.segments?.[Number(id)]?.prompt_text:action==='copy-file'?studio.project?.step3?.native_files?.[studio.nativeFile]:$("[name=brief_json]")?.value;
+  await navigator.clipboard.writeText(text||'');toast('原文已复制');return;
+ }
  if(action==="copy"||action==="copy-all"){
   const result=studio.project?.step2,segments=result?.segments||[];
   const text=action==="copy-all"?(result?.full_markdown||segments.map(x=>x.full_block_markdown||x.prompt_text||x.prompt||"").join("\n\n")):(segments[Number(id)]?.full_block_markdown||document.getElementById("yyl-prompt-"+id)?.textContent||"");
@@ -343,7 +390,20 @@ async function studioAction(action,id){
  studio.busy=true;studioStatus("");
 
  try{
-  if(action==="candidate"){
+  if(action==='load-archive'||action==='draft-brief'){
+   const values=studioRead(),archive_relpath=$('[name=archive_relpath]')?.value;
+   if(action==='load-archive'&&!archive_relpath)throw Error('请选择原版报告');
+   const command=action==='load-archive'?'load_benchmark_archive':'draft_step4_brief';
+   await ProgressUI.run({title:ProgressUI.title('yyl-studio',{action:command}),target:'#yyl-progress-slot',task:async ctx=>{
+    $('#yyl-progress-slot')?.scrollIntoView({block:'center'});
+    const request=(path,method,body)=>ctx.api(path,method,body,[0,15,0,4]);
+    if(action==='load-archive')await studioEnsure(request);else await studioSave(request);
+    const response=await ctx.api('yyl-studio','POST',{...values,action:command,project_id:studio.id,revision:studio.project.revision,...(action==='load-archive'?{archive_relpath}:{})},[15,100,0,4]);
+    studio.project=response.project;
+    if(action==='load-archive'){studio.step=1;studio.message='原版报告已载入。';}
+    else studio.message='封面 brief 已生成，可编辑后渲染。';
+   }});
+  }else if(action==="candidate"){
    studio.id="";studio.project=null;studio.step=1;await studioEnsure();
    const result=await api("yyl-studio","POST",{action:"update_project",project_id:studio.id,current_step:1,inputs:{"1":{content_id:id}}});studio.project=result.project;structState.tab="workflow";
   }else if(action==="create"){
@@ -364,15 +424,18 @@ async function studioAction(action,id){
   }else{
    const values=studioRead();
    await ProgressUI.run({title:action==="sync"?"同步到四维参考池":studioSteps[Number(id||studio.step)-1]||"生成动态素材",target:"#yyl-progress-slot",task:async ctx=>{
+   $('#yyl-progress-slot')?.scrollIntoView({block:'center'});
    const file=await studioFile($(action==="run"&&id==="1"?'[name=video_upload]':'[name=photo_upload]'),ctx);
    await studioSave((path,method,body)=>ctx.api(path,method,body,[0,15,0,action==="sync"?3:4]));
    const step=action==="stills"||action==="render"?3:Number(id||studio.step);
    const commands={1:"run_step1_breakdown",2:"run_step2_prompts",3:"run_step3_remotion",4:"run_step4_thumbnail",5:"run_step5_bundle"};
    const payload={...values,action:action==="sync"?"sync_step1_to_pool":commands[step],project_id:studio.id,revision:studio.project.revision};
+   if(step===4&&action!=='apply-brief')payload.brief_json='';
    if(step===3){payload.mode=action==="render"?"render":"stills";payload.title=studio.project.title;}
    if(file){if(step===1){payload.video_base64=file.base64;payload.video_ext=file.name.split('.').pop().toLowerCase();payload.filename=file.name;}else{payload.photo_base64=file.base64;payload.photo_ext=file.name.split('.').pop();}}
 
    const response=await ctx.api("yyl-studio","POST",payload,[15,100,0,action==="sync"?3:4]);studio.project=response.project;studio.message="本步内容已保存。";
+   if(step===4&&response.project.step4?.brief_json)studio.project.inputs['4'].brief_json=response.project.step4.brief_json;
    if(action==="sync"){
     const sync=response.project.step1?.pool_sync,boxes={hotspot:"热点参考框",structure:"结构参考框",motion:"动效参考框",visual:"视觉参考框"};
     studio.message=sync?.target==="script_library"?`已存入脚本库，资产 ID：${sync.id}`:`已同步到${Object.keys(sync?.items||{}).map(k=>boxes[k]||k).join("、")||"四维参考池"}`;
@@ -455,5 +518,5 @@ function generator(s){
 }
 function genArgs(){const box=$("#agent-generator");return box?{count:Number($("#agent-count").value),directions:[...box.querySelectorAll("input:checked")].map(el=>el.value)}:{};}
 
-return {show,clear,selectTab,editing,stateInputs,composition,fieldEditor,editedFields,generator,genArgs};
+return {renderSkillMarkdown,show,clear,selectTab,editing,stateInputs,composition,fieldEditor,editedFields,generator,genArgs};
 })();

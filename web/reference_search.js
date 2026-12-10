@@ -99,7 +99,7 @@ function paintSources(s,d){
   const statuses={idle:"待检查",success:"采集成功",partial:"部分可用",blocked:"需处理",failed:"采集失败",running:"采集中",login_required:"待登录"};
   s.find("#ref-browser").innerHTML=`<div class="ref-line"><strong>本机 Chrome · ${browser.primary?"AI教培专用":"独立窗口"}</strong>
     <span class="ref-muted">${esc(browser.message||"首次使用请在专用浏览器窗口完成登录。")}</span></div>
-    ${document.documentElement.dataset.referenceFingerprint?`<details class="ref-profile"><summary>当前窗口的配对指纹 · ${esc(document.documentElement.dataset.referenceFingerprint.slice(0,12))}</summary><code style="overflow-wrap:anywhere">${esc(document.documentElement.dataset.referenceFingerprint)}</code></details>`:""}
+    ${document.documentElement.dataset.referenceFingerprint?`<details class="ref-profile"><summary>当前窗口的配对指纹 · ${esc(document.documentElement.dataset.referenceFingerprint.slice(0,12))}</summary><code class="ref-fingerprint">${esc(document.documentElement.dataset.referenceFingerprint)}</code></details>`:""}
     <div class="ref-sites">${Object.entries(platforms).map(([id,label])=>{
       const info=browser.platforms?.find(p=>p.id===id)||{};
       return `<div class="ref-site"><div class="ref-line"><strong>${label}</strong>

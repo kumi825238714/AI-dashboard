@@ -46,6 +46,20 @@
 .yyl-steps button{padding:12px 7px;font-size:11px;display:grid;gap:6px;justify-items:center;border:1px solid var(--border);border-radius:10px;background:var(--ops-surface)}
 .yyl-steps span{font-size:22px;color:var(--muted)}.yyl-steps button[aria-current=true]{border-color:var(--ops-accent);background:var(--ops-accent-bg);color:var(--ops-accent)}.yyl-steps button[aria-current=true] span{color:inherit}
 .yyl-status:empty{display:none}.yyl-status{font-size:13px;color:var(--ops-accent);padding:10px 0;overflow-wrap:anywhere}
+.yyl-source{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-width:100%;font:12px/1.8 ui-monospace,SFMono-Regular,monospace;background:var(--ops-subtle);border:1px solid var(--border);border-radius:8px;padding:16px;max-height:75vh;overflow:auto}
+.yyl-skill-markdown{font-size:14px;line-height:1.9;overflow-wrap:anywhere;min-width:0;max-width:100%}
+.yyl-skill-markdown h1{font-size:25px;line-height:1.5}.yyl-skill-markdown h2{font-size:21px;margin:30px 0 14px}.yyl-skill-markdown h3{font-size:18px;margin-top:24px}.yyl-skill-markdown h4{font-size:16px}
+.yyl-skill-markdown p{margin:8px 0 14px}.yyl-skill-markdown :is(ul,ol){padding-left:24px}.yyl-skill-markdown li{margin:8px 0}.yyl-skill-markdown li>p{margin:4px 0}
+.yyl-skill-markdown blockquote{margin:12px 0;padding:8px 16px;border-left:3px solid var(--ops-accent);background:var(--ops-subtle)}
+.yyl-skill-markdown pre{max-width:100%;overflow:auto;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--ops-subtle);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.yyl-skill-markdown code{font:12px/1.8 ui-monospace,SFMono-Regular,monospace;background:var(--ops-subtle);border-radius:3px;white-space:pre-wrap}
+.yyl-skill-markdown hr{border:0;border-top:1px solid var(--border);margin:24px 0}
+.yyl-md-table{max-width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:9px;margin:16px 0}
+.yyl-md-table table{width:100%;min-width:960px;table-layout:fixed;border-collapse:collapse}.yyl-md-table :is(th,td){font-size:13px;white-space:normal;vertical-align:top;padding:12px;line-height:1.8;overflow-wrap:anywhere}
+.yyl-md-table :is(th,td):nth-child(1){width:11%}.yyl-md-table :is(th,td):nth-child(2){width:10%}.yyl-md-table :is(th,td):nth-child(3){width:26%}
+.yyl-file-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.yyl-file-tabs button{font-size:11px;max-width:100%;word-break:break-word}.yyl-file-tabs [aria-selected=true]{color:var(--ops-accent);background:var(--ops-accent-bg)}
+.yyl-execution{font:13px/1.8 ui-monospace,monospace;overflow-wrap:anywhere;border-left:3px solid var(--ops-accent);padding:12px}
+.yyl-evidence .yyl-contact{margin:12px 0}.yyl-brand-checks{line-height:1.9;font-size:13px}
 .yyl-form{display:grid;gap:18px;padding:22px;border:1px solid var(--border);border-radius:14px;margin-top:16px;background:var(--ops-surface);min-width:0}
 .yyl-step-heading span{font-size:11px;color:var(--muted)}.yyl-step-heading h2{font-size:21px;letter-spacing:-.03em;margin:6px 0}
 .yyl-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}

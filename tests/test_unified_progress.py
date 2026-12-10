@@ -19,11 +19,62 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UnifiedProgressTests(unittest.TestCase):
+    def test_positional_stage_keys_with_span_offsets_and_unknown_key(self):
+        key = 'keys_' + secrets.token_hex(8)
+        with progress.bind(key, span=(15, 100, 2, 5)):
+            progress.declare('skill', '原生步骤', [dict(key=k, label=k) for k in ('read', 'render', 'save')])
+            progress.advance('render', 50, '完成第一章', unit_current=1, unit_total=3, unit_label='章静帧')
+            value = progress.get(key)
+            self.assertEqual((value['stage_index'], value['stage_key'], value['progress_pct']), (3, 'render', 57.5))
+            self.assertEqual((value['unit_current'], value['unit_total'], value['unit_label']), (1, 3, '章静帧'))
+            progress.advance('unknown', 20)
+            self.assertEqual(progress.get(key)['stage_index'], 3)
+            self.assertEqual(progress.get(key)['progress_pct'], 57.5)
+            progress.advance(stage_key='save', pct=95)
+            self.assertEqual(progress.get(key)['stage_index'], 4)
+        self.assertEqual(progress.get(key)['state'], 'success')
+
+    def test_archive_and_brief_actions_with_http_progress_headers(self):
+        import shutil
+        from intelligence import yyl_studio
+        from tests.test_yyl_verbatim_parity import SAMPLE
+        db, keys, base = self.server()
+        destination = Path(db.path).parent / 'benchmarks' / 'source.md'
+        destination.parent.mkdir()
+        shutil.copyfile(SAMPLE, destination)
+        project = yyl_studio.write(db, dict(action='create_project'))['project']
+        for action, params, kind in (
+            ('load_benchmark_archive', dict(archive_relpath='source.md'), 'yyl_archive'),
+            ('draft_step4_brief', dict(provider='local_rules', title='用 AI 给宠物写故事'), 'yyl_thumbnail_brief'),
+        ):
+            key = 'joint_' + secrets.token_hex(8)
+            seen = []
+            original = progress.advance
+            def observe(*args, **kwargs):
+                original(*args, **kwargs)
+                seen.append(progress.get(key))
+            request = Request(base+'/api/yyl-studio', method='POST',
+                data=json.dumps(dict(action=action, project_id=project['id'], **params)).encode(),
+                headers={'Authorization': 'Bearer '+keys['editor'], 'Content-Type': 'application/json',
+                         'X-Local-Dashboard': 'view', 'X-Progress-Id': key, 'X-Progress-Span': '15,100,0,4'})
+            with patch.object(progress, 'advance', side_effect=observe), urlopen(request) as response:
+                result = json.load(response)['project']
+            self.assertEqual(progress.get(key)['kind'], kind)
+            self.assertEqual(progress.get(key)['state'], 'success')
+            self.assertEqual([s['stage_index'] for s in seen if s['kind'] == kind], [0, 1, 2, 3])
+            self.assertEqual([s['progress_pct'] for s in seen], sorted(s['progress_pct'] for s in seen))
+            self.assertTrue(all(len(s['stages']) == 4 for s in seen))
+            if action == 'load_benchmark_archive':
+                self.assertEqual(result['step1']['markdown_report'].encode(), SAMPLE.read_bytes())
+            else:
+                self.assertEqual(len(result['step4_brief']['brand_checklist']), 6)
+
     def test_frontend_static_gate_and_native_progress(self):
         for file in (ROOT/'web').glob('*.js'):
             text = file.read_text()
             self.assertIsNone(re.search(r'正在处理|请稍等|请稍候|请稍后|请保留(?:这个|此)?页面', text), file.name)
             self.assertIsNone(re.search(r'toast\(["\x27`]正在', text), file.name)
+            self.assertNotRegex(text, r'<[^>]*\bstyle\s*=', file.name)
         component = (ROOT/'web/app.js').read_text().split('window.ProgressUI=', 1)[1].split('async function api(', 1)[0]
         self.assertIn('<progress value=', component)
         self.assertIn('data-ops-elapsed', component)

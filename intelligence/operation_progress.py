@@ -104,6 +104,8 @@ def declare(kind, title, stages):
 
 def advance(stage_index=None, pct=None, detail='', *, stage_key=None,
             unit_current=None, unit_total=None, unit_label=None, eta_sec=None):
+    if isinstance(stage_index, str) and stage_key is None:
+        stage_key, stage_index = stage_index, None
     context = getattr(_local, 'context', None)
     if not context:
         return

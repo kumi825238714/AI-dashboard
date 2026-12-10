@@ -113,6 +113,7 @@
 }
 .ref-profile { margin: 10px 0; font-size: 13px; line-height: 1.65; }
 .ref-profile summary { cursor: pointer; font-weight: 600; }
+.ref-fingerprint { overflow-wrap: anywhere; }
 .ref-profile .ref-line { margin-block: 8px; }
 #reference-search .ref-history { margin: 10px 0; }
 #reference-search [data-ref="recent-watches"][aria-pressed="true"] { background: var(--ops-accent); color:white; }
