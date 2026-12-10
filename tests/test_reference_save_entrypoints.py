@@ -120,9 +120,6 @@ window.addEventListener('load',async()=>{
     const detail=document.querySelector('[data-ops="detail"]');detail.click();
     await until(()=>document.querySelector('#ops-detail [data-reference-save]'),'详情入口');
     await nav('centerAI','.hot-video');assert(document.querySelector('.hot-list [data-reference-save]'),'Top20 视频入口');
-    await nav('topicAgent','[data-agent-action="tab"]');
-    const pool=document.querySelector('#agent-filters [name="pool"]');pool.value='';document.querySelector('#agent-filters').requestSubmit();
-    await until(()=>document.querySelector('#workspace [data-reference-save]'),'热点候选入口');
     await nav('videoStructures','[data-agent-action="tab"]');
     assert(!document.querySelector('#workspace [data-reference-save]'),'工坊已移除参考池入口');
     document.querySelector('[data-agent-action="tab"][data-id="candidates"]').click();

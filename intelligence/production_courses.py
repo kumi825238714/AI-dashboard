@@ -34,7 +34,8 @@ def save(c, data, course_id=None):
     merged=(_row(old) if old else {"active":True}) | data
     title=entities._text(merged.get("title"),"课程名称",120)
     direction=entities._text(merged.get("direction"),"课程方向",1000)
-    source=entities._url(merged.get("source_url"),"课程资料链接")
+    raw=merged.get("source_url")
+    source="" if raw is None or (isinstance(raw,str) and not raw.strip()) else entities._url(raw,"课程资料链接")
     parsed=urlsplit(source)
     sensitive_keys={"token","access_token","api_key","apikey","signature","password","authorization",
                     "x-amz-credential","x-amz-signature","x-oss-credential","x-oss-signature"}

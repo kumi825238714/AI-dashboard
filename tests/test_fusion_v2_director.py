@@ -500,7 +500,7 @@ const {chromium}=require(process.argv[2]);
    await page.getByLabel('课程名称',{exact:true}).fill('隔离课程 '+width);
    await page.getByLabel('课程方向',{exact:true}).fill('AI 检索实操');
    await page.getByLabel('关键词（逗号分隔）',{exact:true}).fill('检索，证据');
-   await page.getByLabel('资料链接',{exact:true}).fill('https://example.org/isolated-course-'+width);
+   await page.getByLabel('资料链接（选填）',{exact:true}).fill('https://example.org/isolated-course-'+width);
    await page.locator('#modal button[type=submit]').click();await page.locator('#modal').waitFor({state:'hidden'});await page.waitForTimeout(350);
    await page.locator('[data-local=project-settings]').click();
    await page.getByRole('button',{name:'管理公司课程库',exact:true}).click();

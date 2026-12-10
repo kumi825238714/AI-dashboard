@@ -3,7 +3,7 @@
 // Route identities and page titles stay independent of the compact sidebar.
 const titles={overview:"数据总览",all:"全网",education:"AI教培",ai_all:"AI全网",models:"AI 模型动态",tools:"AI 工具热点",
   rising:"飙升榜",potential:"潜力爆款",low_followers:"低粉爆款",cross:"跨平台趋势",competitors:"同行监控",demand:"用户需求",courses:"课程机会",
-  topicAgent:"热点转原创选题 Agent",videoStructures:"爆款视频结构拆解 Agent",topics:"原创选题",
+  videoStructures:"爆款视频结构拆解 Agent",
   seedance:"Seedance 工作台",production:"视频生产管理",retrospective:"内容复盘",tasks:"Agent 运行中心"};
 const shortcuts=new Map([
     ["tokenUsage","Token 消耗","tasks","按任务"],["aiSpend","AI 使用成本","tasks","按任务"],
@@ -33,8 +33,7 @@ const sections=[
       ["voiceAnalysis","配音分析"],["musicAnalysis","热门音乐分析"],["frameAnalysis","画面分析",true],["scriptAnalysis","脚本分析",true]]]]],
   ["热点转原创",[
     ["manualLibrary","手动保存库"],
-    ["fusion","原创视频项目工作区"],
-    ["topicAgent","热点选题与公司课程",[["topicAgent","热点选题与公司课程"],["topics","原创选题记录"]]]]],
+    ["fusion","原创视频项目工作区"]]],
   ["视频生产交付",[
     ["seedance","Seedance 导演工作台",[["seedance","Seedance 工作台"],["production","生产排期管理"]]],
     ["editPlan","剪映与真人拍摄方案",[["editPlan","剪映制作方案"],["shootPlan","真人拍摄方案"]]],
@@ -55,8 +54,8 @@ const owners=new Map(navItems.flatMap(item=>(item[2]||[item]).map(([id])=>[id,it
 for(const [id,target] of Object.entries(aliases))owners.set(id,owners.get(target));
 const videoDescriptions={all:"所有行业的热点视频",ai_all:"AI 技术、产品、应用与教学视频",education:"AI 课程、教程与培训视频"};
 const videoViews=new Set(Object.keys(videoDescriptions));
-const agentPages=new Set(["topicAgent","videoStructures"]);
-const productionPages=new Set(["topics","seedance","production","retrospective"]);
+const agentPages=new Set(["videoStructures"]);
+const productionPages=new Set(["seedance","production","retrospective"]);
 const intelligencePages=new Set(Object.keys(titles).filter(id=>!agentPages.has(id)&&!productionPages.has(id)&&!["competitors","tasks"].includes(id)));
 const legacy=new Set(["collectionOverview","content","keywords","settings","news","governance","hotspots","valueScores"]);
 const platformNames={douyin:"抖音",bilibili:"哔哩哔哩",xiaohongshu:"小红书",weibo:"微博",webintel:"行业资讯"};

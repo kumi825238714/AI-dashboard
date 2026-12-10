@@ -26,7 +26,7 @@ class ProductionStudioUI(unittest.TestCase):
                 try:
                     proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
                         "--no-first-run", f"--user-data-dir={root}/profile", "--window-size=420,860",
-                        "--virtual-time-budget=15000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/#topics"],
+                        "--virtual-time-budget=15000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/#production"],
                         capture_output=True, text=True, timeout=30, check=True)
                 finally:
                     server.shutdown()

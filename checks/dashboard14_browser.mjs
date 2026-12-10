@@ -10,8 +10,8 @@ import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const args=process.argv.slice(2);
-const [originArg, accessFile, screenshotPath] = args[0]?.startsWith('--')
-  ? [process.env.DASHBOARD_URL,...args] : args;
+const [originArg, accessFile, screenshotPath] = args[0]==='--url' ? args.slice(1)
+  : args[0]?.startsWith('--') ? [process.env.DASHBOARD_URL,...args] : args;
 const opsTest=accessFile==='--ops-test';
 const readerOnly=accessFile==='--reader-only'||opsTest;
 if (!originArg || !accessFile) throw new Error('请提供本地看板地址，以及 --reader-only 或专用验收角色文件路径');
@@ -105,7 +105,7 @@ try {
   };
   const originalPages=[
     'overview','all','education','models','tools','rising','potential','low_followers',
-    'cross','competitors','demand','courses','topicAgent','videoStructures','topics',
+    'cross','competitors','demand','courses','videoStructures',
     'seedance','production','retrospective','tasks'
   ];
   const nav=async(name,mode='link')=>{
@@ -222,7 +222,7 @@ try {
       await tab('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await tab('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       assert(await run(()=>!document.body.classList.contains('rail-open')&&document.activeElement.id==='ops-menu'),'Escape 未收起抽屉或恢复焦点');
-      for(const name of ['overview','centerAI','news','videoStructures','manualLibrary','fusion','topics','seedance','production','editPlan','shootPlan','retrospective','ownAccounts','adPotential','tasks','keywords','governance']){
+      for(const name of ['overview','centerAI','news','videoStructures','manualLibrary','fusion','seedance','production','editPlan','shootPlan','retrospective','ownAccounts','adPotential','tasks','keywords','governance']){
         await nav(name);
         assert(await run(()=>document.querySelector('#ops-menu').getAttribute('aria-expanded')==='false' &&
           !document.querySelector('#nav').getClientRects().length),'手机选择 '+name+' 后仍显示导航');
@@ -243,15 +243,7 @@ try {
     await nav('overview');await expectReader();
     return {width:390,opened:'rising'};
   },{reader:true});
-  await stage('本机游客打开原创选题和结构库',async()=>{
-    await nav('topicAgent');await click('[data-agent-action="tab"][data-id="cards"]');
-    await until('已保存选题列表',()=>run(()=>document.querySelector('#workspace h2')?.textContent==='已保存选题'));
-    const topicCount=await run(()=>document.querySelectorAll('#workspace [data-prod-open]').length);
-    if(topicCount){
-      await click('#workspace [data-prod-open]');await ready('.agent-card');
-      if(!await localWorkbench())assert(!await run(()=>!!document.querySelector('[data-prod-action="edit_topic"]')));
-      await click('#close');
-    }
+  await stage('本机游客打开已保存结构报告列表',async()=>{
     await nav('videoStructures');await click('[data-agent-action="tab"][data-id="reports"]');
     await until('已保存结构报告列表',()=>run(()=>document.querySelector('#workspace h2')?.textContent==='已保存结构报告'));
     const reportCount=await run(()=>document.querySelectorAll('#workspace [data-agent-action="report"]').length);
@@ -261,10 +253,10 @@ try {
       await click('#close');
     }
     await nav('overview');
-    return {visible_topic_records:topicCount,visible_structure_reports:reportCount};
+    return {visible_structure_reports:reportCount};
   },{reader:true});
   await stage('游客打开短视频编剧和 Seedance 提示词工作台',async()=>{
-    await nav('topics');await ready('.studio-entry');
+    await nav('production');await ready('.studio-entry');
     assert((await textOf('#workspace')).includes('短视频编剧 Agent'));
     await nav('seedance');await ready('.studio-entry');
     const page=await textOf('#workspace');
@@ -277,11 +269,14 @@ try {
     await nav('overview');return {verifiedModels:models};
   },{reader:true});
   await stage('全部历史路由、唯一归属、顶部子标签及刷新复核',async()=>{
-    for(const retired of ['scripts','structureTemplates','originalScripts','scriptHistory','scriptFavorites','hotspotReference','structureReference','motionRef','styleReference']){
+    const retiredRoutes=['scripts','structureTemplates','originalScripts','scriptHistory','scriptFavorites','hotspotReference','structureReference','motionRef','styleReference','topicAgent','topics'];
+    for(const retired of retiredRoutes){
       await tab('Page.navigate',{url:origin.href+'#'+retired});
       await reload();
       await until('旧入口回到总览 '+retired,()=>run(()=>location.hash==='#overview'&&
-        document.querySelector('#workspace h1')?.textContent==='数据总览'&&!!document.querySelector('.prod-queue')));
+        document.querySelector('#workspace h1')?.textContent==='数据总览'&&!!document.querySelector('.prod-queue')&&
+        document.querySelector('#nav [aria-current="page"]')?.hash==='#overview'&&
+        document.querySelectorAll('#nav [aria-current="page"]').length===1));
     }
     const links=Object.keys(navigationContract.routes);
     for(const key of links){
@@ -310,7 +305,7 @@ try {
     await nav('centerAll');await reload();await expectReader();
     assert(await run(()=>document.querySelector('#nav [aria-current="page"]').hash==='#centerAI'&&document.querySelector('#ops-subviews [aria-current="page"]').hash==='#centerAll'));
     await nav('all');await nav('overview');
-    return {shortcuts:links.length};
+    return {shortcuts:links.length,retired:retiredRoutes.length};
   },{reader:true});
   await stage('热点中心三个分类的逐条原视频、指标与跳转',async()=>{
     const counts={};
@@ -544,15 +539,17 @@ try {
     assert(await run((id,n)=>Array.from(document.querySelectorAll('[name=preset] option')).some(o=>o.value===id&&o.textContent===n),presetId,presetName));
     return {};
   });
-  await stage('原创选题 Agent 的单卡收藏、编辑及采纳',async()=>{
-    await nav('topicAgent');
-    await click('[data-agent-action="priority"]');await ready('.agent-result');
-    await click('[data-agent-action="tab"][data-id="cards"]');
-    const selector='#workspace [data-prod-open="'+eventId+'"][data-item]';
-    await ready(selector);
-    const items=await run(q=>Array.from(document.querySelectorAll(q),b=>b.dataset.item),selector);
+  await stage('热点制作弹窗的单卡收藏、编辑及采纳与公司课程库',async()=>{
+    await nav('overview');
+    await click('[data-ops="reset"]');
+    const title=await run(async id=>(await api('dashboard/events/'+encodeURIComponent(id))).card.title,eventId);
+    await set('#ops-filters [name="q"]',title,false);
+    await run(()=>document.querySelector('#ops-filters').requestSubmit());
+    await click('tr[data-event="'+eventId+'"] [data-ops="detail"]');
+    await click('[data-ops="produce"][data-id="'+eventId+'"]');await ready('.agent-card');
+    const items=await run(()=>Array.from(document.querySelectorAll('#prod-select option'),b=>b.value));
     assert(items.length>=3);
-    const second=items[1];await click(selector+'[data-item="'+second+'"]');await ready('.agent-card');
+    const second=items[1];await set('#prod-select',second);await ready('.agent-card');
     await click('[data-prod-action="favorite_topic"]');
     await until('选题已收藏',()=>run(()=>document.querySelector('[data-prod-action="favorite_topic"]')?.textContent.includes('取消')));
     await click('.agent-extra-edit summary');
@@ -563,7 +560,10 @@ try {
     await controls('generate_script','submit_script');
     assert((await run(()=>document.querySelector('#prod-text').value)).length>0);
     await click('#close');
-    await click('[data-agent-action="tab"][data-id="courses"]');await ready('#workspace [data-agent-action="course"]');
+    await nav('fusion');await click('[data-local="project-settings"]');
+    await click('[data-local="project-courses"]');await ready('#modal [name="source_url"]');
+    assert(!await run(()=>document.querySelector('#modal [name="source_url"]').required),'资料链接仍为必填');
+    await click('#close');
     return {event_id:eventId,topic_id:second,script_seconds:10};
   });
   await stage('视频拆解报告归档与重新打开',async()=>{

@@ -178,7 +178,7 @@ window.Production14 = (() => {
       }
       render();toast("已保存 · 工作记录 v"+state.revision);
       document.dispatchEvent(new CustomEvent("production14-saved",{detail:{event_id:state.event_id}}));
-      if(["topics","seedance","production","retrospective"].includes(S.page))section(S.page);
+      if(["seedance","production","retrospective"].includes(S.page))section(S.page);
     }catch(err){
       if(seq===loadId&&byId("prod-error")){
         if(err.exportVerificationFailed){

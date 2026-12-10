@@ -27,7 +27,7 @@ class ProductionAgentsUITest(unittest.TestCase):
                 try:
                     proc = subprocess.run([CHROME, "--headless", "--disable-gpu", "--disable-background-networking",
                                            "--no-first-run", f"--user-data-dir={folder}/profile", "--window-size=420,840",
-                                           "--virtual-time-budget=12000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/#topicAgent"],
+                                           "--virtual-time-budget=12000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/#overview"],
                                           capture_output=True, text=True, timeout=30, check=True)
                 finally:
                     server.shutdown()
@@ -58,6 +58,8 @@ window.fetch=async(path,opts={})=>{
   const url=new URL(path,location.href),k=url.pathname.slice(5),m=opts.method||'GET',b=opts.body?JSON.parse(opts.body):{};let out=[];
   if(m!=='GET')post.push([k,b]);
   if(k==='overview')out={role,budget:{},settings:{},sources:[]};
+  if(k==='dashboard')out={items:[],page:1,pages:1,total:0,options:{},kpis:{},distribution:{},trend:[]};
+  if(k==='dashboard/presets')out={items:[]};
   if(k==='dashboard/export')out=listing([{id:'ev',title:'测试热点',total_score:81,pool:'observe',platforms:['bilibili'],quality:'partial'}]);
   if(k==='dashboard/production')out={topics:prod.topics.map(r=>({...r,event_id:'ev'}))};
   if(k==='dashboard/events/ev/production'){
@@ -75,6 +77,7 @@ window.fetch=async(path,opts={})=>{
   if(k==='structures/reports'){if(m==='POST'){created=true;out=report;}else out=listing(created?[report]:[]);}
   if(k==='structures/reports/r1')out=report;
   if(k==='production-courses'){if(m==='POST'){courses.push({...b,id:'co'});out=courses[0];}else out={items:courses};}
+  if(k==='ops/fusion')out={projects:[],project:null,topics:[],courses,boxes:{hotspot:[],structure:[],motion:[],style:[]}};
   return {ok:true,status:200,json:async()=>structuredClone(out)};
 };
 window.addEventListener('load',async()=>{
@@ -82,11 +85,11 @@ window.addEventListener('load',async()=>{
    wait=async fn=>{for(let n=0;n<140;n++){if(fn())return;await new Promise(r=>setTimeout(r,10));}throw Error('等待页面变更');},
    check=(ok,reason)=>{if(!ok)throw Error(reason);}, close=()=>$1('#close').click();
  try{
-   await wait(()=>$1('[data-prod-open]'));
-   check($1('#workspace h1').textContent==='热点转原创选题 Agent'&&!a('priority'),'只读选题入口');
-   $1('[data-prod-open]').click();await wait(()=>$1('#agent-input-evidence'));check(!ctl('generate_topics')&&$1('#agent-input-evidence').textContent.includes('这一步怎么做'),'只读输入');
-   close();role='editor';await refresh();a('priority').click();await wait(()=>$1('.agent-result'));check($1('.agent-result').textContent.includes('没有符合'),'优先池零个');
-   $1('[data-prod-open]').click();await wait(()=>ctl('generate_topics'));$1('#agent-count').value='3';$1('#agent-generator input').checked=true;
+   await wait(()=>$1('#workspace h1')?.textContent==='数据总览');
+   check(['renderSkillMarkdown','show','clear','selectTab','editing','stateInputs','composition','fieldEditor','editedFields','generator','genArgs'].every(k=>typeof Agents1516[k]==='function'),'保留共享导出方法');
+   await Production14.open('ev');await wait(()=>$1('#agent-input-evidence'));check(!ctl('generate_topics')&&$1('#agent-input-evidence').textContent.includes('这一步怎么做'),'只读输入');
+   close();role='editor';await refresh();
+   await Production14.open('ev');await wait(()=>ctl('generate_topics'));$1('#agent-count').value='3';$1('#agent-generator input').checked=true;
    check($1('#agent-generator input[value="课程获客"]').disabled,'课程方向的资料门禁');
    ctl('generate_topics').click();await wait(()=>$1('.agent-card'));check(post.some(([,b])=>b.count===3&&b.directions.includes('工具教学')),'生成参数');
    check($1('.agent-card').textContent.includes('实训事实 <script>')&&!$1('.agent-card script'),'事实与观点、转义');
@@ -94,15 +97,22 @@ window.addEventListener('load',async()=>{
    ctl('favorite_topic').click();await wait(()=>ctl('favorite_topic')?.textContent==='取消选题收藏');
    ctl('accept').click();await wait(()=>ctl('generate_script'));$1('#prod-duration').value='10';ctl('generate_script').click();await wait(()=>$1('#prod-text'));
    check($1('#prod-text').value==='脚本正文','交接脚本');close();await action('nav','videoStructures');
-   check(a('analyze')&&$1('#workspace').textContent.includes('播放 0'),'候选保留零指标');
+   $1('[data-agent-action=tab][data-id=candidates]').click();await wait(()=>a('analyze'));
+   check($1('#workspace').textContent.includes('播放 0'),'候选保留零指标');
    a('analyze').click();await wait(()=>$1('.agent-report'));check($1('.agent-report').textContent.includes('没有完整视频')&&
      $1('.agent-report').textContent.includes('设计原创例子')&&$1('.agent-report').textContent.includes('未取得'),'报告范围与改编');
    const anchor=$1('[data-agent-action=ref]');anchor.click();check(document.activeElement.dataset.agentRef==='p1','原文证据关联');close();
    $1('[data-agent-action=tab][data-id=reports]').click();await wait(()=>a('report'));a('report').click();await wait(()=>$1('.agent-report'));close();
    role='viewer';await refresh();$1('[data-agent-action=tab][data-id=candidates]').click();await wait(()=>$1('#workspace').textContent.includes('高表现候选'));check(!a('analyze'),'只读结构库');
-   await action('nav','topicAgent');$1('[data-agent-action=tab][data-id=courses]').click();await wait(()=>$1('#workspace').textContent.includes('已登记课程方向'));check(!a('course'),'只读课程');
-   role='admin';await refresh();a('course').click();let f=$1('#modal form');f.elements.title.value='测试课程';f.elements.direction.value='工具';f.elements.keywords.value='测试工具';f.elements.source_url.value=source.url;f.requestSubmit();
-   await wait(()=>$1('#workspace').textContent.includes('测试课程'));check(courses.length===1&&courses[0].source_url===source.url,'有出处的课程资料');
+   for(const retired of ['topicAgent','topics']){await action('nav',retired);check(location.hash==='#overview'&&$1('#workspace h1').textContent==='数据总览','退场入口回退');}
+   const local=a=>$1('[data-local="'+a+'"]');
+   role='admin';await refresh();await action('nav','fusion');local('project-settings').click();await wait(()=>local('project-courses'));local('project-courses').click();await wait(()=>$1('[name=source_url]'));
+   let f=$1('#modal form');check(!f.elements.source_url.required,'链接选填');f.elements.title.value='测试课程';f.elements.direction.value='工具';f.elements.keywords.value='测试工具';f.requestSubmit();
+   await wait(()=>courses.length===1&&!$1('#modal').open);check(courses[0].source_url==='','无链接课程保存');
+   local('project-new').click();await wait(()=>$1('[name=course_id]'));check($1('[name=course_id]').textContent.includes('测试课程'),'新项目可关联课程');close();
+   local('project-settings').click();await wait(()=>local('project-courses'));local('project-courses').click();await wait(()=>$1('[name=course_edit_id]'));
+   f=$1('#modal form');f.elements.course_edit_id.value='co';f.elements.course_edit_id.dispatchEvent(new Event('change'));check(f.elements.source_url.value==='','空链接编辑回填');close();
+   role='viewer';await refresh();local('project-settings').click();await wait(()=>local('project-courses'));local('project-courses').click();await wait(()=>$1('#modal article'));check($1('#modal').textContent.includes('测试课程')&&!$1('#modal article a'),'只读课程不渲染空资料链接');close();
    check(document.documentElement.scrollWidth<=innerWidth,'手机溢出');document.body.dataset.agentTest='passed';
  }catch(e){document.body.append('失败 '+e.message+' '+e.stack);}
 });

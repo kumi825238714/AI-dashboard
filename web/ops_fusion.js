@@ -31,7 +31,7 @@
    </article>`).join("");
    return [canWrite()&&d.topics.length?button("融合选题","compose","","primary"):"",
     hint("当前使用本地规则，结合教培知识点、自有场景、结构规律与可选动效，不调用生成模型。方案保留来源，应用后选题需重新确认。")+
-    '<a href="#topicAgent">管理原创选题（当前可用 '+d.topics.length+' 条）</a>'+
+    '<a href="#centerAI">查看热点素材（当前可用选题 '+d.topics.length+' 条）</a>'+
     panel("已保存的参考视频",boxes.map(([box,label])=>
       `${esc(label)}（${d.boxes[box].length}）`).join(" · ")+
       ' · <a href="#manualLibrary">手动保存库</a> · <a href="#videoSearch">寻找视频</a>'+hint("融合时每类可选一条。只保存来源和观察依据，素材使用权需另行核对。"))+
@@ -231,10 +231,10 @@
  }
  async function courseDialog(){
    const data=await api("production-courses"),rows=data.items||[];
-   if(!admin())return modal("公司课程库",hint("管理员可在此新增、编辑与停用课程。")+rows.map(r=>`<article><h3>${esc(r.title)}</h3>${hint(r.direction)}${link("课程资料",r.source_url)}</article>`).join(""));
+   if(!admin())return modal("公司课程库",hint("管理员可在此新增、编辑与停用课程。")+rows.map(r=>`<article><h3>${esc(r.title)}</h3>${hint(r.direction)}${r.source_url?link("课程资料",r.source_url):""}</article>`).join(""));
    dialog("管理公司课程库",pick("选择课程","course_edit_id",options(rows,{"":"新增课程"}))+field("课程名称","title","","required maxlength=120")+
      area("课程方向","direction","","required maxlength=1000")+field("关键词（逗号分隔）","keywords","","required")+
-     field("资料链接","source_url","","type=url required")+pick("是否启用","active",{true:"启用",false:"停用"},"true"),async f=>{
+     field("资料链接（选填）","source_url","","type=url")+pick("是否启用","active",{true:"启用",false:"停用"},"true"),async f=>{
        const id=f.course_edit_id;delete f.course_edit_id;
        await api("production-courses"+(id?"/"+encodeURIComponent(id):""),id?"PUT":"POST",{...f,keywords:f.keywords.split(/[,，]/).map(x=>x.trim()).filter(Boolean),active:f.active==="true"});
        toast("课程库已保存，可在项目定位中关联课程");
@@ -242,7 +242,7 @@
    const form=$("#modal form");
    form.elements.course_edit_id.addEventListener("change",()=>{
      const row=rows.find(r=>r.id===form.elements.course_edit_id.value)||{title:"",direction:"",keywords:[],source_url:"",active:true};
-     for(const k of ["title","direction","source_url"])form.elements[k].value=row[k];
+     for(const k of ["title","direction","source_url"])form.elements[k].value=row[k]||"";
      form.elements.keywords.value=row.keywords.join("，");form.elements.active.value=String(row.active);
    });
  }
