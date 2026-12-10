@@ -3,7 +3,7 @@ import json
 import sys
 import threading
 
-from . import jobs, reference_search, reference_local, reference_watch, reference_api
+from . import jobs, reference_search, reference_local, reference_watch, reference_api, reference_quant
 from .store import pack, stamp
 
 SCHEMA = """
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS reference_run(
 CREATE UNIQUE INDEX IF NOT EXISTS reference_one_run ON reference_run(state) WHERE state='running';
 """
 SCHEMA += reference_local.SCHEMA + reference_watch.SCHEMA + reference_api.SCHEMA
+SCHEMA += reference_quant.SCHEMA
 LEASE_SECONDS = 600
 
 
@@ -153,6 +154,16 @@ def overview(c):
 
 def read(c, path, params):
     from . import reference_boxes
+    if path == 'recommend':
+        if set(params)-{'content_id','duration_seconds'} or any(len(v)!=1 for v in params.values()):
+            raise ValueError('推荐参数重复或不受支持')
+        data = {k:v[0] for k,v in params.items()}
+        if 'duration_seconds' in data:
+            try:
+                data['duration_seconds'] = float(data['duration_seconds'])
+            except (ValueError,TypeError):
+                raise ValueError('目标时长须为有效秒数') from None
+        return reference_quant.recommend(c,**data)
     if path in ('manual','resolve'):
         from . import manual_library
         if any(len(v)!=1 for v in params.values()):
@@ -221,6 +232,10 @@ def write(store, path, data, role):
         with store.connect() as c:
             return overview(c)
     with store.tx() as c:
+        if path == 'quantify':
+            return reference_quant.quantify(c,data)
+        if path == 'auto-fill':
+            return reference_quant.auto_fill(c,data,role)
         if path == "credential":
             reference_local.credential(c,data)
             return overview(c)
