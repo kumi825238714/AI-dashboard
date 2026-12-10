@@ -8,7 +8,7 @@
  ];
  const status=r=>r.status==="observed"?"有局部观测":"待核验";
  const source=r=>`${link(r.title||"查看原视频",r.original_url)} · ${esc(names[r.platform]||r.platform)} · ${status(r)}
-   · 快照 ${esc(r.snapshot_id)} · ${when(r.observed_at)}
+   · ${when(r.observed_at)}
    ${r.summary?hint(r.summary):""}${r.evidence?.length?hint("依据 · "+r.evidence.join("、")):""}
    ${r.reason?hint("保存备注 · "+r.reason):""}`;
  function selectedSources(refs){
@@ -39,7 +39,7 @@
     panel("已保存的参考视频",boxes.map(([box,label,path])=>
       `<a href="#${path}">${label}（${d.boxes[box].length}）</a>`).join(" · ")+
       ' · <a href="#videoSearch">寻找视频</a>'+hint("融合时每类可选一条。只保存来源和观察依据，素材使用权需另行核对。"))+
-    panel("脚本库结构套用","<a href=\"#structureTemplates\">从冻结母版生成热点原创脚本</a> · <a href=\"#scripts\">查看脚本与账号结构推荐</a>")+panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
+    panel("脚本库结构套用","<a href=\"#structureTemplates\">使用已有模板写脚本</a> · <a href=\"#scripts\">查看脚本与账号结构推荐</a>")+panel("融合方案",(docs||hint("尚未保存创作方案。如果旧选题的来源版本已变化，请在原创选题中基于最新热点生成选题，再准备自有场景。"))+pager(d))];
  }
  function legacyAct({key,data:d},action,id){
    if(action==="apply")return dialog("确认应用到选题",hint("将创作方案保存为新的原创表达，原版保留，已有关联脚本不自动重做。")+hint(d.items[id].brief)+selectedSources(d.items[id].references),
@@ -62,42 +62,43 @@
      $("#fusion-sources").innerHTML=selectedSources(refs);
    });
  }
- const states={draft:"草稿构思",scripting:"脚本打磨",review:"待审核",producing:"排产制作中",published:"已发布复盘",archived:"已归档"};
- const platforms={douyin:"抖音",xiaohongshu:"小红书",bilibili:"哔哩哔哩",weibo:"微博"};
+ const states={draft:"待写脚本",scripting:"脚本已出",review:"脚本已出",producing:"分镜就绪",published:"已发布",archived:"已归档"};
+ const platforms={douyin:"抖音",xiaohongshu:"小红书",bilibili:"B站",weibo:"微博"};
  const modes={all:"全部交付",seedance:"Seedance",jianying:"剪映",live_action:"真人拍摄"};
  const genres=Object.fromEntries(["AI 知识科普","工具演示","教学口播","行业新闻","创意短片","剧情短片","课程宣传","品牌宣传","获客短视频"].map(x=>[x,x]));
  const continuityLabels={character:"人物",wardrobe:"服装",scene:"场景",lighting:"光线",motion_direction:"运动方向"};
- const stages={recipe:"四维配方与融合",script:"逐镜脚本与历史版本",board:"分镜审核",delivery:"下游交付导出",publish:"发布表现回执"};
- const shotLabels={role:"角色功能",visual:"画面 / 录屏要求",action:"主体动作",narration:"口播台词",subtitle:"花字字幕",sound:"音效",transition:"转场",material_source:"自有素材 / 教具槽位"};
+ const stages={recipe:"① 四维参考",script:"② 原创脚本",board:"③ 分镜画面"};
+ const stageHints={recipe:"选素材 · 一键配齐",script:"选开头 · 改台词 · 听语速",board:"看镜头 · 直接导出开拍/开剪"};
+ const shotLabels={role:"这一段的作用",visual:"画面 / 录屏要求",action:"主体动作",narration:"口播台词",subtitle:"花字字幕",sound:"音效",transition:"转场",material_source:"素材 / 教具"};
  const area=(label,name,value="",attrs="")=>`<label>${esc(label)}<textarea name="${esc(name)}" rows="3" ${attrs}>${esc(value)}</textarea></label>`;
- const json=v=>`<pre>${esc(JSON.stringify(v,null,2))}</pre>`;
  const controls=html=>`<div class="original-actions">${html}</div>`;
  const engine=()=>localStorage.getItem("fusion_engine")==="local_rules"?"local_rules":"llm";
  const provider=()=>localStorage.getItem("fusion_provider")||"codex";
- const hookIndex=p=>Number(localStorage.getItem("fusion_hook_"+p.id)||p.script?.hook_index||0);
- function modeBar(d){
-   return `<section class="fusion-mode-bar" aria-label="编导引擎切换"><div><strong>${engine()==="llm"?"智能编导模式 v2":"经典规则模式 v1"}</strong>${hint(engine()==="llm"?"大模型 + 语音测时 + 剪映 / 样片直出。失败保留历史并回退经典规则。":"纯本地确定性模板；人工编辑、历史与导出继续可用。")}</div>`+
-     controls(button(engine()==="llm"?"一键退回经典规则 v1":"启用智能编导 v2","project-engine","",engine()==="llm"?"":"primary")+
-     button("选择编导模型","project-provider")+button("管理公司课程库","project-courses"))+`<span class="ops-tag">${esc(provider())} · ${(d.providers||[]).find(v=>v.id===provider())?.configured?"已配置":"未就绪，将使用经典规则"}</span></section>`;
- }
+ const hookIndex=p=>Number(p.script?.hook_index??localStorage.getItem("fusion_hook_"+p.id)??0);
+ const seconds=ms=>String(Math.round(Number(ms)/100)/10);
+ const timecode=ms=>`${String(Math.floor(ms/60000)).padStart(2,"0")}:${String(Math.floor(ms/1000)%60).padStart(2,"0")}`;
  function hooks(p){
    if(!p.brief?.hook_variants)return "";
-   return `<section class="fusion-hooks"><h3>3 版黄金钩子</h3>${hint("选择后用于下一次生成；已有脚本时保存首镜新版本。旧版本完整保留。")}${p.brief.hook_variants.map((h,i)=>`<article class="${hookIndex(p)===i?"is-selected":""}"><strong>${esc(h.style)}</strong><p>${esc(h.opening_line)}</p>${hint(h.opening_visual)}${canWrite()?button(hookIndex(p)===i?"已选钩子":"选用此钩子","project-hook",i):""}</article>`).join("")}</section>`;
+   const writable=canWrite()&&p.status!=="archived";
+   return `<section class="fusion-hooks"><h3>点选一个最抓人的前 3 秒开头</h3>${p.brief.hook_variants.map((h,i)=>{
+     const label=hookIndex(p)===i?"已选开头":"选用这个开头";
+     return `<article class="${hookIndex(p)===i?"is-selected":""}">${writable?`<button type="button" class="fusion-hook-select" data-local="project-hook" data-key="${i}" aria-label="${label}" aria-pressed="${hookIndex(p)===i}">`:'<div class="fusion-hook-select">'}<strong>开头 ${"ABC"[i]}</strong><span class="ops-tag">${esc(h.style)}</span><span class="fusion-hook-line">${esc(h.opening_line)}</span>${writable?`<small>${label}</small></button>`:"</div>"}</article>`;
+   }).join("")}</section>`;
  }
  function mediaView(p){
-   const a=p.artifacts||{},current=x=>x&&x.script_version===p.script_version&&x.storyboard_version===p.storyboard?.version;
-   return (p.script?.audio_url?`<section class="fusion-player"><h3>整片中文 TTS 试读</h3><audio controls preload="metadata" src="${esc(p.script.audio_url)}"></audio>${hint(p.script.timing_scope)}</section>`:"")+
-     (current(a.animatic)?`<section class="fusion-player"><h3>动态分镜预演样片</h3><video controls preload="metadata" playsinline src="${esc(a.animatic.url)}"></video>${hint(a.animatic.scope)}${a.animatic.renderer!=="coretext_chinese"?hint("当前环境使用几何卡片兜底，请打开视频字幕轨查看中文。"):""}</section>`:"")+
-     controls([a.jianying_bundle,a.hypit_bundle].filter(current).map(x=>`<a class="fusion-download" href="${esc(x.url)}" download>${esc(x.name)}</a>${hint(x.note||x.scope)}`).join(""));
+   const a=p.artifacts||{};
+   return (artifactCurrent(p,a.animatic)?`<section class="fusion-player"><h3>有声动态样片</h3><video controls preload="metadata" playsinline src="${esc(a.animatic.url)}"></video>${a.animatic.renderer!=="coretext_chinese"?hint("当前样片使用简化字卡，可打开字幕轨查看中文。"):""}</section>`:"")+
+     controls([a.jianying_bundle,a.hypit_bundle].filter(x=>artifactCurrent(p,x)).map(x=>`<a class="fusion-download" href="${esc(x.url)}" download>${esc(x===a.jianying_bundle?"再次下载剪映草稿包":"下载 Hypit 工程包")}</a>${x===a.jianying_bundle?hint("解压后按包内使用说明导入剪映，再替换自己的素材。"):""}`).join(""));
  }
- function scriptTools(p,writable){
-   if(!p.script)return "";
-   const labels={hook:"前 3 秒钩子",naturalness:"口播自然度",fusion:"四维融合",practicality:"实操获得感",safety:"合规安全"};
-   return controls(button("打开全屏提词器","project-teleprompter")+(writable?button("本机中文 TTS 试读测时","project-tts"):""))+mediaView(p)+hooks(p)+
-     (p.script.quality_check?`<section class="fusion-quality"><h3>PDERR 五维自评 · ${esc(p.script.quality_check.total)} / 100</h3>${Object.entries(labels).map(([k,v])=>`<label>${v} ${esc(p.script.quality_check[k])}<progress value="${Number(p.script.quality_check[k])}" max="100"></progress></label>`).join("")}${hint(p.script.quality_check.scope)}${hint(p.script.quality_check.suggestions.join("；"))}</section>`:"")+
-     `<div class="fusion-shot-tools">${p.script.shots.map(s=>`<article class="${s.timing?.over_budget_ms>0?"fusion-over-budget":""}"><strong>${esc(s.shot_id)} · ${esc(s.role)}</strong>${s.timing?.measured?hint(`实测 ${s.timing.measured_ms} ms / 预算 ${s.timing.budget_ms} ms · 超时 ${s.timing.over_budget_ms} ms`):hint("尚未真声测时")}${writable?controls(button("AI 一键缩字","project-rewrite",s.shot_id)+button("局部重写","project-rewrite-custom",s.shot_id)):""}</article>`).join("")}</div>`;
+ const artifactCurrent=(p,x)=>Boolean(p.storyboard?.current&&x&&x.script_version===p.script_version&&x.storyboard_version===p.storyboard.version);
+ function scriptCards(p,writable){
+   return `<div class="fusion-script-list">${p.script.shots.map((s,i)=>{
+     const t=s.timing,over=t?.over_budget_ms>0;
+     const timing=t?.measured?(over?`⚠️ 念不完（超时 ${seconds(t.over_budget_ms)} 秒）`:`✅ 实测 ${seconds(t.measured_ms)} 秒`):"待试听测语速";
+     return `<article class="fusion-script-card ${over?"fusion-over-budget":""}"><header><strong>第 ${i+1} 段 · ${seconds(s.start_ms)}–${seconds(s.end_ms)} 秒（${esc(s.role)}）</strong><span class="ops-tag">${timing}</span>${writable?controls(button("AI 换句话","project-rewrite-custom",s.shot_id)+button("一键缩字","project-rewrite",s.shot_id)):""}</header><dl><dt>口播台词</dt><dd>${esc(s.narration||"（此段无口播）")}</dd><dt>屏幕花字</dt><dd>${esc(s.subtitle||"（无）")}</dd></dl></article>`;
+   }).join("")}</div>`;
  }
- const currentNote=a=>a&&!a.current?hint("配方或脚本已有新版本，此产物仅作历史追溯，请重新生成和审核。"):"";
+ const currentNote=a=>a&&!a.current?hint("参考或台词已修改，重新生成后即可继续。"):"";
  function quantBadges(key,r){
    const extracted=r.extracted||{},tags=[];
    const tag=value=>`<span class="ops-tag">${esc(value)}</span>`;
@@ -121,21 +122,22 @@
    return tags.length?`<div class="ref-quant-tags" data-fusion-quant="${key}">${tags.join("")}</div>`:"";
  }
  function referenceCards(p){
-   return `<div class="original-reference-grid">${boxes.map(([key,label,path])=>{
+   const titles={hotspot:"🔥 热点参考（讲什么）",structure:"🧩 视频结构参考（怎么讲）",motion:"⚡ 动效参考（怎么动）",style:"🎨 视觉风格参考（长啥样）"};
+   return `<div class="original-reference-grid">${["hotspot","structure","motion","style"].map(key=>{
      const r=p.references[key];
-     return `<section class="original-slot original-slot-${key}"><div class="original-slot-heading"><span class="original-dimension">${String(boxes.findIndex(b=>b[0]===key)+1).padStart(2,"0")}</span><h3>${label}</h3></div>${r?
-       `<div class="original-slot-tags"><span class="ops-tag">冻结快照</span><span class="ops-tag">${esc(r.clip_start_sec??"—")}–${esc(r.clip_end_sec??"—")} 秒</span></div>`+
+     return `<section class="original-slot original-slot-${key}"><div class="original-slot-heading"><h3>${titles[key]}</h3>${canWrite()&&p.status!=="archived"?button("更换","project-bind-slot",key):""}</div>${r?
        `<div class="original-slot-source">${link(r.title||"查看原视频",r.original_url)}</div>`+
-       hint(`${names[r.platform]||r.platform} · ${status(r)} · ${r.carrier_type||"载体未标注"}`)+
+       hint(names[r.platform]||r.platform)+
        quantBadges(key,r)+
-       `<p class="original-slot-summary">${esc(r.advice||r.summary||"尚无拆解建议，请核对原片。")}</p>`+
-       `<details><summary>冻结来源哈希与拆解依据</summary>${hint(`冻结于 ${when(r.frozen_at)} · 观测于 ${when(r.observed_at)}`)}${r.reason?hint("保存备注 · "+r.reason):""}${json({snapshot_id:r.snapshot_id,source_hash:r.source_hash,sha256:r.sha256,summary:r.summary,advice:r.advice,extracted:r.extracted??null,evidence:r.evidence})}</details>`:
-       hint("未绑定参考，可独立创作或从公共参考框选择。")}
-       <a href="#${path}">管理公共${label}</a></section>`;
+       `<p class="original-slot-summary">${esc(r.advice||r.summary||"看看原作，从中挑一个适合自己的表达方法。")}</p>`:
+       hint("还没选素材，点击更换或一键配齐。")}</section>`;
    }).join("")}</div>`;
  }
  function shotsView(shots){
-   return LocalOps.shotTimeline(shots)+LocalOps.shotCards(shots||[]);
+   return LocalOps.shotTimeline(shots)+boardCards(shots);
+ }
+ function boardCards(shots=[],delivery){
+   return `<div class="shot-cards">${shots.map((s,i)=>`<article class="shot-card"><header class="shot-card-head"><h3>镜头 ${i+1}（${timecode(s.start_ms)} – ${timecode(s.end_ms)}）· ${esc(s.role)}</h3><span class="ops-tag">${esc(s.transition||"直接切换")}</span>${delivery?button("复制本镜 AI 提示词","project-seedance-shot",i):""}</header><dl class="shot-card-facts"><div class="fusion-wide"><dt>画面怎么拍 / 录什么屏</dt><dd>${esc([s.visual,s.action].filter(Boolean).join("；"))}</dd></div><div class="shot-narration"><dt>对应口播台词</dt><dd>${esc(s.narration||"（此镜无口播）")}</dd></div><div><dt>屏幕花字</dt><dd>${esc(s.subtitle||"（无）")}</dd></div></dl></article>`).join("")}</div>`;
  }
  function versionDiff(history){
    if(history.length<2)return hint("保存新脚本后可逐镜对比历史版本。");
@@ -144,93 +146,93 @@
      const rows=[];
      for(const s of latest.shots){
        const before=old.shots.find(v=>v.shot_id===s.shot_id);
-       for(const k of ["start_ms","end_ms",...Object.keys(shotLabels)])if(!before||before[k]!==s[k])rows.push([esc(s.shot_id),esc(shotLabels[k]||k),esc(before?.[k]??"新增镜头"),esc(s[k])]);
+       for(const k of ["start_ms","end_ms",...Object.keys(shotLabels)])if(!before||before[k]!==s[k])rows.push(["第 "+(latest.shots.indexOf(s)+1)+" 镜",esc(shotLabels[k]||({start_ms:"开始秒数",end_ms:"结束秒数"}[k])),esc(before?(k.endsWith("_ms")?seconds(before[k]):before[k]):"新增镜头"),esc(k.endsWith("_ms")?seconds(s[k]):s[k])]);
      }
      for(const s of old.shots)if(!latest.shots.some(v=>v.shot_id===s.shot_id))rows.push([esc(s.shot_id),"镜头","原版本包含","已移除"]);
      return `<details><summary>v${old.version} → v${latest.version} · ${rows.length} 处变化</summary>${table(["镜头","字段","旧版本","当前版本"],rows,"内容相同，保存时间不同。")}${shotsView(old.shots)}</details>`;
    }).join("");
  }
+ function publishCards(p){
+   return p.history.publish.length?p.history.publish.map(r=>`<article class="fusion-publish-card"><h3>${link(platforms[r.platform]||"查看作品",r.url)}</h3>${hint("记录于 "+new Date(r.observed_at*1000).toLocaleString())}<dl>${Object.entries({views:"播放",likes:"点赞",comments:"评论",favorites:"收藏",shares:"分享",completion_rate:"完播率",retention_3s:"前 3 秒留存",leads:"线索"}).map(([k,label])=>`<div><dt>${label}</dt><dd>${r.metrics[k]==null?"未填写":k.endsWith("rate")||k==="retention_3s"?Math.round(r.metrics[k]*10000)/100+"%":esc(r.metrics[k])}</dd></div>`).join("")}</dl></article>`).join(""):hint("还没有登记发布数据。");
+ }
  function stageBody(p,stage){
    const writable=canWrite()&&p.status!=="archived";
-   if(stage==="recipe")return controls(writable?button("配置四维参考","project-bind")+button("智能推荐配齐空缺参考框","project-auto-fill")+button("手动刷新参考快照","project-refresh-refs")+button("编辑人物场景一致性","project-continuity")+button("生成融合方案","project-compose","","primary"):"")+
-     hint(`配方冻结 v${p.recipe_version} · 公共参考条目更新或删除不会改写本项目。`)+referenceCards(p)+
-     `<details><summary>人物 / 服装 / 场景 / 光线 / 运动方向</summary>${json(p.continuity)}</details>`+
-     (p.brief?currentNote(p.brief)+`<article><h3>融合方案 v${p.brief.version}</h3><p>${esc(p.brief.brief)}</p>`+
-       hint(p.brief.generator==="llm"?`模型编导 · ${p.brief.provider} / ${p.brief.model} · 事实与合规仍需审核`:"本地规则初稿，未调用生成模型。请完善原创细节并核验来源。")+hooks(p)+(p.brief.buyer_modeling?`<details open><summary>买方三问</summary>${json(p.brief.buyer_modeling)}</details>`:"")+
-       `<details><summary>热点公开事实 / 待核对来源</summary>${json(p.brief.public_facts)}</details>`+
-       `<details><summary>借鉴的结构、动效与视觉手法</summary>${json(p.brief.borrowed_techniques)}</details>`+
-       `<details><summary>本团队原创演示设计</summary>${json(p.brief.original_design)}</details></article>`:hint("完成定位和参考拼装后生成融合方案。"));
-   if(stage==="script")return controls(writable?button(p.script?"按当前方案生成新版本":"一键生成初始逐镜脚本","project-script-generate")+(p.script?button("逐镜手工编辑","project-script-edit","","primary"):""):"")+
-     (p.script?currentNote(p.script)+hint(`当前脚本 v${p.script.version} · 配方 v${p.script.recipe_version} · ${p.script.duration_seconds} 秒`)+scriptTools(p,writable)+shotsView(p.script.shots)+
-       `<section class="original-history"><h3>完整历史与版本对比</h3>${versionDiff(p.history.script)}</section>`:hint("先生成融合方案，再保存项目独立脚本。"));
-   if(stage==="board")return controls(writable?button("从当前脚本建立分镜","project-board-build")+(p.storyboard?button("修订画面与动作","project-board-edit"):"")+
-     (admin()&&p.storyboard?.current&&p.storyboard.status==="pending"?button("审核通过","project-approve","","primary")+button("退回修改","project-reject"):""):"")+
-     hint("分镜与脚本冻结版本绑定。管理员审核通过后才能生成下游交付包；修订后重新审核。")+
-     (p.storyboard?currentNote(p.storyboard)+hint(`分镜 v${p.storyboard.version} · 脚本 v${p.storyboard.script_version} · ${{pending:"待审核",approved:"审核通过",rejected:"已退回"}[p.storyboard.status]} · ${p.storyboard.review_note||"尚无审核说明"}`)+shotsView(p.storyboard.shots)+
-       `<details><summary>分镜审核历史</summary>${json(p.history.storyboard.map(b=>({version:b.version,script_version:b.script_version,status:b.status,review_note:b.review_note,reviewer:b.reviewer})))}</details>`:hint("尚未建立分镜。"));
-   if(stage==="delivery")return controls((writable?button("生成三类交付包","project-delivery","","primary")+button("渲染动态样片","project-animatic")+button("导出剪映草稿 ZIP","project-jianying")+button("导出 Hypit 工程 ZIP","project-hypit"):"")+(p.script?button("打开全屏提词器","project-teleprompter"):"")+(p.delivery?button("复制全片提示词","project-seedance-copy")+button("复制 JSON","project-copy-json")+button("导出 JSON","project-export-json")+button("复制清单","project-copy-checklist")+button("导出清单","project-export-checklist"):""))+mediaView(p)+
-     (p.delivery?currentNote(p.delivery)+hint(`交付包 v${p.delivery.version} · 脚本 v${p.delivery.script_version} · 分镜 v${p.delivery.storyboard_version}`)+
-       `<details open><summary>Seedance 导演提示词草案</summary>${hint(p.delivery.seedance.note)}${p.delivery.seedance.shot_prompts.map((s,i)=>`<article><strong>${esc(s.shot_id)}</strong>${button("复制单镜提示词","project-seedance-shot",i)}<pre>${esc(s.prompt)}</pre></article>`).join("")}${json(p.delivery.seedance.segments||[])}</details>`+
-       `<details><summary>剪映剪辑执行单 · 画面 / 配音 / 字幕轨</summary>${json(p.delivery.jianying)}</details>`+
-       `<details><summary>真人拍摄通告单 · 景别 / 布光 / 提词 / 教具</summary>${json(p.delivery.live_action)}</details>`:
-       hint("交付包仅生成可复制的提示词和执行清单，不提交外部生成、剪辑或发布任务。"));
-   return controls(writable?button("登记真实发布回执","project-publish","","primary"):"")+
-     hint("手工登记真实作品链接、观测时间与数据出处；未知指标留空，百分比按 0–100 填写。")+
-     (p.history.publish.length?p.history.publish.map(r=>`<article><h3>脚本 v${r.script_version} · ${link(platforms[r.platform],r.url)}</h3>${hint(`观测 ${new Date(r.observed_at*1000).toLocaleString()} · 出处 ${r.provenance}`)}${json(r.metrics)}</article>`).join(""):hint("尚无发布回执。"));
+   if(stage==="recipe")return `<div class="fusion-step-intro">${hint("拼齐「讲什么、怎么讲、怎么动、长啥样」四个参考即可写稿，空着的框可一键自动填满。")}${writable?button("✨ 智能配齐空框","project-auto-fill"):""}</div>`+referenceCards(p)+
+     (writable?`<footer class="fusion-step-footer">${button("下一步：AI 一键写脚本 →","project-step1-next","","primary")}</footer>`:"");
+   if(stage==="script"){
+     if(!p.script)return `<div class="fusion-stage-empty">${hint("参考选好了，让 AI 帮你把想法写成台词。")}${writable?button("✨ AI 一键生成脚本","project-step1-next","","primary"):""}</div>`;
+     return currentNote(p.script)+hooks(p)+`<div class="fusion-section-heading"><h3>逐段口播</h3>${p.script.quality_check?`<span class="ops-tag">脚本质量评分 ${esc(p.script.quality_check.total)}/100</span>`:""}${writable?button("✏️ 修改台词","project-script-edit"):""}</div>`+
+       (p.script.audio_url?`<section class="fusion-player" aria-label="语音试听"><audio controls preload="metadata" src="${esc(p.script.audio_url)}"></audio></section>`:"")+scriptCards(p,writable)+
+       `<footer class="fusion-step-footer"><div class="original-actions">${writable?button("🔊 试听语音测语速","project-tts"):""}${button("📺 全屏提词器","project-teleprompter")}${button("📋 复制全部台词","project-copy-script")}${writable?button("重新写一版","project-regenerate"):""}</div>${writable?button("下一步：生成分镜 →","project-step2-next","","primary"):""}</footer>`;
+   }
+   if(!p.storyboard?.current)return `<div class="fusion-stage-empty">${hint("把当前台词变成一眼看懂的镜头。")}${writable?button("✨ 根据当前脚本生成分镜","project-step2-next","","primary"):""}${p.storyboard?currentNote(p.storyboard):""}</div>`;
+   return `<section class="fusion-export-bar"><strong>${p.delivery?.current?"分镜已就绪":"分镜已保存"} · 真人拍导拍摄单，剪辑师剪导剪映包，AI 生成复制提示词</strong>${controls((writable?button("🎬 导出剪映草稿包","project-jianying","","primary"):"")+(writable||p.delivery?.current?button("🤖 复制 AI 视频提示词","project-seedance-copy")+button("📄 下载真人拍摄单","project-export-checklist"):"")+(writable?button("▶ 预览有声动态样片","project-animatic"):""))}</section>`+mediaView(p)+
+     `<div class="fusion-section-heading"><h3>分镜画面</h3>${writable?button("✏️ 修改画面描述","project-board-edit"):""}</div>`+LocalOps.shotTimeline(p.storyboard.shots)+boardCards(p.storyboard.shots,p.delivery?.current?p.delivery:null);
  }
  function projectWorkspace(state){
    const {data:d,query:q}=state,p=d.project,stage=stages[q.stage]?q.stage:"recipe";
-   const filtered=d.projects.filter(p=>!q.status||p.status===q.status);
-   const cards=filtered.map(p=>`<article class="original-card ${q.project_id===p.id?"is-selected":""}"><span class="original-status">${states[p.status]}</span>
-     <h3>${esc(p.title)}</h3>${hint(`${platforms[p.target_platform]} · ${p.duration_seconds} 秒 · 脚本 v${p.script_version}`)}
-     ${p.event_id?hint("关联热点 · "+p.event_id.slice(0,12)):hint("独立创作项目")}${button("打开项目","project-open",p.id)}</article>`).join("");
-   const detail=p?`<section class="original-detail"><div class="original-detail-head"><h2>${esc(p.title)}</h2>${hint(`${states[p.status]} · ${platforms[p.target_platform]} · ${p.duration_seconds} 秒 · ${p.target_audience}`)}
-     ${controls((canWrite()?button("编辑项目定位","project-edit")+button("复制创作配方","project-clone")+(p.event_id?button("同热点派生新项目","project-derive"):"")+
-       button(p.status==="archived"?"恢复草稿":"归档项目","project-archive"):"")+button("导出全链路资产包","project-export-all"))}</div>
-     <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}">${v}</button>`).join("")}</div>
-     <div class="original-stage" role="tabpanel">${p.last_generation?.notice?hint(p.last_generation.notice):""}${stageBody(p,stage)}</div></section>`:
-     `<div class="original-empty"><h2>每条视频，一个独立项目</h2><p>同一热点可同时尝试不同受众、时长和创作方式。选择项目查看配方、脚本、分镜、交付与发布回执。</p></div>`;
+   const cards=d.projects.map(row=>`<article class="original-card ${p?.id===row.id?"is-selected":""}"><h3>${button(row.title,"project-open",row.id)}</h3>${hint(`${platforms[row.target_platform]} · ${row.duration_seconds}秒`)}<span class="original-status">${states[row.status]||"待写脚本"}</span></article>`).join("");
+   const detail=p?`<section class="original-detail"><div class="original-detail-head"><div class="fusion-title-line"><h2>${esc(p.title)}</h2><details class="fusion-more-menu"><summary>⋯ 更多</summary><div>${canWrite()?button("修改项目信息","project-edit")+button("复制配方做下一条","project-clone")+button("登记发布数据","project-publish"):""}${button("历史版本记录","project-history")}${canWrite()?button(p.status==="archived"?"恢复项目":"归档项目","project-archive")+button("导出 Hypit 工程包","project-hypit"):""}</div></details></div>${hint(`${platforms[p.target_platform]} · ${p.duration_seconds} 秒`)}</div>
+     <div class="original-tabs" role="tablist" aria-label="原创项目阶段">${Object.entries(stages).map(([k,v])=>`<button type="button" role="tab" aria-label="${v}" aria-selected="${k===stage}" data-local="project-stage" data-key="${k}"><strong>${v}</strong><small>${stageHints[k]}</small></button>`).join("")}</div>
+     <div class="original-stage" role="tabpanel">${stageBody(p,stage)}</div></section>`:
+     `<div class="original-empty"><h2>从一个想法，做出一条原创视频</h2><p>新建项目，选参考、写台词、看分镜。</p></div>`;
    return (!canWrite()?hint("当前工作台为只读模式。"): "")+
-     filters(pick("项目状态","status",{"":"全部状态",...states},q.status||""))+
-     `<div class="original-workspace"><aside class="original-projects" aria-label="原创项目看板"><h2>原创视频项目 · ${filtered.length}</h2>${cards||hint("还没有匹配的项目。新建项目，或从四维参考框开始。")}</aside>${detail}</div>`+
-     panel("脚本库结构套用",'<a href="#structureTemplates">从冻结母版生成热点原创脚本</a> · <a href="#scripts">查看脚本与账号结构推荐</a>');
+     `<div class="original-workspace"><aside class="original-projects" aria-label="我的原创项目"><h2>我的原创项目</h2>${cards||hint("还没有项目，先写下你的第一个想法。")}<a class="fusion-library-link" href="#structureTemplates">脚本库结构套用</a></aside>${detail}</div>`;
  }
  function render(state){
    if(state.key==="motionRef")return legacyRender(state);
-   const pending=sessionStorage.getItem("open_original_project_id");
-   if(pending&&/^[a-f0-9]{32}$/.test(pending)){
-     sessionStorage.removeItem("open_original_project_id");
-     setTimeout(()=>LocalOps.update({...state.query,project_id:pending,view:"projects"}),0);
+   const pending=sessionStorage.getItem("open_original_project_id"),route=sessionStorage.getItem("fusion_pending_route");
+   if(pending&&/^[a-f0-9]{32}$/.test(pending)||route){
+     sessionStorage.removeItem("open_original_project_id");sessionStorage.removeItem("fusion_pending_route");
+     const next={...(route?JSON.parse(route):state.query),...(pending?{project_id:pending}:{})};
+     setTimeout(()=>LocalOps.update(next).catch(e=>toast(e.message)),0);
+   }else if(state.query.view!=="quick"&&!state.query.project_id&&state.data.projects.length){
+     setTimeout(()=>LocalOps.update({...state.query,project_id:state.data.projects[0].id}).catch(e=>toast(e.message)),0);
+   }else if(state.query.stage==="delivery"){
+     setTimeout(()=>LocalOps.update({...state.query,stage:"board"}).catch(e=>toast(e.message)),0);
+   }else if(state.query.stage==="publish"&&state.data.project){
+     setTimeout(()=>LocalOps.update({...state.query,stage:"board"}).then(()=>act(state,"project-publish")).catch(e=>toast(e.message)),0);
    }
-   const quick=state.query.view==="quick";
-   const switcher=`<div class="original-view-switch" aria-label="融合工作区视图">${button("原创视频项目工作区","project-view","projects",quick?"":"primary")}${button("快捷选题融合方案","project-view","quick",quick?"primary":"")}</div>`;
-   if(quick){const [actions,body]=legacyRender(state);return [actions,switcher+body];}
-   return [canWrite()?button("新建原创视频项目","project-new","","primary"):"",modeBar(state.data)+switcher+projectWorkspace(state)];
+   if(state.query.view==="quick")return legacyRender(state);
+   return [(canWrite()?button("新建原创项目","project-new","","primary"):"")+button("⚙️ 设置","project-settings"),projectWorkspace(state)];
  }
  function specForm(d,p={},topic=true){
-   return field("项目名称","title",p.title||"","required maxlength=160")+
-     (topic?pick("关联热点选题（可独立创作）","topic_id",options(d.topics,{"":"独立项目"}),p.topic_id||""):"")+
-     `<div class="original-form-grid">${pick("目标平台","target_platform",platforms,p.target_platform||"douyin")}${field("时长（5–120 秒）","duration_seconds",p.duration_seconds||15,"type=number min=5 max=120 required")}
-     ${pick("内容体裁","content_genre",genres,p.content_genre||"教学口播")}${pick("交付方式","delivery_mode",modes,p.delivery_mode||"all")}</div>`+
-     field("目标受众","target_audience",p.target_audience||"AI 技能学习者","required maxlength=160")+field("业务目标","business_goal",p.business_goal||"知识分享","required maxlength=160")+
-     area("自有演示场景","idea",p.idea||"","required maxlength=1000")+pick("可选关联课程","course_id",options(d.courses||[],{"":"不关联课程"}),p.course_id||"");
+   return field("① 视频标题","title",p.title||"","required maxlength=160")+
+     `<div class="original-form-grid">${pick("② 发布平台","target_platform",platforms,p.target_platform||"douyin")}${field("③ 目标时长（秒）","duration_seconds",p.duration_seconds||30,"type=number min=5 max=120 required")}</div>`+
+     area("④ 这条视频想讲什么 / 怎么演示","idea",p.idea||"","required maxlength=1000")+
+     pick("关联公司课程（可选）","course_id",options(d.courses||[],{"":"不关联课程"}),p.course_id||"")+
+     `<details class="fusion-optional"><summary>更多可选设置（已填好默认值，可跳过）</summary>`+
+     field("目标受众","target_audience",p.target_audience||"AI 技能学习者","required maxlength=160")+
+     pick("内容体裁","content_genre",genres,p.content_genre||"教学口播")+
+     field("业务目标","business_goal",p.business_goal||"知识分享","required maxlength=160")+
+     pick("交付方式","delivery_mode",modes,p.delivery_mode||"all")+
+     (topic?pick("关联热点选题","topic_id",options(d.topics,{"":"独立项目"}),p.topic_id||"")+selectors(d):"")+"</details>";
  }
  function collectRefs(f){
    const refs={};for(const [k] of boxes){if(f["ref_"+k])refs[k]=f["ref_"+k];delete f["ref_"+k];}return refs;
  }
  function shotForm(p,board=false){
    const shots=board?p.storyboard.shots:p.script.shots;
-   return hint(board?"分镜可修订画面、动作、音效、转场与素材；口播和时间修改请回到脚本阶段。":"逐镜编辑；每镜首尾须连续，总长须等于项目时长，口播超预算时保存会被阻止。")+
-     shots.map((s,i)=>`<fieldset class="original-shot-form"><legend>镜头 ${i+1} · ${esc(s.shot_id)}</legend>
-       <div class="original-form-grid">${field("开始 ms",`shot_${i}_start_ms`,s.start_ms,`type=number min=0 required ${board?"readonly":""}`)}${field("结束 ms",`shot_${i}_end_ms`,s.end_ms,`type=number min=1 required ${board?"readonly":""}`)}</div>
-       ${Object.entries(shotLabels).map(([k,label])=>area(label,`shot_${i}_${k}`,s[k]||"",`${["role","visual"].includes(k)?"required":""} ${board&&["role","narration","subtitle"].includes(k)?"readonly":""} maxlength=${["visual","narration"].includes(k)?3000:1000}`)).join("")}</fieldset>`).join("");
+   const input=(s,i,k)=>area(shotLabels[k],`shot_${i}_${k}`,s[k]||"",`${["role","visual"].includes(k)?"required":""} ${board&&["role","narration","subtitle"].includes(k)?"readonly":""} maxlength=${["visual","narration"].includes(k)?3000:1000}`);
+   return hint(board?"改好画面后保存，即可继续导出。台词请回到第二步修改。":`每段时间首尾相接，总长 ${p.duration_seconds} 秒。台词太长时可先一键缩字。`)+
+     shots.map((s,i)=>`<fieldset class="original-shot-form"><legend>第 ${i+1} ${board?"镜":"段"}</legend>
+       <div class="original-form-grid">${field("开始（秒）",`shot_${i}_start_seconds`,s.start_ms/1000,`type=number min=0 step=0.001 required ${board?"readonly":""}`)}${field("结束（秒）",`shot_${i}_end_seconds`,s.end_ms/1000,`type=number min=0.001 step=0.001 required ${board?"readonly":""}`)}</div>
+       ${(board?["visual","action"]:["narration","subtitle"]).map(k=>input(s,i,k)).join("")}<details class="fusion-optional"><summary>更多镜头设置</summary>${Object.keys(shotLabels).filter(k=>!(board?["visual","action"]:["narration","subtitle"]).includes(k)).map(k=>input(s,i,k)).join("")}</details></fieldset>`).join("");
  }
  function readShots(f,shots){
-   return shots.map((s,i)=>({shot_id:s.shot_id,start_ms:Number(f[`shot_${i}_start_ms`]),end_ms:Number(f[`shot_${i}_end_ms`]),
+   return shots.map((s,i)=>({shot_id:s.shot_id,start_ms:Math.round(Number(f[`shot_${i}_start_seconds`])*1000),end_ms:Math.round(Number(f[`shot_${i}_end_seconds`])*1000),
      ...Object.fromEntries(Object.keys(shotLabels).map(k=>[k,f[`shot_${i}_${k}`]]))}));
  }
  function download(value,name,type){
    const u=URL.createObjectURL(new Blob([value],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ }
+ function downloadArtifact(artifact){
+   const a=document.createElement("a");a.href=artifact.url;a.download=artifact.name||"";document.body.append(a);a.click();a.remove();
+ }
+ function filmingChecklist(p){
+   const lines=[p.title,`${platforms[p.target_platform]} · ${p.duration_seconds} 秒`,"","拍摄准备",...Object.entries(continuityLabels).map(([k,label])=>`${label}：${p.continuity[k]||"按现场准备"}`)];
+   p.storyboard.shots.forEach((s,i)=>lines.push("",`镜头 ${i+1}（${timecode(s.start_ms)} – ${timecode(s.end_ms)}）· ${s.role}`,`画面：${s.visual}`,`动作：${s.action||"按画面完成演示"}`,`口播：${s.narration||"无"}`,`屏幕花字：${s.subtitle||"无"}`,`音效：${s.sound||"无"}；转场：${s.transition||"直接切换"}`,`准备素材 / 教具：${s.material_source||"自有素材"}`));
+   return lines.join("\n");
  }
  async function courseDialog(){
    const data=await api("production-courses"),rows=data.items||[];
@@ -291,106 +293,172 @@
      if(action==="start"){active=false;clearInterval(timer);count=3;output.textContent=String(count);timer=setInterval(()=>{count--;output.textContent=count?String(count):"录制中";if(!count){clearInterval(timer);position=scroll.scrollTop;active=true;}},1000);}
    },{signal:abort.signal});
  }
+ const workingProjects=new Set();
  async function act(state,action,id){
    if(!action.startsWith("project-"))return legacyAct(state,action,id);
-   const {data:d,query:q,key}=state,p=d.project;
-   if(action==="project-engine"){
-     localStorage.setItem("fusion_engine",engine()==="llm"?"local_rules":"llm");
-     return LocalOps.update(q);
-   }
-   if(action==="project-provider")return dialog("选择编导引擎",pick("模型来源","provider",Object.fromEntries((d.providers||[]).map(v=>[v.id,`${v.id} · ${v.model||"规则"} · ${v.configured?"已配置":"未配置"} · ${v.billing==="api"?"API 需审批":v.billing==="subscription"?"订阅额度，零额外 API 费":"免费"}`])),provider()),f=>{localStorage.setItem("fusion_provider",f.provider);if(f.provider==="local_rules")localStorage.setItem("fusion_engine","local_rules");return LocalOps.update(q);});
+   const {data:d,key}=state,q={...state.query},p=d.project;
+   if(workingProjects.has(p?.id))return toast("正在完成这一步，请稍候…");
+   if(action==="project-settings"||action==="project-provider")return dialog("创作台设置",
+     pick("编导模型","provider",{codex:"Codex gpt-6.2-astra · 本机免费",kimi:"Kimi · 按 API 用量计费",deepseek:"DeepSeek · 按 API 用量计费",openai:"OpenAI · 按 API 用量计费",local_rules:"经典本地规则 v1 · 免费"},engine()==="local_rules"?"local_rules":provider())+
+     controls(button("管理公司课程库","project-courses")),f=>{
+       localStorage.setItem("fusion_provider",f.provider);localStorage.setItem("fusion_engine",f.provider==="local_rules"?"local_rules":"llm");
+       return LocalOps.update(q);
+     });
    if(action==="project-courses")return courseDialog();
    if(action==="project-view")return LocalOps.update({view:id});
    if(action==="project-open")return LocalOps.update({...q,project_id:id,view:"projects"});
-   if(action==="project-stage")return LocalOps.update({...q,stage:id});
-   const requestId=crypto.randomUUID();
-   const send=(action,fields={})=>post(key,{action,project_id:p?.id,revision:p?.revision,request_id:requestId,...fields});
-   const aiFields=()=>({engine:engine(),provider:provider(),hook_index:hookIndex(p),...(engine()==="llm"&&["kimi","deepseek","openai"].includes(provider())?{approved:true,budget_cap_usd:d.fusion_budget.reserve_usd_per_call}:{})});
-   const aiNotice=()=>engine()==="local_rules"?"当前使用经典本地规则，不调用模型。":`${provider()} 编导。${["kimi","deepseek","openai"].includes(provider())?`确认后批准本次 API 费用预留 $${d.fusion_budget.reserve_usd_per_call}，未知费用保留预算，不自动重试。`:"使用本机 Codex 订阅额度，不产生额外 API 扣费。"}`;
-   const execute=async(action,fields={})=>{toast("正在处理，请保留页面…");const r=await send(action,fields);if(r.fallback)toast(r.fallback);await LocalOps.update(q);return r;};
+   if(action==="project-stage"&&!["board","delivery"].includes(id))return LocalOps.update({...q,stage:id});
+   let current=p,fellBack=false;
+   // Every chained mutation gets a fresh request ID and the revision returned by a new read.
+   const send=(action,fields={})=>post(key,{action,project_id:current?.id,revision:current?.revision,request_id:crypto.randomUUID(),...fields});
+   const mutate=async(action,fields={})=>{
+     const result=await send(action,fields);
+     current=(await api("ops/fusion?project_id="+encodeURIComponent(current.id))).project;
+     if(result.fallback)fellBack=true;
+     return result;
+   };
+   const paid=()=>engine()==="llm"&&["kimi","deepseek","openai"].includes(provider());
+   const aiFields=()=>({engine:engine(),provider:provider(),hook_index:hookIndex(current),
+     ...(paid()?{approved:true,budget_cap_usd:d.fusion_budget.reserve_usd_per_call}:{})});
+   const run=async(task,stage=q.stage)=>{
+     workingProjects.add(p.id);
+     try{await task();await LocalOps.update({...q,stage});if(fellBack)toast("已使用本地规则完成，可在设置中切换模型。");}
+     catch(e){await LocalOps.update(q);throw e;}
+     finally{workingProjects.delete(p.id);}
+   };
+   const ensureDelivery=async()=>{
+     if(current.delivery?.current)return true;
+     if(!canWrite()||current.status==="archived")throw Error("当前项目只能查看，请先恢复项目或使用可编辑账号。");
+     if(!current.script?.current)throw Error("请先在第二步生成当前参考的脚本。");
+     if(!current.storyboard?.current||current.storyboard.status==="rejected"){
+       toast("正在把台词安排成镜头…");
+       await mutate("review_project_storyboard",{decision:"build",script_version:current.script_version,storyboard_version:current.storyboard?.version||0});
+     }
+     if(current.storyboard.status==="pending"&&admin())await mutate("review_project_storyboard",{
+       decision:"approve",note:"创作台确认分镜",script_version:current.script_version,storyboard_version:current.storyboard.version});
+     if(current.storyboard.status!=="approved")return false;
+     await mutate("build_project_delivery",{engine:engine()});
+     return true;
+   };
+   const requireDelivery=async()=>{if(!await ensureDelivery())throw Error("分镜已保存；当前账号没有导出权限，请使用本机管理员账号继续。");};
+   const generate=force=>run(async()=>{
+     if(force||!current.brief?.current){
+       toast("正在吸收四维参考并设计开头（1/2）…");
+       await mutate("ai_compose_project",aiFields());
+     }
+     toast("正在撰写逐句口播稿（2/2）…");
+     await mutate("ai_generate_script",{...aiFields(),base_version:current.script_version});
+   },"script");
    if(action==="project-new"||action==="project-derive"){
      const base=action==="project-derive"?{topic_id:p.topic_id}:{};
-     return dialog("新建独立原创视频项目",specForm(d,base)+selectors(d),async f=>{
+     return dialog("新建原创项目",specForm(d,base),async f=>{
        const references=collectRefs(f),topic=d.topics.find(t=>t.id===f.topic_id);
        const r=await send("create_project",{...f,references,event_id:topic?.event_id||(action==="project-derive"?p.event_id:null)});
        await LocalOps.update({...q,project_id:r.id,status:"",stage:"recipe"});
-     });
+     },"创建项目");
    }
    if(!p)throw Error("请先打开项目");
+   if(action==="project-stage")return p.storyboard?.current&&!p.delivery?.current&&admin()&&p.status!=="archived"?
+     run(()=>ensureDelivery(),"board"):LocalOps.update({...q,stage:"board"});
+   if(action==="project-step1-next"||action==="project-regenerate"||action==="project-script-generate"||action==="project-compose"){
+     const force=action==="project-regenerate",calls=force||!p.brief?.current?2:1;
+     return paid()?dialog("确认本次编导费用",hint(`使用 ${provider()}，本次最多调用 ${calls} 次，合计预留 $${Math.round(d.fusion_budget.reserve_usd_per_call*calls*10000)/10000}。确认后自动写好脚本。`),()=>generate(force),"确认费用并写脚本"):generate(force);
+   }
+   if(action==="project-step2-next"||action==="project-board-build"||action==="project-delivery")return run(async()=>{
+     if(!await ensureDelivery())toast("分镜已保存；当前账号没有导出权限。");
+   },"board");
    if(action==="project-teleprompter")return teleprompter(p);
-   if(action==="project-auto-fill"){
+   if(action==="project-copy-script"){
+     await navigator.clipboard.writeText(p.script.shots.map((s,i)=>`第 ${i+1} 段\n口播：${s.narration||"无"}\n花字：${s.subtitle||"无"}`).join("\n\n"));
+     return toast("已复制全部台词和花字");
+   }
+   if(action==="project-auto-fill")return run(async()=>{
      const missingSlots=boxes.map(([k])=>k).filter(k=>!p.references[k]);
      if(!missingSlots.length)return toast("四个参考框均已绑定，无需补齐");
      const result=await api("references/auto-fill","POST",{project_id:p.id,slots:missingSlots,duration_seconds:p.duration_seconds,
        ...(p.references.hotspot?.content_id?{content_id:p.references.hotspot.content_id,snapshot_id:p.references.hotspot.snapshot_id}:{})});
      const refs=result.box_ids||result.references;
-     if(!refs||typeof refs!=="object"||Array.isArray(refs))throw Error("智能配齐未返回有效参考框");
+     if(!refs||typeof refs!=="object"||Array.isArray(refs))throw Error("暂时没有找到合适的参考，请手动选择。");
      const missing=Object.fromEntries(Object.entries(refs).filter(([k])=>boxes.some(([box])=>box===k)&&!p.references[k]));
-     if(!Object.keys(missing).length)return toast("没有需要补齐的空缺参考框，已有冻结来源保持不变");
-     return execute("bind_references",{references:missing});
+     if(!Object.keys(missing).length)return toast("暂时没有找到新的参考，已选素材保持不变。");
+     await mutate("bind_references",{references:missing});
+   });
+   if(action==="project-hook")return run(async()=>{
+     if(current.script)await mutate("switch_hook_variant",{hook_index:Number(id),engine:engine()});
+     localStorage.setItem("fusion_hook_"+p.id,String(id));
+   });
+   if(action==="project-tts")return run(async()=>{toast("正在试读台词并测语速…");await mutate("measure_project_tts",{engine:engine()});});
+   if(["project-animatic","project-jianying","project-hypit"].includes(action))return run(async()=>{
+     await requireDelivery();
+     const kind={"project-animatic":"animatic","project-jianying":"jianying_bundle","project-hypit":"hypit_bundle"}[action];
+     if(!artifactCurrent(current,current.artifacts?.[kind])){
+       toast(action==="project-animatic"?"正在生成有声动态样片…":"正在准备下载文件…");
+       await mutate({"project-animatic":"render_project_animatic","project-jianying":"export_jianying_bundle","project-hypit":"export_hypit_bundle"}[action],{engine:engine()});
+     }
+     if(action!=="project-animatic")downloadArtifact(current.artifacts[kind]);
+   },"board");
+   if(action==="project-rewrite"||action==="project-rewrite-custom"){
+     const rewrite=f=>run(async()=>{toast("正在打磨这一段台词…");await mutate("ai_rewrite_shot",{...aiFields(),mode:"tighten",...f,shot_id:id});});
+     if(action==="project-rewrite"&&!paid())return rewrite({});
+     return dialog(action==="project-rewrite"?"一键缩字":"AI 换句话",
+       (paid()?hint(`本次使用 ${provider()}，预留 $${d.fusion_budget.reserve_usd_per_call}。`):"")+
+       (action==="project-rewrite"?hint("缩短台词，让语速更自然。"):pick("修改方向","mode",{tighten:"缩短台词",punchier:"说得更有吸引力",visual:"演示得更清楚"})+area("希望怎么改（可选）","instruction","","maxlength=1000")),rewrite,"生成");
    }
-   if(action==="project-hook"){
-     if(!p.script){localStorage.setItem("fusion_hook_"+p.id,String(id));return LocalOps.update(q);}
-     const result=await execute("switch_hook_variant",{hook_index:Number(id),engine:engine()});
-     localStorage.setItem("fusion_hook_"+p.id,String(id));return result;
-   }
-   if(action==="project-tts")return execute("measure_project_tts",{engine:engine()});
-   if(action==="project-animatic")return execute("render_project_animatic",{engine:engine()});
-   if(action==="project-jianying")return execute("export_jianying_bundle",{engine:engine()});
-   if(action==="project-hypit")return execute("export_hypit_bundle",{engine:engine()});
-   if(action==="project-rewrite"||action==="project-rewrite-custom")return dialog("单镜 AI 重写 · "+id,hint(aiNotice())+(action==="project-rewrite"?hint("缩短台词、降低语速，保存为新脚本版本后请重新测时。"):pick("重写方向","mode",{tighten:"缩字降速",punchier:"增强口语冲击力",visual:"细化实操画面"})+area("自定义修改要求（可选）","instruction","","maxlength=1000")),f=>execute("ai_rewrite_shot",{...aiFields(),mode:"tighten",...f,shot_id:id}),"确认生成新版本");
-   if(action==="project-seedance-copy"||action==="project-seedance-shot"){
-     const v=p.delivery.seedance,selected=action==="project-seedance-shot"?[v.shot_prompts[Number(id)]]:(v.segments||v.shot_prompts);
-     await navigator.clipboard.writeText(selected.map(x=>x.prompt).join("\n\n---\n\n"));return toast("已复制导演提示词");
-   }
-   if(action==="project-edit")return dialog("编辑项目定位",specForm(d,p,false),f=>send("update_project",f));
-   if(action==="project-clone")return dialog("复制创作配方",hint("保留结构、动效、风格、平台、时长、体裁、交付规格与一致性设定。新项目不携带旧脚本、旧热点与发布回执。")+
-     field("新项目名称","title",p.title+" · 下一条","required maxlength=160")+area("新原创演示场景","idea","","required maxlength=1000")+
-     pick("新热点选题","topic_id",options(d.topics,{"":"不关联选题"}))+pick("新热点参考","ref_hotspot",options(d.boxes.hotspot,{"":"不绑定热点参考"})),async f=>{
+   if(action==="project-seedance-copy"||action==="project-seedance-shot")return run(async()=>{
+     await requireDelivery();
+     const v=current.delivery.seedance,selected=action==="project-seedance-shot"?[v.shot_prompts[Number(id)]]:(v.segments?.length?v.segments:v.shot_prompts);
+     await navigator.clipboard.writeText(selected.map(x=>x.prompt).join("\n\n---\n\n"));
+     toast("已复制 AI 视频提示词，可直接粘贴到即梦 Seedance");
+   });
+   if(action==="project-export-checklist")return run(async()=>{
+     await requireDelivery();download(filmingChecklist(current),`${current.title}-真人拍摄单.txt`,"text/plain;charset=utf-8");
+   });
+   if(action==="project-edit")return dialog("修改项目信息",specForm(d,p,false),f=>run(()=>mutate("update_project",f)));
+   if(action==="project-clone")return dialog("复制配方做下一条",hint("沿用结构、动效和风格参考，为下一条视频写个新想法。")+
+     field("视频标题","title",p.title+" · 下一条","required maxlength=160")+area("这条视频想讲什么","idea","","required maxlength=1000")+
+     pick("关联热点选题","topic_id",options(d.topics,{"":"不关联选题"}))+pick("热点参考","ref_hotspot",options(d.boxes.hotspot,{"":"不选热点参考"})),async f=>{
        const topic=d.topics.find(t=>t.id===f.topic_id),references=collectRefs(f);
        const r=await send("clone_recipe",{...f,references,event_id:topic?.event_id||null});await LocalOps.update({...q,project_id:r.id,stage:"recipe",status:""});
-     },"创建下一条同系列项目");
-   if(action==="project-bind")return dialog("配置独立四维参考",hint("未选择的槽位保留当前冻结参考；选择后即保存快照，不随公共参考框自动变化。")+
-     boxes.map(([box,label])=>pick(label,"ref_"+box,options(d.boxes[box],{"":"保留当前冻结参考","__clear__":"解除该槽位绑定"}))).join("")+
-     pick("可选结构报告","report_id",options(d.reports,{"__keep__":"保留当前冻结报告","":"解除报告绑定"}),"__keep__")+
-     pick("可选动效实测","motion_id",options(d.samples,{"__keep__":"保留当前冻结样本","":"解除样本绑定"}),"__keep__"),f=>{
+     },"创建下一条");
+   if(action==="project-bind-slot"||action==="project-bind"){
+     const slots=action==="project-bind-slot"?boxes.filter(([box])=>box===id):boxes;
+     return dialog("更换参考素材",slots.map(([box,label])=>pick(label,"ref_"+box,options(d.boxes[box],{"":"保持当前选择","__clear__":"暂不选素材"}))).join(""),f=>run(async()=>{
        const references=collectRefs(f),clear_references=Object.keys(references).filter(k=>references[k]==="__clear__");
        for(const k of clear_references)delete references[k];
-       const auxiliary={};for(const k of ["report_id","motion_id"])if(f[k]!=="__keep__")auxiliary[k]=f[k];
-       return send("bind_references",{...auxiliary,references,clear_references});
-     });
-   if(action==="project-refresh-refs")return dialog("手动刷新参考快照",hint("将公共框中仍存在的同一内容刷新为最新快照并形成新配方版本；已移除内容保留原冻结记录，刷新将提示失败。"),()=>send("refresh_project_references"));
-   if(action==="project-continuity")return dialog("人物场景一致性设定",Object.entries(continuityLabels).map(([k,label])=>area(label,k,p.continuity[k],"required maxlength=1000")).join(""),f=>send("update_project",{continuity:f}));
-   if(action==="project-compose")return dialog("生成当前配方融合方案",hint(aiNotice()),()=>execute("ai_compose_project",aiFields()),"确认生成方案");
-   if(action==="project-script-generate")return dialog("生成逐镜脚本新版本",hint(aiNotice())+hint("旧脚本与审核历史完整保留，当前钩子 "+(hookIndex(p)+1)),()=>execute("ai_generate_script",{...aiFields(),base_version:p.script_version}),"确认生成脚本");
-   if(action==="project-script-edit")return dialog("逐镜编辑并冻结新版本",shotForm(p),f=>send("save_project_script",{base_version:p.script_version,shots:readShots(f,p.script.shots)}));
-   if(action==="project-board-build")return dialog("建立项目分镜",hint("将当前脚本冻结为待审核分镜。"),()=>send("review_project_storyboard",{decision:"build",script_version:p.script_version,storyboard_version:p.storyboard?.version||0}));
-   if(action==="project-board-edit")return dialog("修订项目分镜",shotForm(p,true),f=>send("review_project_storyboard",{decision:"save",script_version:p.script_version,storyboard_version:p.storyboard.version,shots:readShots(f,p.storyboard.shots)}));
-   if(action==="project-approve"||action==="project-reject")return dialog(action==="project-approve"?"管理员审核通过":"管理员退回修改",area("审核说明","note","","required maxlength=1000"),f=>send("review_project_storyboard",{...f,decision:action==="project-approve"?"approve":"reject",script_version:p.script_version,storyboard_version:p.storyboard.version}));
-   if(action==="project-delivery")return dialog("生成下游交付包",hint("从管理员审核通过的当前分镜生成 Seedance 草案、剪映执行单和真人拍摄通告单。"),()=>send("build_project_delivery",{engine:engine()}));
-   if(action==="project-archive")return dialog(p.status==="archived"?"恢复项目草稿":"归档项目",hint("保留全部冻结资产与历史版本。"),()=>send("update_project",{status:p.status==="archived"?"draft":"archived"}));
+       if(Object.keys(references).length||clear_references.length)await mutate("bind_references",{references,clear_references});
+     }));
+   }
+   if(action==="project-script-edit")return dialog("修改台词",shotForm(p),f=>run(()=>mutate("save_project_script",{base_version:p.script_version,shots:readShots(f,p.script.shots)})));
+   if(action==="project-board-edit")return dialog("修改画面描述",shotForm(p,true),f=>run(async()=>{
+     await mutate("review_project_storyboard",{decision:"save",script_version:p.script_version,storyboard_version:p.storyboard.version,shots:readShots(f,p.storyboard.shots)});
+     if(!await ensureDelivery())toast("画面已保存；当前账号没有导出权限。");
+   },"board"));
+   if(action==="project-history")return modal("历史版本记录",`<div class="local-form">${hint("每次修改都会保留原稿，可展开查看。")}${versionDiff(p.history.script)}<h3>发布表现</h3>${publishCards(p)}</div>`);
+   if(action==="project-archive")return dialog(p.status==="archived"?"恢复项目":"归档项目",hint("台词、分镜和历史记录都会保留。"),()=>run(()=>mutate("update_project",{status:p.status==="archived"?"draft":"archived"})));
    if(action==="project-publish"){
      const approved=p.history.script.filter(s=>p.history.storyboard.some(b=>b.script_version===s.version&&b.status==="approved"));
-     if(!approved.length)throw Error("请先完成管理员分镜审核");
-     return dialog("登记真实线上发布回执",pick("发布对应脚本版本","script_version",Object.fromEntries(approved.map(s=>[s.version,`v${s.version} · ${platforms[s.target_platform]}`])))+
-       field("作品 HTTPS 原始链接","url","","type=url required")+field("观测时间","observed_at",new Date(Date.now()-60000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16),"type=datetime-local required")+
-       area("数据出处 provenance","provenance","","required maxlength=1000")+`<div class="original-form-grid">`+
-       Object.entries({views:"播放",retention_3s:"前 3 秒留存率 %",completion_rate:"完播率 %",likes:"点赞",comments:"评论",favorites:"收藏",shares:"分享",leads:"线索"}).map(([k,label])=>field(label,k,"",`type=number min=0 ${["retention_3s","completion_rate"].includes(k)?"max=100 step=0.01":"step=1"}`)).join("")+"</div>",f=>{
+     if(!canWrite()||!approved.length)return modal("发布表现",publishCards(p)+(!approved.length?hint("先生成分镜，发布视频后就能在这里记录表现。"):""));
+     return dialog("登记发布数据",publishCards(p)+pick("发布的脚本","script_version",Object.fromEntries(approved.map(s=>[s.version,`第 ${s.version} 版 · ${platforms[s.target_platform]}`])))+
+       field("作品链接","url","","type=url required")+field("数据记录时间","observed_at",new Date(Date.now()-60000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16),"type=datetime-local required")+
+       area("数据从哪里看到","provenance","","required maxlength=1000")+`<div class="original-form-grid">`+
+       Object.entries({views:"播放",retention_3s:"前 3 秒留存率 %",completion_rate:"完播率 %",likes:"点赞",comments:"评论",favorites:"收藏",shares:"分享",leads:"线索"}).map(([k,label])=>field(label,k,"",`type=number min=0 ${["retention_3s","completion_rate"].includes(k)?"max=100 step=0.01":"step=1"}`)).join("")+"</div>",f=>run(()=>{
        const metrics={};for(const k of ["views","retention_3s","completion_rate","likes","comments","favorites","shares","leads"]){metrics[k]=f[k]===""?null:Number(f[k])/(["retention_3s","completion_rate"].includes(k)?100:1);delete f[k];}
-       return send("record_project_publish",{...f,observed_at:new Date(f.observed_at).toISOString(),metrics});
-     });
+       return mutate("record_project_publish",{...f,observed_at:new Date(f.observed_at).toISOString(),metrics});
+     }));
    }
-   if(action==="project-export-all")return download(JSON.stringify(p,null,2),`original-${p.id}-assets.json`,"application/json");
-   const checklist=action.endsWith("checklist"),value=checklist?p.delivery.checklist:JSON.stringify(p.delivery,null,2);
-   if(action.startsWith("project-copy-")){await navigator.clipboard.writeText(value);return toast("已复制交付内容");}
-   if(action.startsWith("project-export-"))return download(value,`original-${p.id}-v${p.delivery.version}.${checklist?"txt":"json"}`,checklist?"text/plain":"application/json");
  }
- const normalizeProjectHash=()=>{if(location.hash.startsWith("#fusion?")){const id=new URLSearchParams(location.hash.split("?")[1]).get("project_id");if(id&&/^[a-f0-9]{32}$/.test(id))sessionStorage.setItem("open_original_project_id",id);location.replace("#fusion");}};
+ const normalizeProjectHash=()=>{if(location.hash.startsWith("#fusion?")){
+   const params=new URLSearchParams(location.hash.split("?")[1]),route={view:"projects",stage:"recipe"},id=params.get("project_id");
+   if(id&&/^[a-f0-9]{32}$/.test(id))route.project_id=id;
+   if(params.get("view")==="quick")route.view="quick";
+   const stage=params.get("stage");if(stages[stage]||stage==="publish"||stage==="delivery")route.stage=stage==="delivery"?"board":stage;
+   sessionStorage.setItem("fusion_pending_route",JSON.stringify(route));location.replace("#fusion");
+ }};
  window.addEventListener("hashchange",normalizeProjectHash);normalizeProjectHash();
  document.addEventListener("original-project-created",e=>{
    const id=e.detail?.project_id;
    // A hash change from another module is handled by render after its data loads.
-   if(location.hash!=="#fusion"||S.page!=="localOps"||!document.querySelector(".original-view-switch")||!/^[a-f0-9]{32}$/.test(id||""))return;
+   if(location.hash!=="#fusion"||S.page!=="localOps"||!document.querySelector(".original-workspace")||!/^[a-f0-9]{32}$/.test(id||""))return;
    sessionStorage.removeItem("open_original_project_id");
    LocalOps.update({project_id:id,view:"projects",stage:"recipe"}).catch(err=>toast(err.message));
  });
