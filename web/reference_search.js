@@ -5,11 +5,11 @@ const boxes=[
   ["structure","视频结构参考","structureReference"],["style","视觉风格参考","styleReference"]
 ];
 const examples=[
-  ["教培动效","帮我找最近动效做得好的教培视频"],
-  ["AI 动画光影","帮我找光影效果出色的 AI 动画视频"],
-  ["热门科普","帮我找近期热门的知识科普类视频"],
-  ["开头三秒","帮我找开头三秒特别吸引人的视频"],
-  ["家庭教育画风","帮我找适合家庭教育内容的视觉风格参考"]
+  ["AI教培动效","帮我找最近动效出色的AI教培实操视频"],
+  ["黄金前3秒钩子","帮我找开头三秒特别吸引人的AI教程视频"],
+  ["高收藏AI干货","帮我找近期热门的AI工具实操知识科普视频"],
+  ["AI动画与光影","帮我找光影效果出色的AI动画视频"],
+  ["爆款视觉画风","帮我找适合教培口播的视觉风格参考视频"]
 ];
 const times=t=>t?esc(when(t)):"暂无记录";
 const badge=(text,level="")=>`<span class="ref-tag ${level}">${esc(text)}</span>`;
@@ -24,11 +24,12 @@ function active(s){return !!s&&s===session&&S.page==="referenceSearch"&&s.root.i
 function clear(){
   clearTimeout(session?.timer);
   session?.polls.forEach(timer=>clearTimeout(timer));
+  session?.apiDialog?.remove();
   session=null;
 }
 function editing(){
   const s=session;
-  return active(s)&&!!(s.searching||s.posting||s.saving||s.credentialBusy||s.opening||s.sending.size||s.input.value.trim()!==s.query||
+  return active(s)&&!!(s.apiDialog?.open||s.searching||s.posting||s.saving||s.credentialBusy||s.opening||s.sending.size||s.input.value.trim()!==s.query||
     s.root.querySelector('[data-dirty], [aria-expanded="true"], #ref-config[open]'));
 }
 function layout(){
@@ -43,11 +44,18 @@ function layout(){
         <input type="search" id="ref-query" maxlength="200" placeholder="描述主题、受众或想借鉴的效果" autocomplete="off">
         <select id="ref-platform" aria-label="筛选视频平台"><option value="">全部平台</option><option value="bilibili">哔哩哔哩</option><option value="douyin">抖音</option><option value="xiaohongshu">小红书</option></select>
         <button type="submit" class="${canWrite()?"":"primary"}">搜索本地库</button>
-        ${canWrite()?button("collect","立即采集",'class="primary" disabled'):""}
+        ${canWrite()?button("api-search-collect","全网接口搜新片",'class="primary"'):""}
       </div>
       <div class="ref-line ref-examples">试试这些${examples.map(([label,text],i)=>button("example",label,`data-index="${i}" title="${text}"`)).join("")}</div>
+      <div class="ref-line ref-filters"><label>排序 <select id="ref-sort" aria-label="视频排序">${[
+        ["match","需求匹配度"],["heat","综合热度"],["likes","点赞量"],["favorites","收藏量 · 干货度"],
+        ["shares","转发量 · 传播度"],["comments","评论量"],["fav_rate","收藏/点赞比"],["share_rate","转发/点赞比"]]
+        .map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select></label>
+        <label class="ref-check"><input id="ref-complete" type="checkbox">仅看四项指标完整视频</label></div>
     </form>
-    <div class="ref-monitor">
+    <details class="ref-settings-drawer"><summary>⚙ 浏览器扩展与视觉模型设置 <span id="ref-settings-summary">· 正在检查</span></summary>
+    <div class="ref-monitor" id="ref-monitor">
+      ${canWrite()?button("collect","立即采集",'disabled'):""}
       <div id="ref-browser"></div>
       ${admin()?`<details class="ref-profile"><summary>绑定「AI教培专用」账号</summary>
         <p>首次使用请在AI教培专用加载项目的 chrome-reference 扩展，再刷新本页。它只操作看板新建的三站标签页。管理员配对一次后可切回只读，需保持此账号的看板标签页打开。</p>
@@ -58,7 +66,7 @@ function layout(){
       <div id="ref-status" aria-live="polite">正在读取采集状态…</div>
       <div class="ref-muted">立即采集使用所选平台，每小时采集覆盖三站。关键词会发到平台网页，请勿填写敏感信息。采集不调用视觉模型，受限时保留历史结果。${canWrite()?"":" 当前只读。切换到内容运营或管理员后可登录、采集和保存参考。"}</div>
     </div>
-    <div class="ref-models">
+    <div class="ref-models" id="ref-models">
       <div id="ref-providers" class="ref-line"></div>
       ${admin()?`<details id="ref-config"><summary>管理模型密钥</summary>
         <form id="ref-credentials" autocomplete="off">
@@ -70,6 +78,7 @@ function layout(){
         <div id="ref-config-note" role="status"></div>
       </details>`:""}
     </div>
+    </details>
   </section>
   <nav id="ref-boxes" aria-label="热点转原创参考框" class="ref-line"></nav>
   <div class="ref-line ref-history">${button("recent-watches","观片记录",'aria-pressed="false"')}${button("return-search","返回搜索结果","hidden")}</div>
@@ -78,6 +87,7 @@ function layout(){
 }
 function paintSources(s,d){
   const browser=d.browser||{},providers=d.providers||[];
+  s.find("#ref-settings-summary").textContent="· "+[d.local_video?"FFmpeg 已就绪":"本机视频待检查",providers.some(p=>p.configured)?"视觉模型已就绪":"视觉模型待配置"].join(" / ");
   const main=s.find('[data-ref="connect-main"]');
   if(main){
     const ready=document.documentElement.dataset.referenceExtension==="ready";
@@ -143,7 +153,7 @@ async function readStatus(s){
     const d=await api("references/status");
     if(!active(s)||s.statusId!==request)return;
     const finished=s.status&&!d.running&&(s.status.running||s.status.last_run?.ended_at!==d.last_run?.ended_at);
-    s.status=d;paintStatus(s);
+    s.status=d;paintStatus(s);paintBoxes(s);
     if(finished&&!editing())search(s);
   }catch(e){
     if(!active(s)||s.statusId!==request)return;
@@ -200,7 +210,7 @@ async function saveCredential(s,remove){
   finally{if(active(s)){s.credentialBusy=false;Array.from(f.elements).forEach(el=>el.disabled=false);}}
 }
 function paintBoxes(s){
-  s.find("#ref-boxes").innerHTML=`<strong>热点转原创</strong>${boxes.map(([key,name,hash])=>
+  s.find("#ref-boxes").innerHTML=`<strong>热点转原创</strong>${s.status?.manual_count!=null||window.ReferenceShelves?`<a class="ref-manual-link" href="#manualLibrary">手动保存库 <b>${esc(s.status?.manual_count??"—")}</b></a>`:""}${boxes.map(([key,name,hash])=>
     `<a href="#${hash}">${name} <b>${s.saved?s.saved[key].size:"—"}</b></a>`).join("")}
     ${s.boxError?`<span class="ref-error">参考框读取失败 · ${esc(s.boxError)}</span>${button("retry-boxes","重试")}`:""}`;
 }
@@ -271,10 +281,12 @@ function resultHTML(v,index){
     <div class="ref-line ref-result-top">
       <b>${String(index+1).padStart(2,"0")}</b>
       <span class="ref-stage">${stageBadge(v.vision_state)}</span>
+      ${v.in_manual_library?badge("已入手动库","accent ref-manual-badge"):""}
+      ${(v.craft_signals||[]).map(m=>badge(m,"accent ref-craft")).join("")}
       ${(v.matched||[]).map(m=>badge(m)).join("")}
       <span class="ref-muted">采集于 ${times(v.observed_at)}</span>
     </div>
-    ${videoCard(v,{history:false})}
+    ${videoCard({...v,in_manual_library:false},{history:false})}
     <div class="ref-reason"><strong>推荐理由</strong>${esc(v.reason||"暂无数据")}</div>
     <div class="ref-action">${button("analysis","全片拆解",`aria-expanded="false" aria-controls="ref-analysis-${index}"`)}</div>
     <div class="ref-analysis" id="ref-analysis-${index}" hidden></div>
@@ -285,24 +297,29 @@ function resultHTML(v,index){
 function stageBadge(state){
   return badge(stages[state]||stages.idle, state==="success"?"accent":busy(state)?"":"warn");
 }
-function consent(s){
+function consent(s,local=false){
   if(!admin())return '<div class="ref-muted">请管理员核对作品授权和本片请求上限后启动拆解。</div>';
+  local=local||!s.status?.browser?.available;
   const providers=s.status?.providers||[],limits=s.status?.vision||{};
   const activeProvider=providers.find(p=>p.configured)?.id;
   const max=Math.min(limits.max_calls,activeProvider==="codex"?limits.codex_remaining:limits.remaining);
-  if(!s.status?.browser?.available)return '<div class="ref-error">请先检查本机 Chrome 状态，再打开平台登录页。</div>';
-  if(!providers.some(p=>p.configured))return '<div class="ref-muted">请先登录本机 Codex，或在「管理模型密钥」中配置 Kimi 或 DeepSeek。</div>';
-  if(!Number.isInteger(max)||max<1)return '<div class="ref-error">当前没有可用请求额度，请核对当日预算和单片上限。</div>';
-  return `<form class="ref-consent">
+  const configNote=!providers.some(p=>p.configured)?"请先登录本机 Codex，或在设置中配置 Kimi 或 DeepSeek。":
+    !Number.isInteger(max)||max<1?"当前没有可用请求额度，请核对当日预算和单片上限。":"";
+  const form=`<form class="ref-consent ${local?"ref-file-consent":""}" ${local?'data-local="yes"':""}>
+    ${local?'<strong>上传本机视频原件直接拆解</strong><div class="ref-muted">FFmpeg 抽帧 + 本机听音 + 视觉模型七维拆解。仅临时处理原件，不保存画面或音频文件。</div>':""}
+    ${configNote?`<div class="ref-muted">${configNote}</div>`:""}
     <div class="ref-consent-fields"><label>视觉模型
       <select name="provider" required>${providers.filter(p=>Object.hasOwn(providerNames,p.id)).map(p=>
         `<option value="${esc(p.id)}" ${p.configured?"":"disabled"}>${esc(providerNames[p.id])} · ${esc(p.model)}${p.configured?"":" · 未配置"}</option>`).join("")}</select>
     </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" required></label></div>
     <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒，按约 ${esc(limits.step)} 秒间隔取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
-    <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面交给所选模型分析。平台公开标注与字幕另行核对。</span></label>
+    ${local?'<label class="ref-file-label">本机 MP4 / MOV / M4V · 最大 40 MiB<input name="file" type="file" accept=".mp4,.mov,.m4v" required></label>':""}
+    <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面交给所选模型分析。${local?"我已核对原件与这条视频为同一版本。等长的不同作品无法自动区分。":"平台公开标注与字幕另行核对。"}</span></label>
     <label class="ref-check"><input type="checkbox" name="paid" required><span data-ref-billing>${billing(activeProvider)}</span></label>
-    <button class="primary" type="submit" data-ref="watch" disabled>确认授权并拆解本片</button>
+    <button class="primary" type="submit" data-ref="${local?"watch-file":"watch"}" disabled>确认授权并${local?"上传":""}拆解本片</button>
+    <div class="ref-message" role="status"></div>
   </form>`;
+  return form+(!local?`<details class="ref-upload-alternative"><summary>或上传本机已下载原片（MP4/MOV/M4V）直接拆解</summary>${consent(s,true)}</details>`:"");
 }
 const soundExtensions=["mp4","mov","m4v","m4a","wav","aif","aiff","mp3","caf"];
 function soundEndpoint(){
@@ -432,7 +449,7 @@ function paintVision(s,row,data){
     <ol class="ref-timeline">${timeline.map(seg=>`<li>
       <span>${timecode(seg.start)}–${timecode(seg.end)}</span><div>${esc(seg.summary)}
       ${seg.readings?.length?`<details><summary>查看 ${seg.readings.length} 帧依据</summary>${seg.readings.map(x=>`<p>${esc(x.at)} 秒 · ${esc(x.note)}</p>`).join("")}</details>`:""}</div></li>`).join("")}</ol>
-    ${soundEvidence(v.local_sound)}${soundForm(v)}
+    ${v.local_sound_notice?`<p class="ref-muted">${esc(v.local_sound_notice)}</p>`:""}${soundEvidence(v.local_sound)}${soundForm(v)}
     <h3>七维拆解</h3>`+data.dimensions.map(d=>`<section>
       <div class="ref-line"><strong>${esc(d.label)}</strong>${d.basis?badge(d.basis,d.status==="verified"?"accent":"warn"):levels[d.status]||levels.missing}</div>
       <div>${esc(d.summary||"暂无数据")}</div>
@@ -491,7 +508,9 @@ function billing(provider){
 function canApprove(s,f){
   const p=f.elements.provider.value,n=f.elements.calls.valueAsNumber;
   const limits=s.status?.vision;
-  return admin()&&s.status?.browser?.available&&s.status.providers.some(m=>m.id===p&&m.configured)
+  const file=f.elements.file?.files[0];
+  const local=!!f.dataset.local;
+  return admin()&&(local?!!soundEndpoint()&&file&&file.size>0&&file.size<=40*1024*1024&&/\.(mp4|mov|m4v)$/i.test(file.name):s.status?.browser?.available)&&s.status.providers.some(m=>m.id===p&&m.configured)
     &&Number.isInteger(n)&&n>0&&n<=Math.min(limits.max_calls,p==="codex"?limits.codex_remaining:limits.remaining)
     &&f.elements.rights.checked&&f.elements.paid.checked;
 }
@@ -499,8 +518,83 @@ function submitVision(s,f){
   if(!active(s)||!canApprove(s,f))return;
   const row=f.closest(".ref-result"),item=s.items[row.dataset.index];
   if(!item||s.searching||s.sending.has(item.content_id)||row.querySelector(".ref-analysis").hidden)return;
+  if(f.dataset.local){submitFile(s,row,f,item);return;}
   readVision(s,row,{content_id:item.content_id,snapshot_id:item.snapshot_id,provider:f.elements.provider.value,
     authorized:true,approve_calls:f.elements.calls.valueAsNumber});
+}
+const encodeFile=file=>new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);
+  reader.onerror=reader.onabort=()=>reject(Error("无法读取本机文件"));reader.readAsDataURL(file);
+});
+async function submitFile(s,row,f,item){
+  const file=f.elements.file.files[0],body=row.querySelector(".ref-analysis"),note=f.querySelector('[role="status"]');
+  const payload={content_id:item.content_id,snapshot_id:item.snapshot_id,provider:f.elements.provider.value,
+    approve_calls:f.elements.calls.valueAsNumber,authorized:true,same_edition:true,extension:file.name.split(".").pop().toLowerCase()};
+  s.sending.add(item.content_id);body.dataset.sending="";
+  Array.from(f.elements).forEach(el=>el.disabled=true);
+  note.textContent="正在上传并抽帧；带音轨原件会在本机听音，请保留此页面…";
+  try{
+    payload.file=await encodeFile(file);
+    if(!active(s)||!f.isConnected)return;
+    const response=await fetch(new URL("/api/references/watch-file",location.href).href,{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||"原件未能完成分析，请核对格式、时长与额度");
+    if(!active(s)||!body.isConnected)return;
+    paintVision(s,row,data);readStatus(s);
+  }catch(e){if(active(s)&&f.isConnected)note.textContent=e.message+"。如请求已提交，请先重新读取任务状态，避免重复调用。";}
+  finally{
+    s.sending.delete(item.content_id);delete body.dataset.sending;
+    if(f.isConnected){Array.from(f.elements).forEach(el=>el.disabled=false);f.reset();f.querySelector('button[type="submit"]').disabled=true;}
+  }
+}
+function openApiSearch(s){
+  if(!canWrite()||s.apiDialog?.open)return;
+  const plan=s.intent||{};
+  const keyword=s.input.value.trim()===s.query?[...(plan.topics||[]),...(plan.dimensions||[]).filter(v=>v!=="爆款原因")].join(" "):
+    s.input.value.trim().replace(/帮我找|帮我|请|最近|近期|特别|出色|适合|视频|参考|的/g," ").replace(/\s+/g," ").trim();
+  const dialog=document.createElement("dialog");dialog.className="ref-save-dialog ref-api-dialog";s.apiDialog=dialog;
+  const budget=s.status?.api_budget;
+  dialog.innerHTML=`<form class="ref-save-form"><div class="ref-line"><h2>全网接口实时搜片</h2><button type="button" data-close aria-label="关闭">关闭</button></div>
+    <label>搜索关键词<input name="keyword" maxlength="100" value="${esc(keyword||s.input.value.trim())}" required placeholder="例如：AI 教程 动效"></label>
+    <fieldset><legend>选择平台</legend>
+      <label><input type="checkbox" name="platform" value="bilibili" checked>哔哩哔哩 · 免费直采 · $0.00</label>
+      <label><input type="checkbox" name="platform" value="douyin" ${admin()?"":"disabled"}>抖音 · DataX 按词搜索 · 单次上限 $0.02</label>
+      <label><input type="checkbox" name="platform" value="xiaohongshu" ${admin()?"":"disabled"}>小红书 · DataX 按词搜索 · 单次上限 $0.02</label>
+    </fieldset><div class="ref-muted">当日 DataX 剩余预算 <strong data-budget>${budget?"$"+budget.remaining_usd.toFixed(2):"待读取"}</strong> · 本次上限 <strong data-cap>$0.00</strong>。${admin()?"勾选付费平台并确认即批准本次调用费用。":"付费搜片需由管理员审批。"}</div>
+    <button type="submit" class="primary">确认搜片入库</button><div class="ref-message" role="status"></div></form>`;
+  document.body.append(dialog);dialog.showModal();
+  const form=dialog.querySelector("form"),note=form.querySelector('[role="status"]'),submit=form.querySelector('[type="submit"]');
+  let requestId=crypto.randomUUID(),posting=false;
+  const choices=()=>[...form.querySelectorAll('[name="platform"]:checked')].map(el=>el.value);
+  const close=()=>{if(!posting){dialog.close();dialog.remove();s.apiDialog=null;}};
+  dialog.querySelector("[data-close]").onclick=close;
+  dialog.oncancel=e=>{e.preventDefault();close();};
+  form.oninput=()=>{
+    if(posting)return;
+    requestId=crypto.randomUUID();const selected=choices(),paid=selected.filter(p=>p!=="bilibili").length;
+    form.querySelector("[data-cap]").textContent="$"+(paid*.02).toFixed(2);
+    submit.disabled=!selected.length||!!(paid&&(!budget||budget.max_call_usd<.02||budget.remaining_usd+1e-9<paid*.02));
+    note.textContent=submit.disabled&&paid?"当前 DataX 预算不足，请调整平台或在设置中核对预算。":"";
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();if(posting||submit.disabled||!active(s))return;
+    const selected=choices(),query=form.elements.keyword.value.trim();if(!query||!selected.length)return;
+    posting=true;Array.from(form.elements).forEach(el=>el.disabled=true);note.textContent="正在按词采集，保留来源证据并核对账本…";
+    try{
+      const result=await api("references/api-collect","POST",{query,platforms:selected,request_id:requestId,paid_confirmed:selected.some(p=>p!=="bilibili")});
+      if(!active(s))return;
+      note.textContent=result.results.map(r=>`${platforms[r.platform]}：${r.count||0} 条 · ${r.state==="success"?"完成":r.message||r.state}`).join("；")||result.message;
+      if(result.results?.length){
+        s.work="";s.watched=false;s.input.value=query;s.find("#ref-platform").value="";
+        s.find("#ref-complete").checked=false;s.find("#ref-sort").value="match";
+        await refresh(s);
+        if(result.budget)form.querySelector("[data-budget]").textContent="$"+result.budget.remaining_usd.toFixed(2);
+        submit.textContent="已提交本次搜片";
+      }
+    }catch(error){note.textContent=error.message+"。重试将沿用本次请求 ID。";submit.disabled=false;}
+    finally{posting=false;dialog.querySelector("[data-close]").disabled=false;}
+  };
 }
 async function search(s){
   if(s.saving){toast("正在保存参考，请稍后搜索");return;}
@@ -513,6 +607,9 @@ async function search(s){
   s.find('[data-ref="return-search"]').hidden=!(s.work||s.watched);
   s.hasRequested=true;
   if(platform)params.set("platform",platform);
+  const sort=s.find("#ref-sort").value;
+  if(sort!=="match")params.set("sort",sort);
+  if(s.find("#ref-complete").checked)params.set("complete_metrics","1");
   const feedback=s.find("#ref-feedback"),results=s.find("#ref-results");
   s.searching=true;feedback.textContent="正在匹配参考视频…";results.setAttribute("aria-busy","true");
   try{
@@ -521,6 +618,7 @@ async function search(s){
     s.query=s.work||s.watched?query:data.query||query;
     if(s.input.value.trim()===query){s.input.value=s.query;s.input.dispatchEvent(new Event("input"));}
     const intent=data.intent||{};
+    s.intent=intent;
     const labels=[...(intent.topics||[]),...(intent.dimensions||[]),...(intent.recent?[intent.days?"近 "+intent.days+" 天":"近期发布"]:[])];
     feedback.textContent="";
     const serialized=JSON.stringify([data,s.watched,s.work]);
@@ -566,10 +664,10 @@ function bind(s){
       form.querySelector("[data-ref-billing]").textContent=billing(provider);
       form.querySelector("[data-ref-api]").hidden=provider==="codex";
     }
-    if(["provider","calls"].includes(e.target.name)){
+    if(["provider","calls","file"].includes(e.target.name)){
       form.elements.rights.checked=false;form.elements.paid.checked=false;
     }
-    form.querySelector('[data-ref="watch"]').disabled=!canApprove(s,form);
+    form.querySelector('button[type="submit"]').disabled=!canApprove(s,form);
   }
   s.root.oninput=updateConsent;
   function resetView(){
@@ -581,6 +679,8 @@ function bind(s){
   }
   s.find("#ref-form").onsubmit=e=>{e.preventDefault();resetView();search(s);};
   s.find("#ref-platform").onchange=()=>search(s);
+  s.find("#ref-sort").onchange=()=>search(s);
+  s.find("#ref-complete").onchange=()=>search(s);
   s.input.oninput=()=>{
     const b=s.find('[data-ref="update"]');
     if(b)b.hidden=!s.status.enabled||s.input.value.trim()===s.status.query;
@@ -596,6 +696,7 @@ function bind(s){
     const b=e.target.closest("[data-ref]");
     if(!b||b.disabled||!active(s))return;
     const action=b.dataset.ref,row=b.closest(".ref-result");
+    if(action==="api-search-collect")openApiSearch(s);
     if(action==="recent-watches"){resetView();s.watched=true;search(s);}
     if(action==="return-search"){resetView();s.hasRequested=!!s.input.value.trim();search(s);}
     if(action==="collect")resetView();
@@ -637,7 +738,7 @@ function show(){
   bind(s);paintBoxes(s);
   return refresh(s);
 }
-document.addEventListener("reference-boxes-saved",()=>{if(active(session))readBoxes(session);});
+document.addEventListener("reference-boxes-saved",()=>{if(active(session))refresh(session);});
 document.addEventListener("reference-connected",()=>{
   const s=session;
   if(active(s))setTimeout(()=>{if(active(s))readStatus(s);},300);

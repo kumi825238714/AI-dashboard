@@ -17,10 +17,17 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v"}
 VERSION = "opening-gray-2fps-v1"
 
 
-def decode_frames(path, input_options, video_filter, limit):
-    binary = os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+def ffmpeg():
+    binary = os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg") or next(
+        (str(p) for p in (Path.home()/".local/bin/ffmpeg", Path("/opt/homebrew/bin/ffmpeg"),
+                         Path("/usr/local/bin/ffmpeg")) if p.is_file() and os.access(p, os.X_OK)), None)
     if not binary:
         raise ValueError("需要安装 FFmpeg 或配置 INTEL_FFMPEG")
+    return binary
+
+
+def decode_frames(path, input_options, video_filter, limit):
+    binary = ffmpeg()
     command = [binary, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
                "-threads", "1", *input_options, "-i", str(path), "-map", "0:v:0",
                "-an", "-sn", "-dn", "-filter_threads", "1", "-vf", video_filter,

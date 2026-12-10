@@ -361,7 +361,8 @@ try {
         await writeFile(screenshotPath+'.references.png',Buffer.from(image.data,'base64'),{mode:0o600});
       }
     }
-    assert(await run(()=>document.querySelectorAll('#ref-boxes a').length===4));
+    assert(await run(()=>['hotspotReference','motionRef','structureReference','styleReference','manualLibrary']
+      .every(hash=>document.querySelector('#ref-boxes a[href="#'+hash+'"]'))));
     await nav('overview');return {count};
   },{reader:true});
   await stage('各平台独立前20与五种排序',async()=>{

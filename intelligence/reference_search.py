@@ -34,7 +34,27 @@ FILLER = (r"请帮我|麻烦你|帮我|给我|我想要|我想|我需要|找一�
           r"帮忙|适合|做得|特别|吸引人|抓人|吸睛|优秀|出色|精彩|好看|高质量|优质|不错|相关|"
           r"短视频|视频|参考|素材|内容|风格|效果|比较|非常|一些|关于|有哪些|一下|[的好类找搜请很最]")
 DEFAULTS = {"days":30, "limit":20, "evidence":4.0, "similarity":1.5, "heat":1.0,
-            "freshness":0.4, "title":0.6, "cue":0.8}
+            "freshness":0.4, "title":0.6, "cue":0.8, "complete":2.0, "education":2.0,
+            "signal_min_likes":100, "fav_threshold":0.35, "share_threshold":0.25, "comment_threshold":0.05}
+SORTS = ("match", "heat", "likes", "favorites", "shares", "comments", "fav_rate", "share_rate")
+INTERACTIONS = ("likes", "comments", "favorites", "shares")
+
+
+def craft_signals(metrics, title, policy=DEFAULTS):
+    labels, boxes = [], []
+    likes = metrics.get("likes")
+    if likes is not None and likes > 0 and likes >= policy["signal_min_likes"]:
+        for key, threshold, label, box in (("favorites", "fav_threshold", "高收藏干货（收藏率", "structure"),
+                                           ("shares", "share_threshold", "高转发共鸣（转发率", "hotspot")):
+            value = metrics.get(key)
+            if value is not None and value / likes >= policy[threshold]:
+                labels.append(f"{label} {value/likes:.0%}）")
+                boxes.append(box)
+        if metrics.get("comments") is not None and metrics["comments"] / likes >= policy["comment_threshold"]:
+            labels.append("强评论互动")
+    if re.search(r"[？?]|如何|怎么|0基础|零基础|三步|3步|为什么|别再", title or ""):
+        labels.append("强钩子标题")
+    return labels, boxes
 
 
 def clean(value):
@@ -135,7 +155,10 @@ def _vector(tf, df, size):
     return {w:v/norm for w,v in weights.items()}
 
 
-def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, work=""):
+def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, work="", sort="match", complete_metrics=False):
+    policy = {**DEFAULTS, **policy}
+    if sort not in SORTS or type(complete_metrics) is not bool:
+        raise ValueError("排序或完整指标筛选无效")
     if platform not in ("", "bilibili", "douyin", "xiaohongshu"):
         raise ValueError("请选择已接入的视频平台")
     now = stamp() if now is None else now
@@ -146,6 +169,7 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
         minimum, threshold = c.execute("SELECT min_samples,min_percentile FROM video_structure_policy WHERE id=1").fetchone() or (4,75)
     candidates, pools, df = [], defaultdict(list), Counter()
     tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    manual = {r[0] for r in c.execute("SELECT content_id FROM manual_reference_library")} if "manual_reference_library" in tables else set()
     hits={}
     if "reference_hit" in tables:
         hits={r["content"]:dict(r) for r in c.execute("""SELECT h.content,h.original_url,h.position,p.at
@@ -153,6 +177,16 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
                 JOIN reference_run r ON r.id=h.run_id WHERE r.query=? AND h.run_id=(
                 SELECT MAX(p2.run_id) FROM reference_page p2 JOIN reference_run r2 ON p2.run_id=r2.id
                 WHERE p2.platform=h.platform AND r2.query=? AND p2.count>0)""",(query,query))}
+    if query and "reference_api_request" in tables:
+        latest = c.execute("""SELECT result FROM reference_api_request WHERE json_extract(result,'$.query')=?
+            AND state IN ('success','partial') ORDER BY created DESC LIMIT 1""",(query,)).fetchone()
+        if latest:
+            for result in json.loads(latest[0]).get('results',[]):
+                if result.get('state') not in ('success','partial') or not result.get('task'):
+                    continue
+                for position, row in enumerate(c.execute("""SELECT s.content,s.at FROM metric_snapshot s
+                    JOIN source_evidence e ON e.id=s.evidence WHERE e.task=? ORDER BY s.id""",(result['task'],)),1):
+                    hits.setdefault(row['content'],dict(at=row['at'],position=position,kind='api'))
     reports={}
     if "reference_watch" in tables:
         reports={r["snapshot_id"]:r for r in c.execute(
@@ -170,6 +204,8 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
         if body.get("content_type") != "video":
             continue
         metrics = json.loads(row["metrics"])
+        if complete_metrics and any(metrics.get(k) is None for k in INTERACTIONS):
+            continue
         card = hotspot_video.card(row["id"],row["platform"],row["external_id"],body,metrics)
         if not card["original_url"]:
             continue
@@ -184,7 +220,7 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
             published=_timestamp(body)
             if plan["days"] and published and now-published>plan["days"]*86400:
                 continue
-            card.update(original_url=hit["original_url"],found_at=hit["at"])
+            card.update(original_url=hit.get("original_url",card['original_url']),found_at=hit["at"])
         text = _text(body)
         tf = _terms(text)
         df.update(tf.keys())
@@ -238,7 +274,7 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
                  + policy["title"]*title_hits + policy["heat"]*(percentile or 0) + policy["freshness"]*freshness)
         reasons = (["主题匹配“"+"、".join(plan["topics"])+"”"] if plan["topics"] else []) + verified + cues
         if hit:
-            reasons = [f"平台网页搜索第 {hit['position']} 条候选"] + verified + cues
+            reasons = [f"{'接口实时' if hit.get('kind')=='api' else '平台网页'}搜索第 {hit['position']} 条候选"] + verified + cues
             if plan["recent"] and not published:
                 reasons.append("发布时间待核对")
         if percentile is not None:
@@ -248,11 +284,26 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
         if missing:
             reasons.append("需查看原片核实"+"、".join(missing))
         boxes = list(dict.fromkeys(BOXES[k] for k in plan["keys"] if k in BOXES)) or ["hotspot"]
+        labels, suggestions = craft_signals(card["metrics"], card["title"], policy)
+        boxes = list(dict.fromkeys(boxes + suggestions))
+        card.update(craft_signals=labels, in_manual_library=card["content_id"] in manual)
         card.update(reason="。".join(reasons) or "可查看原片和对应的采集记录", matched=plan["topics"]+verified+cues,
                     status="candidate" if missing or not verified or ("appeal" in plan["keys"] and not hot) else "verified", suggested_boxes=boxes)
         heat_first = "appeal" in plan["keys"]
         order = (-int(has_craft),-int(bool(hit)),-int(hot and heat_first),-((percentile or 0) if heat_first else 0),-len(cues),
                  -score,-card["observed_at"],card["content_id"])
+        if not query or any(t in plan["topics"] for t in ("AI", "教培")):
+            complete = all(card["metrics"].get(k) is not None for k in INTERACTIONS)
+            relevant = bool(re.search(TOPICS["AI"]+"|"+TOPICS["教培"], text))
+            boost = policy["complete"] * complete + policy["education"] * relevant
+            order = (-int(has_craft), -int(bool(hit)), -(score+boost), -card["observed_at"], card["content_id"])
+        if sort != "match":
+            value = heat if sort == "heat" else card["metrics"].get(sort)
+            if sort in ("fav_rate", "share_rate"):
+                numerator = card["metrics"].get("favorites" if sort == "fav_rate" else "shares")
+                likes = card["metrics"].get("likes")
+                value = numerator / likes if numerator is not None and likes and likes > 0 else None
+            order = (value is None, -(value or 0), *order)
         if watched:
             order=(-watch["started_at"],card["content_id"])
         results.append((order,card))
@@ -262,5 +313,8 @@ def search(c, query, platform="", *, policy=DEFAULTS, now=None, watched=False, w
              if results else "当前视频库没有匹配结果，可立即搜集或放宽需求。")
     if watched:
         note="按最近提交顺序排列，展开可查看状态、分段画面和拆解证据。" if results else "还没有观片任务。"
+    elif sort != 'match':
+        labels=dict(heat='综合热度',likes='点赞量',comments='评论量',favorites='收藏量',shares='转发量',fav_rate='收藏/点赞比',share_rate='转发/点赞比')
+        note=f"按{labels[sort]}从高到低排序，缺失值置后；比值在点赞为零或缺失时不计算。互动标签为已采集指标或标题线索，需观片核实创作手法。"
     return {"query":query, "items":[r for _,r in results[:policy["limit"]]], "total":len(results),
             "intent":plan,"notice":note}

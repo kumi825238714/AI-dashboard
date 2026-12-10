@@ -3,7 +3,7 @@ import json
 import sys
 import threading
 
-from . import jobs, reference_search, reference_local, reference_watch
+from . import jobs, reference_search, reference_local, reference_watch, reference_api
 from .store import pack, stamp
 
 SCHEMA = """
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS reference_run(
  tasks TEXT NOT NULL DEFAULT '[]');
 CREATE UNIQUE INDEX IF NOT EXISTS reference_one_run ON reference_run(state) WHERE state='running';
 """
-SCHEMA += reference_local.SCHEMA + reference_watch.SCHEMA
+SCHEMA += reference_local.SCHEMA + reference_watch.SCHEMA + reference_api.SCHEMA
 LEASE_SECONDS = 600
 
 
@@ -140,8 +140,15 @@ def loop(store, stop):
 
 
 def overview(c):
+    from . import materials
+    try:
+        local_video = bool(materials.ffmpeg())
+    except ValueError:
+        local_video = False
+    manual_count = c.execute('SELECT count(*) FROM manual_reference_library').fetchone()[0] if c.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='manual_reference_library'").fetchone() else 0
     return dict(status(c),browser=reference_local.status(c),providers=reference_watch.providers(c),
-                vision=reference_watch.limits(c))
+                vision=reference_watch.limits(c),manual_count=manual_count,api_budget=reference_api.budget(c),local_video=local_video)
 
 
 def read(c, path, params):
@@ -156,7 +163,7 @@ def read(c, path, params):
                 raise ValueError('请提供内容或热点 ID')
             return manual_library.resolve(c,data)
         return manual_library.listing(c,data)
-    if any(len(values)!=1 for values in params.values()) or set(params)-({"q","platform","watched","work"} if path=="search" else set()):
+    if any(len(values)!=1 for values in params.values()) or set(params)-({"q","platform","watched","work","sort","complete_metrics"} if path=="search" else set()):
         raise ValueError("搜索条件重复或不受支持")
     if path == "status":
         return overview(c)
@@ -165,11 +172,14 @@ def read(c, path, params):
     if path == "search":
         watched=params.get("watched",["0"])[0]
         work=params.get("work",[""])[0]
+        complete = params.get('complete_metrics',['0'])[0]
+        if complete not in ('0','1'):
+            raise ValueError('完整指标筛选无效')
         if watched not in ("0","1") or "work" in params and (not work or len(work)>128):
             raise ValueError("观片记录筛选无效")
         query = params["q"][0] if "q" in params else ("" if watched=="1" or work else status(c)["query"])
         return reference_search.search(c,query,params.get("platform",[""])[0],policy=policy(c),
-                                       watched=watched=="1",work=work)
+                                       watched=watched=="1",work=work,sort=params.get('sort',['match'])[0],complete_metrics=complete=='1')
     if path.startswith("analysis/") and path.count("/")==1:
         return reference_watch.analysis(c,path.split("/")[1])
     raise LookupError()
@@ -188,10 +198,15 @@ def write(store, path, data, role):
             return manual_library.register_existing(store,data,role)
         with store.tx() as c:
             return manual_library.write(c,data,role)
-    if path in ("watch","credential") and role!="admin":
+    if path in ("watch","watch-file","credential") and role!="admin":
         raise PermissionError("仅管理员可管理模型密钥和批准单片分析")
     if path == "watch":
         return reference_watch.start(store,data)
+    if path == 'api-collect':
+        return reference_api.collect(store,data,role)
+    if path == 'watch-file':
+        from . import reference_file
+        return reference_file.start(store,data)
     if path == "sound":
         from . import reference_listen
         return reference_listen.analyze(store, data)

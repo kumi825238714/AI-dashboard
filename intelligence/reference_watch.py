@@ -70,6 +70,8 @@ def analysis(c, cid):
             view["annotations"]=report.get("annotations",{})
             if "local_sound" in report:
                 view["local_sound"]=report["local_sound"]
+            if "local_sound_notice" in report:
+                view["local_sound_notice"]=report["local_sound_notice"]
             view.update(summary=report["summary"],segments=report["segments"],usage=report.get("usage",{}),frame_digest=item["frame_digest"])
     return dict(result,version=VERSION,vision=view,dimensions=dims)
 
@@ -118,7 +120,7 @@ def _charge(store, watch):
                   (now,seq,f"已看完，正在分析画面 · 请求 {seq}/{row['expected']}",watch))
 
 
-def _work(store, watch, platform, url, expected_seconds, policy, keys, send, transport):
+def _work(store, watch, platform, url, expected_seconds, policy, keys, send, transport, local_file=False):
     from . import reference_vision
     try:
         page=(send or reference_local.request)(store,action="watch",platform=platform,url=url,
@@ -152,13 +154,19 @@ def _work(store, watch, platform, url, expected_seconds, policy, keys, send, tra
             opts["transport"]=transport
         report=reference_vision.analyze(row["provider"],duration,frames,**opts)
         report["annotations"]=reference_sound.summarize(page.get("annotations"),duration)
+        # Only the in-process file decoder can supply local sound evidence. A
+        # browser/extension reply must never impersonate the offline classifier.
+        if local_file:
+            for field in ('local_sound','sound_identity','local_sound_notice'):
+                if field in page:
+                    report[field] = page[field]
         with store.tx() as c:
             current=c.execute("SELECT * FROM reference_watch WHERE id=?",(watch,)).fetchone()
             if current["state"]!="analyzing":
                 return
             if current["calls"]!=expected or not report.get("segments") or len(report["dimensions"])!=7:
                 raise ValueError("分析分段或证据不完整")
-            _finish(c,watch,"success",f"已从片头连续观看至片尾，分析了 {len(frames)} 帧无声画面。",report)
+            _finish(c,watch,"success",f"{'已在本机解码完整原件' if local_file else '已从片头连续观看至片尾'}，分析了 {len(frames)} 帧无声画面。",report)
     except Exception as exc:
         with store.tx() as c:
             row=c.execute("SELECT calls,state,provider FROM reference_watch WHERE id=?",(watch,)).fetchone()
@@ -177,7 +185,7 @@ def _work(store, watch, platform, url, expected_seconds, policy, keys, send, tra
                 _finish(c,watch,"failed","无法确认视频起止、帧间连续性或有效画面，未提交模型。")
 
 
-def start(store, data, *, background=True, send=None, transport=None):
+def start(store, data, *, background=True, send=None, transport=None, local_file=False):
     if set(data)!={"content_id","snapshot_id","provider","authorized","approve_calls"} or data.get("authorized") is not True:
         raise ValueError("请确认有权将本条视频的无声画面交给指定模型分析，并批准本次调用")
     cid,sid,provider,approved=(data[k] for k in ("content_id","snapshot_id","provider","approve_calls"))
@@ -209,15 +217,15 @@ def start(store, data, *, background=True, send=None, transport=None):
             raise ValueError(f"视频超过本机 {policy['max_seconds']} 秒上限，不能只分析前一段")
         hit=c.execute("SELECT original_url FROM reference_hit WHERE content=? ORDER BY run_id DESC LIMIT 1",(cid,)).fetchone()
         url=hit[0] if hit else source["original_url"]
-        if not reference_local._url(source["platform"],url):
+        if not local_file and not reference_local._url(source["platform"],url):
             raise ValueError("请通过平台搜索获取可核验的作品页")
         watch,now=uid(),stamp()
         identity=digest([cid,sid,provider,selected["model"],STEP,VERSION])
         c.execute("""INSERT INTO reference_watch(id,content,snapshot_id,provider,model,started_at,updated_at,state,
                      message,approved,identity) VALUES(?,?,?,?,?,?,?,'watching',?,?,?)""",
-                  (watch,cid,sid,provider,selected["model"],now,now,"正从片头静音观看，结束后核对全片覆盖",approved,identity))
+                  (watch,cid,sid,provider,selected["model"],now,now,"正在本机解码原件并核对全片覆盖" if local_file else "正从片头静音观看，结束后核对全片覆盖",approved,identity))
         first=analysis(c,cid)
-    args=store,watch,source["platform"],url,expected,policy,keys,send,transport
+    args=store,watch,source["platform"],url,expected,policy,keys,send,transport,local_file
     if background:
         threading.Thread(target=_work,args=args,name="reference-watch",daemon=True).start()
         return first

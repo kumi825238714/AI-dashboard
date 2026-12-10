@@ -216,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
                 from . import reference_primary
                 browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
             maximum=48 if browser_client and path.endswith("/reply") else 8
-            if method=="POST" and path=="/api/references/sound":
+            if method=="POST" and path in ("/api/references/sound","/api/references/watch-file"):
                 if (self.server.server_address[0]!="127.0.0.1" or self.client_address[0]!="127.0.0.1"
                         or any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip")
                                for k in self.headers) or role not in ("editor","admin")):
