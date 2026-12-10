@@ -4,10 +4,14 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {observeRegressions} from "./reference_observe_test.mjs";
+await observeRegressions();
 const dir=await mkdtemp(join(tmpdir(),"ref-chrome-"));
 const b=new Browser(dir,true);
 try{
   const tab=await b.tab("fixture");
+  for(const flag of ["--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows"])
+    assert(b.child.spawnargs.includes(flag),flag);
   const siteCases=[
     ["douyin",'<li><a href="https://www.douyin.com/video/1234"><h3>有原始链接</h3><span data-e2e="like-count">23</span></a></li>'],
     ["bilibili",'<div class="bili-video-card"><a href="https://www.bilibili.com/video/BV1234567890/"><h3>字幕案例</h3><span class="bili-video-card__stats__duration">01:13</span></a></div>'],

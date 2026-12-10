@@ -92,6 +92,11 @@ def sampling_step(duration):
     return 2 if duration>180 else 1
 
 
+def tail_slack(duration, step):
+    """Match the browser's tolerance for container/video-track end differences."""
+    return min(1.8, max(1.5, step+0.6)) if duration >= 10 else max(0.45, min(1.2, duration*0.15))
+
+
 def plan(duration, frames, step=1):
     """Validate all evidence before spending, then overlap adjacent segments by one frame."""
     if not _number(duration) or duration <= 0 or not _number(step) or not 0 < step <= sampling_step(duration):
@@ -110,11 +115,11 @@ def plan(duration, frames, step=1):
                 raise ValueError("视频开头缺少画面")
         else:
             spacing = min(0.5, step) if previous < 3 else step
-            if not 0 < at-previous <= spacing+0.200001:
+            if not 0 < at-previous <= max(2.6, spacing*2.2)+0.05:
                 raise ValueError("视频中间有缺帧、跳播或乱序")
         _jpeg(frame["jpeg"])
         previous = at
-    if duration-previous > 0.400001:
+    if duration-previous > tail_slack(duration, step)+1e-6:
         raise ValueError("视频结尾缺少画面")
     if len({frame["jpeg"] for frame in frames}) < 2:
         raise ValueError("全程只有同一画面，无法确认已播放视频")

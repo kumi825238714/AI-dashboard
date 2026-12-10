@@ -65,6 +65,12 @@ export async function observe(site,ext,step,maxSeconds){
   globalThis.__referenceProgress=null;
   const fail=message=>({state:"blocked",message});
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const gated=()=>{
+    const visible=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden";
+    return [...document.querySelectorAll('[class*="captcha"],[id*="captcha"],[class*="verify-container"],.login-container,.login-mask,[data-e2e="login-modal"]')].some(visible)||
+      /请完成安全验证|访问频次过高|滑动滑块|请先登录后|登录后查看搜索结果|登录后查看更多搜索结果|登录后可查看搜索结果|异常访问|验证后继续/.test(document.body?.innerText?.slice(0,2000)||"");
+  };
+  const gateMessage="网页要求登录或安全验证，请在所选 Chrome 窗口完成验证后重试，未提交模型";
   const identity=()=>location.hostname.endsWith("."+site+".com")&&location.pathname.split("/").includes(ext);
   const visibleVideos=()=>[...document.querySelectorAll("video")].filter(v=>{
     const box=v.getBoundingClientRect();
@@ -123,6 +129,9 @@ export async function observe(site,ext,step,maxSeconds){
   const duration=clock?clock.duration:v.duration;
   if(!Number.isFinite(duration)||duration<=0||duration>maxSeconds)return fail("无法核对片长或超出全片时长上限");
   step=duration>180?2:1;
+  // Keep these bounds aligned with reference_vision.plan().
+  const tailSlack=duration>=10?Math.min(1.8,Math.max(1.5,step+.6)):Math.max(.45,Math.min(1.2,duration*.15));
+  const maxAdvance=Math.max(2.6,step*2.2);
   const canvas=document.createElement("canvas");
   const ratio=Math.min(1,576/Math.max(v.videoWidth,v.videoHeight));
   canvas.width=Math.round(v.videoWidth*ratio);canvas.height=Math.round(v.videoHeight*ratio);
@@ -177,6 +186,22 @@ export async function observe(site,ext,step,maxSeconds){
   // The dedicated task tab is muted independently before navigation.
   const keepMuted=()=>{if(!v.muted)v.muted=true;};
   v.addEventListener("volumechange",keepMuted);
+  const player=v.closest('.xgplayer,.player-container,.video-player,.bpx-player-container');
+  function disableAutoplay(){
+    if(site!=="douyin"||!player?.matches(".xgplayer"))return;
+    const selector='[role="switch"],[aria-checked],.xg-switch,.xg-switch-checked';
+    const switches=[...player.querySelectorAll(selector)].filter(el=>{
+      const labels=[el.getAttribute("aria-label"),el.innerText,
+        ...((el.getAttribute("aria-labelledby")||"").split(/\s+/).map(id=>player.querySelector('[id="'+CSS.escape(id)+'"]')?.innerText))];
+      // A neighbouring label is accepted only inside a small control wrapper
+      // containing one switch, never the whole player or a generic overlay.
+      const wrap=el.parentElement;
+      if(wrap&&wrap!==player&&wrap.querySelectorAll(selector).length===1)labels.push(wrap.innerText);
+      return el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden"&&labels.some(label=>label?.trim()==="连播");
+    });
+    if(switches.length===1&&(switches[0].getAttribute("aria-checked")==="true"||
+        switches[0].getAttribute("aria-checked")===null&&switches[0].classList.contains("xg-switch-checked")))switches[0].click();
+  }
   async function watchNote(){
     // Never open a device or read a track. Check that this is the same page-
     // generated video surface throughout, excluding camera and screen capture.
@@ -243,45 +268,103 @@ export async function observe(site,ext,step,maxSeconds){
     }
   }
   try{
+    if(gated())return fail(gateMessage);
     if(clock)return await watchNote();
+    disableAutoplay();
     v.muted=true;v.pause();v.loop=false;v.playbackRate=1;v.currentTime=0;
     for(let i=0;i<80&&(v.seeking||v.readyState<2);i++)await delay(80);
     if(v.seeking||v.currentTime>0.25||v.readyState<2)return fail("无法从片头开始，未提交分析");
-    const src=v.currentSrc;
+    let src=v.currentSrc,currentMediaSource=v.srcObject;
+    let carriedRanges=[],lastRanges=[];
+    const playedRanges=()=>Array.from({length:v.played.length},(_,i)=>[v.played.start(i),v.played.end(i)]);
+    function playedCovers(endSec){
+      let end=null;
+      for(const [a,b] of [...carriedRanges,...playedRanges()].sort((a,b)=>a[0]-b[0])){
+        if(end===null){if(a>.25)return false;end=b;}
+        else if(a-end<.15)end=Math.max(end,b);
+        else break;
+        if(end>=Math.max(.15,endSec-.25))return true;
+      }
+      return false;
+    }
     add();
     await Promise.race([v.play(),delay(8000).then(()=>{throw Error("play");})]);
     const start=performance.now();
-    let last=0,advanced=start;
+    let last=0,advanced=start,covered=false,resumes=0;
+    const tailCovered=()=>last>=duration-tailSlack&&frames.length>=2&&duration-frames.at(-1).at<=tailSlack;
+    function complete(samePage=true){
+      if(wallTime()<(Math.min(duration,Math.max(last,frames.at(-1).at))-.6)*900)
+        return fail("无法核实片尾或连续播放时间");
+      // After autoplay navigation, never read credits/cues from the next work.
+      if(samePage){
+        annotations.credit=annotations.credit||credit();
+        try{annotations.captions=captionCounts();}catch{}
+      }
+      return {state:"success",duration,frames,annotations,message:"浏览器已观察至片尾"};
+    }
+    const wallTime=()=>performance.now()-start;
     while(true){
       if(v.loop)v.loop=false;
-      const now=v.currentTime,wall=performance.now();
+      let now=v.currentTime;
+      const wall=performance.now();
       const at=Math.round(last*10)/10;
-      if(!identity()||!v.isConnected||v.currentSrc!==src||v.srcObject!==mediaSource)
+      if(!identity()){
+        if(site==="douyin"&&tailCovered()&&covered&&wall-start>=(last-.6)*900)return complete(false);
         return fail("第 "+at+" 秒页面已切换作品或视频源，已停止观片");
-      if(v.mediaKeys)return fail("作品使用受保护的媒体，未提交画面");
-      if(Math.abs(v.duration-duration)>.15)return fail("第 "+at+" 秒播放器更新了片长，请重新核对作品");
-      // A looping site can reset currentTime before the next poll. Only accept
-      // the first pass when the browser records a continuous played range to
-      // the end, the last frame is present and the elapsed wall time agrees.
-      const replay=now<.25&&last>duration-.2&&v.played.length===1&&
-        v.played.start(0)<=.05&&v.played.end(0)>=duration-.05;
-      if(!replay&&(v.seeking||now<last-0.04||now-last>(last<3?.65:1.15)||v.playbackRate!==1))
-        return fail("第 "+at+" 秒发生跳播、变速或取帧间隔过长");
+      }
+      if(gated())return fail(gateMessage);
+      // Check replay before source changes or drawing: the current image may
+      // already be the opening frame, including while seeking is still true.
+      const replay=now<last-.5&&now<=2;
       keepMuted();
+      if(v.mediaKeys)return fail("作品使用受保护的媒体，未提交画面");
       if(!v.muted)return fail("第 "+at+" 秒无法维持静音，已停止观片");
-      if(!v.ended&&!replay&&v.paused)return fail("第 "+at+" 秒网页暂停播放，未提交模型");
+      if(v.isConnected&&Number.isFinite(v.duration)&&Math.abs(v.duration-duration)<=.5&&v.playbackRate===1&&tailCovered()&&playedCovers(last)&&
+          (replay||v.ended||v.paused&&now>=duration-tailSlack))return complete();
+      // ABR may replace either the source handle or the video element, but
+      // only inside the original player with a matching duration and clock.
+      const candidates=visibleVideos().filter(el=>player?.contains(el));
+      const replacement=candidates.find(el=>el===v)?v:candidates.length===1?candidates[0]:v;
+      const refreshed=replacement!==v||v.currentSrc!==src||v.srcObject!==currentMediaSource;
+      if(refreshed){
+        const next=replacement,t=next.currentTime,kind=Object.prototype.toString.call(next.srcObject);
+        if(!next.isConnected||next.mediaKeys||next.srcObject&&!["[object MediaSource]","[object MediaSourceHandle]"].includes(kind)||
+            !Number.isFinite(next.duration)||Math.abs(next.duration-duration)>.45||!Number.isFinite(t)||t<last-.5||t>last+maxAdvance)
+          return fail("第 "+at+" 秒页面已切换作品或视频源，已停止观片");
+        carriedRanges=lastRanges;
+        if(next!==v){v.removeEventListener("volumechange",keepMuted);v.pause();v.muted=true;v=next;v.addEventListener("volumechange",keepMuted);}
+        src=v.currentSrc;currentMediaSource=v.srcObject;now=v.currentTime;
+        v.loop=false;keepMuted();
+      }
+      if(!v.isConnected)return fail("第 "+at+" 秒页面已切换作品或视频源，已停止观片");
+      if(v.mediaKeys)return fail("作品使用受保护的媒体，未提交画面");
+      if(!Number.isFinite(v.duration)||Math.abs(v.duration-duration)>.5)return fail("第 "+at+" 秒播放器更新了片长，请重新核对作品");
+      const continuous=playedCovers(now);
+      if(replay||!Number.isFinite(now)||v.seeking||now<last-(refreshed?.5:.04)||now-last>maxAdvance||v.playbackRate!==1||
+          (refreshed||now>.25)&&!continuous)
+        return fail("第 "+at+" 秒发生跳播、变速或取帧间隔过长");
+      if(!v.ended&&v.paused){
+        if(resumes++>=3)return fail("第 "+at+" 秒网页暂停播放，未提交模型");
+        const deadline=performance.now()+1500,pausedAt=now;
+        v.muted=true;
+        await Promise.race([v.play().catch(()=>{}),delay(1500)]);
+        while(performance.now()<deadline&&!v.ended&&(v.paused||v.currentTime<=pausedAt+.005)){
+          if(gated())return fail(gateMessage);
+          if(!identity())break;
+          await delay(Math.min(45,Math.max(0,deadline-performance.now())));
+        }
+        if(gated())return fail(gateMessage);
+        if(v.paused||!v.ended&&v.currentTime<=pausedAt+.005)return fail("第 "+at+" 秒网页暂停播放，未提交模型");
+        continue;
+      }
       if(now>last+0.005)advanced=wall;
       if(wall-advanced>12000||wall-start>duration*1000+30000)return fail("视频缓冲超时，无法确认连续覆盖");
       const previous=frames.at(-1).at;
-      if(!replay&&(now-previous>=(previous<3?.5:step)||now>=duration-.17&&previous<duration-.2))add();
-      if(v.ended||replay){
-        if(duration-(replay?last:now)>.25||wall-start<(duration-.35)*900||frames.length<2||duration-frames.at(-1).at>.4)
-          return fail("无法核实片尾或连续播放时间");
-        annotations.credit=annotations.credit||credit();
-        try{annotations.captions=captionCounts();}catch{}
-        return {state:"success",duration,frames,annotations,message:"浏览器已观察至片尾"};
-      }
-      last=now;progress(now);await delay(45);
+      if(now-previous>=(now>=Math.max(0,duration-1.8)?.35:previous<3?.5:step)||
+          now>=duration-tailSlack&&previous<duration-tailSlack||now>=duration-.17&&previous<duration-.2)add();
+      last=now;covered=continuous;lastRanges=[...carriedRanges,...playedRanges()];
+      if(v.ended)return tailCovered()&&covered?complete():fail("无法核实片尾或连续播放时间");
+      progress(now);await delay(45);
     }
   }catch(err){
     return fail(err.name==="SecurityError"?"网页禁止读取视频画面，未绕过限制，未提交模型":"页面不允许静音连续观看或采样，未提交模型");

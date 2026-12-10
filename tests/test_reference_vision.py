@@ -158,7 +158,7 @@ class VisionTest(unittest.TestCase):
             self.run_watch(approve_calls=0)
         with self.assertRaises(ValueError):
             self.run_watch(snapshot_id=999)
-        for case in ([],images()[1:],images()[:-1],images()[:1]+images()[2:],
+        for case in ([],images()[1:],images()[:-1],
                      images()[::-1],[dict(f,jpeg=IMAGES[0]) for f in images()],[dict(f,jpeg="broken") for f in images()]):
             self.assertFalse(self.run_watch(case,verify)["dimensions"])
         self.assertFalse(calls)

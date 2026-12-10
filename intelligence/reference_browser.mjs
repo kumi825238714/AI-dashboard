@@ -14,6 +14,7 @@ export class Browser{
     this.dead=false;this.pages.clear();
     const exe=process.env.CHROME_BIN||(process.platform==="darwin"?"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome":"chromium");
     const args=["--remote-debugging-pipe","--mute-audio","--no-first-run","--no-default-browser-check","--disable-sync","--disable-background-networking",
+      "--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows",
       "--autoplay-policy=user-gesture-required","--user-data-dir="+this.profile,"about:blank"];
     if(this.testing)args.unshift("--headless=new","--host-resolver-rules=MAP * ~NOTFOUND");
     const child=this.child=spawn(exe,args,{stdio:["ignore","ignore","ignore","pipe","pipe"]});

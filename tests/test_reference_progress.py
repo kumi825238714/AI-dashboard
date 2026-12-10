@@ -99,6 +99,54 @@ class ProgressTest(unittest.TestCase):
                     c.execute('DELETE FROM reference_vision_call');c.execute('DELETE FROM reference_watch')
                     c.execute('DELETE FROM usage')
 
+    def test_track_tail_and_timer_jitter_pass_plan_and_analyze(self):
+        for duration,tail,step in ((101.734,101.038,1),(101.749,101.484,1),(236,235.3,2),(3,2.8,1)):
+            with self.subTest(duration=duration):
+                times=[0,.5,1,1.5,2,2.5]
+                if duration>10:
+                    times+=list(range(3,11))+[11.8]+list(range(12,int(tail),step))
+                times+=[tail]
+                frames=[dict(at=t,jpeg=IMAGES[i%2]) for i,t in enumerate(times)]
+                self.assertTrue(reference_vision.plan(duration,frames,step))
+                report=reference_vision.analyze('codex',duration,frames,step=step,before_call=lambda:None,transport=transport)
+                self.assertEqual(report['frame_count'],len(frames))
+                self.assertEqual(report['segments'][-1]['end'],tail)
+                self.assertEqual(len(report['dimensions']),7)
+
+    def test_tail_tolerance_and_continuity_still_reject_invalid_evidence(self):
+        def frames(times):return [dict(at=t,jpeg=IMAGES[i%2]) for i,t in enumerate(times)]
+        for duration,step,slack in ((3,1,.45),(9,1,1.2),(101.734,1,1.6),(236,2,1.8)):
+            self.assertAlmostEqual(reference_vision.tail_slack(duration,step),slack)
+            tail=round(duration-slack,3)
+            times=[t/2 for t in range(int(tail*2)+1)]
+            if times[-1]!=tail:times.append(tail)
+            self.assertTrue(reference_vision.plan(duration,frames(times),step))
+            with self.assertRaisesRegex(ValueError,'结尾'):
+                reference_vision.plan(duration,frames([t for t in times if t<tail-.001]+[round(tail-.001,3)]),step)
+        with self.assertRaisesRegex(ValueError,'缺帧'):
+            reference_vision.plan(30,frames(list(range(11))+list(range(25,31))))
+        for times in ([.3,1,2,2.8],[0,1,1,2.8],[0,2,1,2.8]):
+            with self.assertRaises(ValueError):reference_vision.plan(3,frames(times))
+        with self.assertRaisesRegex(ValueError,'同一画面'):
+            reference_vision.plan(3,[dict(at=t,jpeg=IMAGES[0]) for t in (0,1,2,2.8)])
+
+    def test_blocked_sampling_with_zero_calls_retries_same_snapshot_immediately(self):
+        data=self.approval()
+        browser=MagicMock(side_effect=[dict(state='blocked',message='网页要求安全验证'),
+                                       dict(state='success',duration=2.2,frames=images())])
+        model=MagicMock(side_effect=transport)
+        with patch.object(reference_codex,'ready',return_value=True):
+            first=reference_watch.start(self.db,data,send=browser,transport=model,background=False)
+            self.assertEqual((first['vision']['state'],first['vision']['calls']),('blocked',0))
+            model.assert_not_called()
+            second=reference_watch.start(self.db,data,send=browser,transport=model,background=False)
+        self.assertEqual(second['vision']['state'],'success')
+        self.assertNotEqual(first['vision']['id'],second['vision']['id'])
+        self.assertEqual(browser.call_count,2)
+        with self.db.connect() as c:
+            rows=c.execute('SELECT snapshot_id,state,calls FROM reference_watch ORDER BY started_at').fetchall()
+            self.assertEqual([tuple(r) for r in rows],[(data['snapshot_id'],'blocked',0),(data['snapshot_id'],'success',1)])
+
     def test_over_600_is_http_400_without_work_or_charges(self):
         data=self.approval(601)
         with patch.object(reference_codex,'ready',return_value=True),patch.object(reference_local,'request') as send:
@@ -160,8 +208,10 @@ class ProgressTest(unittest.TestCase):
         self.assertLess(len(frames),130)
         self.assertLessEqual(duration-frames[-1]['at'],.4)
         self.assertLessEqual(reference_vision.estimate_calls(duration,frames,step=2),16)
+        # The shared jitter allowance now accepts two-second gaps even at step 1.
+        self.assertGreater(reference_vision.estimate_calls(duration,frames,step=1),0)
         with self.assertRaisesRegex(ValueError,'缺帧'):
-            reference_vision.estimate_calls(duration,frames,step=1)
+            reference_vision.estimate_calls(duration,frames[:10]+frames[11:],step=1)
 
     def test_bridge_consumes_progress_without_changing_final_contract(self):
         bridge=reference_local.Bridge(self.folder)
