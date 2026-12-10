@@ -5,6 +5,7 @@ shared with the silent explainer renderer. Templates are backed up in this modul
 """
 import base64
 import html
+import importlib.util
 import json
 import mimetypes
 import os
@@ -15,9 +16,55 @@ import struct
 import subprocess
 import tempfile
 import time
+from .yyl_teardown import skill_root, skill_documents, _model_json, progress_stage
+try:
+    from . import operation_progress as _progress
+except ImportError:
+    _progress = None
 
-SKILL = Path.home() / ".gemini/config/skills/yyl-video-thumbnail"
+SKILL = skill_root('yyl-video-thumbnail')
 RATIOS = {"16x9": (1280, 720), "4x3": (1440, 1080), "3x4": (1080, 1440)}
+FOCUS = {"16x9": "50% 30%", "4x3": "50% 30%", "3x4": "50% 50%"}
+BRAND_CHECKS = ['眯眼看，只剩人 + 大字 + 强调块（popout 黄 / ui 蓝），都立得住', 'pop-out 三层在：环境可见但退后、人物全亮跳出、文字夹在中间', '关键词被人物挡了也仍能读全', '背景压暗适度，没压死、也没亮到抢人物', '左下「鱼亦乐」纯文字、小、无 logo', '三比例各自成立，不是裁切']
+
+
+def _focus(brief, ratio):
+    value = brief.get('focus')
+    value = value.get(ratio, FOCUS[ratio]) if isinstance(value, dict) else value or FOCUS[ratio]
+    if not isinstance(value, str) or not re.fullmatch(r'(?:100|\d{1,2})(?:\.\d+)?% (?:100|\d{1,2})(?:\.\d+)?%', value) or any(float(n) > 100 for n in value.replace('%', '').split()):
+        raise ValueError('focus 须为两个 0–100% 百分比')
+    return value
+
+
+def component_html(comp):
+    if not comp:
+        return ''
+    if not isinstance(comp, dict) or comp.get('type') not in ('terminal', 'github'):
+        raise ValueError('component 仅支持 terminal / github')
+    if any(key in comp and (not isinstance(comp[key], str) or len(comp[key]) > 500) for key in ('title', 'repo', 'desc')):
+        raise ValueError('钩子组件文字须为 500 字以内的字符串')
+    if comp['type'] == 'terminal':
+        if not isinstance(comp.get('lines', []), list) or len(comp.get('lines', [])) > 8 or any(not isinstance(line, str) or len(line) > 500 for line in comp.get('lines', [])):
+            raise ValueError('终端组件最多 8 行，每行为 500 字以内文本')
+        rows = '\n'.join(html.escape(str(line)) for line in comp.get('lines', []))
+        return '<div class="hook terminal"><div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;' + html.escape(str(comp.get('title', 'zsh'))) + '</div><div class="body">' + rows + '</div></div>'
+    return '<div class="hook github"><div class="bar"><span class="dot g"></span>&nbsp;GITHUB</div><div class="body">' + html.escape(str(comp.get('repo', 'user/repo'))) + '\n' + html.escape(str(comp.get('desc', ''))) + '\n★ ' + html.escape(str(comp.get('stars', ''))) + '</div></div>'
+
+
+def draft_brief(store, project, data, role='editor', *, runner=None, transport=None):
+    from .yyl_teardown import _role
+    _role(role)
+    text = str(data.get('title') or project.get('title') or project.get('script') or 'AI 实操')
+    # Semantic topic tokens, never the first four characters of an arbitrary title.
+    words = re.findall(r'(?i)Codex|Claude|Seedance|Remotion|AI|自动化|提示词|数字人|宠物|封面|剪辑|字幕|工作流|课程', text)
+    keyword = words[0] if words else '实操'
+    fallback = dict(template=data.get('template', 'popout'), title='用[' + keyword + ']\n做出新作品', kicker=keyword.upper() + ' · 实操', subtitle='', brand_name='@鱼亦乐', person_side=data.get('person_side', 'right'), person_grade='color', focus=dict(FOCUS), design_rationale='以主题词作为强调块，两行标题突出动作和结果；人物位置沿用表单，需按原图复核。')
+    docs = skill_documents('yyl-video-thumbnail', ['SKILL.md', 'references/brand-system.md', 'references/components.md'])
+    progress_stage('设计封面 brief')
+    output, info = _model_json(store, project, data, 'yyl_thumbnail_brief', '按照原生 Skill 和品牌系统设计 brief.json。只输出 JSON 对象；8–16 字，2–3 行，1–2 个精准 [关键词]。包含 template/title/kicker/person_side/design_rationale，保留主题，不虚构图片中人物位置。', dict(skill_documents=docs, input=data, source_script=project.get('script'), example=fallback), runner=runner, transport=transport)
+    if isinstance(output, dict) and isinstance(output.get('title'), str) and 8 <= len(re.sub(r'[\s\[\]]', '', output['title'])) <= 16 and 2 <= len(output['title'].splitlines()) <= 3 and re.search(r'\[[^\]]+\]', output['title']) and output.get('person_side') in ('left', 'right'):
+        fallback.update({k: output[k] for k in fallback if k in output})
+    return dict(brief=fallback, brief_json=json.dumps(fallback, ensure_ascii=False, indent=2), generation=info, brand_checklist=[dict(text=t, status='待人工目视核验') for t in BRAND_CHECKS])
 
 
 def chrome_binary():
@@ -221,6 +268,18 @@ def title_html(text, paper=False, menu=()):
 
 
 def build_html(brief, ratio):
+    focus = _focus(brief, ratio)
+    component_html(brief.get('component'))  # validate before using native renderer
+    native = SKILL / 'src/render.py'
+    if native.is_file():
+        spec = importlib.util.spec_from_file_location('yyl_native_thumbnail_renderer', native)
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        source, side = renderer.build_html(brief)
+        # Use the skill's original replacement algorithm and untouched template CSS.
+        if brief.get('photo') and image_size(brief['photo'])[0] / image_size(brief['photo'])[1] >= 1.2 and 'src-wide' not in side:
+            side += ' src-wide'
+        return source.replace('{{BODY_CLASS}}', side + ' ratio-' + ratio).replace('{{FOCUS}}', focus)
     template = brief["template"]
     path = SKILL / "assets" / f"template-{template}.html"
     source = path.read_text() if path.is_file() else TEMPLATES[template]
@@ -237,20 +296,26 @@ def build_html(brief, ratio):
     replacements = {"BODY_CLASS": classes, "KICKER_HTML": div("kicker", brief["kicker"]),
                     "UI_KICKER_HTML": div("cmd-kicker", brief["kicker"]), "UI_LIST_HTML": '<div class="cmd-list">' + listing + '</div>',
                     "TITLE_HTML": title_html(brief["title"], template == "paper", brief.get("menu", [])),
-                    "SUBTITLE_HTML": div("subtitle", brief["subtitle"]), "COMPONENT_HTML": "",
+                    "SUBTITLE_HTML": div("subtitle", brief["subtitle"]), "COMPONENT_HTML": component_html(brief.get('component')),
                     "BRAND_NAME": html.escape(brief["brand_name"]),
-                    "BGPHOTO_HTML": '<img class="bg-photo" src="' + _uri(photo) + '">' if photo else '<div class="bg-grad"></div>',
-                    "PERSON_HTML": '<img class="person" src="' + _uri(person) + '">' if person else '', "FOCUS": "50% 30%"}
+                    "BGPHOTO_HTML": '<img class="bg-photo" src="' + _uri(photo) + '" style="object-position:' + focus + '">' if photo else '<div class="bg-grad"></div>',
+                    "PERSON_HTML": '<img class="person" src="' + _uri(person) + '" style="object-position:' + focus + '">' if person else '', "FOCUS": focus}
     for key, value in replacements.items():
         source = source.replace("{{" + key + "}}", value)
-    # These are local render documents, never injected into the dashboard DOM.
-    # Keep signature bottom-left even for left-side portraits, as requested.
-    source = source.replace('</style>', '.bg-photo,.person{object-position:50% 30%}.brand,.person-left .brand,.ratio-3x4 .brand{left:4.5cqw;right:auto;transform:none}.person-left .copy{left:auto;right:4.5cqw;align-items:flex-end}.title .tline{white-space:normal;overflow-wrap:anywhere;max-width:100%}.ratio-3x4 .copy{max-width:88cqw}.person-left .cmd{left:auto;right:4.5cqw}.cmd-bar{width:100%}.cmd-bar .q{white-space:normal;min-width:0;overflow-wrap:anywhere}.cmd-bar .q .tline{display:block}\n</style>')
     return source
 
 
 def generate(directory, params, *, renderer=None):
     started = time.monotonic()
+    progress_stage('读取原版封面模板', ['读取原版封面模板', '三比例独立排版', '保存 brief 与品牌清单'])
+    if params.get('brief_json'):
+        try:
+            native_brief = json.loads(params['brief_json']) if isinstance(params['brief_json'], str) else params['brief_json']
+            if not isinstance(native_brief, dict):
+                raise ValueError('brief 必须为 JSON 对象')
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError('brief.json 格式无效') from exc
+        params = dict(params, **{k: v for k, v in native_brief.items() if k not in ('photo', 'person_image', 'photo_base64', 'photo_ext', 'brief_json')})
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     brief = {k: str(params.get(k, default)).strip() for k, default in
@@ -261,9 +326,9 @@ def generate(directory, params, *, renderer=None):
     for key, choices in (("template", TEMPLATES), ("person_side", ("left", "right")), ("person_grade", ("color", "mono"))):
         if brief[key] not in choices:
             raise ValueError("封面参数无效：" + key)
-    if '[' not in brief["title"]:
-        first, *rest = brief["title"].splitlines()
-        brief["title"] = '[' + first[:4] + ']' + first[4:] + ('\n' + '\n'.join(rest) if rest else '')
+    for key in ('focus', 'component', 'design_rationale'):
+        if key in params:
+            brief[key] = params[key]
     for key in ("results", "menu"):
         value = params.get(key, [])
         if not isinstance(value, list) or len(value) > 8:
@@ -299,6 +364,7 @@ def generate(directory, params, *, renderer=None):
         if brief.get('photo'):
             cutout = previous.get('cutout', {'status': 'ready' if brief.get('person_image') else 'no_person', 'note': '沿用本作品已上传照片'})
     jobs = []
+    progress_stage('三比例独立排版')
     for ratio, (width, height) in RATIOS.items():
         document = folder / ("cover-" + ratio + ".html")
         document.write_text(build_html(brief, ratio), encoding="utf-8")
@@ -309,8 +375,12 @@ def generate(directory, params, *, renderer=None):
     for key in ("photo", "person_image"):
         if saved.get(key):
             saved[key] = Path(saved[key]).name
-    (folder / "brief.json").write_text(json.dumps(saved, ensure_ascii=False, indent=2))
+    brief_json = json.dumps(saved, ensure_ascii=False, indent=2)
+    (folder / "brief.json").write_text(brief_json)
+    progress_stage('保存 brief 与品牌清单')
     return {"status": "ready", "brief": saved, "cutout": cutout, "elapsed_seconds": round(time.monotonic() - started, 2),
+            'brief_json': brief_json, 'brand_checklist': [dict(text=t, status='待人工目视核验') for t in BRAND_CHECKS],
+            'design_rationale': brief.get('design_rationale') or '沿用原版模板排版；三比例分别重排。关键词可读性及人物遮挡须逐张目视核验。',
             "images": [{"ratio": ratio, "file": "cover-" + ratio + ".png", "width": w * 2, "height": h * 2} for ratio, (w, h) in RATIOS.items()]}
 
 

@@ -4,19 +4,25 @@ import html
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 import zipfile
 
 from . import materials, yyl_thumbnail
+from .yyl_teardown import skill_root, progress_stage
+try:
+    from . import operation_progress as _progress
+except ImportError:
+    _progress = None
 
-SKILL = Path.home() / ".gemini/config/skills/yyl-remotion-video"
+SKILL = skill_root('yyl-remotion-video')
 THEMES = {
     "command-film": {"id": "command-film", "name": "Command Film", "nameZh": "暗黑命令室", "preview": {"shell": "#07090d", "surface": "#11151c", "text": "#eef3f8", "accent": "#ffb454"}},
     "studio-white": {"id": "studio-white", "name": "Studio White", "nameZh": "纯白教培室", "preview": {"shell": "#e9edf2", "surface": "#fbfcfe", "text": "#101318", "accent": "#1769ff"}},
     "research-desk": {"id": "research-desk", "name": "Research Desk", "nameZh": "研报分析台", "preview": {"shell": "#dfe3dc", "surface": "#f6f7f1", "text": "#182026", "accent": "#b46a1f"}},
 }
-LAYOUTS = ("chapter-explainer", "luxury-perspective-gallery", "comparison-split")
+LAYOUTS = ("chapter-explainer", "luxury-perspective-gallery", "comparison-split", "charity-doodle-poster")
 
 
 def theme(name):
@@ -52,6 +58,7 @@ def plan(params):
     if strength == "Standard" and duration > 240:
         raise ValueError("文案预计超过 4 分钟，请改用 Strict")
     return {"script": script, "title": str(params.get("title", "动态讲解"))[:80], "strength": strength,
+            "execution_strength_line": f"I will use {strength} because the supplied script has {len(script)} characters, an estimated {duration:.2f}s duration, and a 16:9 silent explainer target.",
             "layout": layout, "theme": theme(params.get("theme", "studio-white")),
             "chapters": chunks, "frames": frames, "total_frames": sum(frames), "duration_seconds": duration}
 
@@ -100,7 +107,7 @@ def write_project(folder, info):
                "devDependencies": {"typescript": "5.8.3", "@types/react": "19.1.0", "@types/react-dom": "19.1.0"}}
     (folder / "remotion/package.json").write_text(json.dumps(package, indent=2))
     (folder / "remotion/tsconfig.json").write_text(json.dumps({"compilerOptions": {"target": "ES2020", "lib": ["ES2020", "DOM"], "jsx": "react-jsx", "module": "ESNext", "moduleResolution": "Bundler", "strict": True, "esModuleInterop": True, "skipLibCheck": True, "noEmit": True}, "include": ["src"]}, indent=2))
-    (folder / "remotion/src/index.ts").write_text("import {registerRoot} from 'remotion';\nimport {Root} from './Root';\nregisterRoot(Root);\n")
+    (folder / "remotion/src/index.ts").write_text("import {registerRoot} from 'remotion';\nimport {Root} from './Root';\nimport './tokens.css';\nregisterRoot(Root);\n")
     (folder / "remotion/src/Root.tsx").write_text("import React from 'react';\nimport {Composition} from 'remotion';\nimport {Explainer} from './Composition';\nexport const Root = () => <Composition id=\"Explainer\" component={Explainer} width={1920} height={1080} fps={30} durationInFrames={" + str(info["total_frames"]) + "}/>;\n")
     (folder / "remotion/src/Composition.tsx").write_text("import React from 'react';\nimport {Sequence} from 'remotion';\nimport {Chapter} from './chapters/01-main/Chapter';\nimport {timings} from './chapters/01-main/timing';\nexport const Explainer=()=> <>{timings.map((t,i)=><Sequence key={i} from={t.from} durationInFrames={t.durationFrames}><Chapter index={i}/></Sequence>)}</>;\n")
     (chapter / "Chapter.tsx").write_text(CHAPTER)
@@ -110,6 +117,22 @@ def write_project(folder, info):
         timing.append({"step": i, "from": offset, "durationFrames": frames})
         offset += frames
     (chapter / "timing.ts").write_text("export const timings = " + json.dumps(timing) + ";\n")
+    tokens = SKILL / 'themes' / info['theme']['id'] / 'tokens.css'
+    (folder / 'remotion/src/tokens.css').write_text(tokens.read_text() if tokens.is_file() else ':root{}\n')
+    (folder / 'remotion/src/theme.json').write_text(json.dumps(info['theme'], ensure_ascii=False, indent=2))
+    template_dir = SKILL / 'templates' / info['layout']
+    if template_dir.is_dir():
+        target = folder / 'remotion/src/templates' / info['layout']
+        target.mkdir(parents=True, exist_ok=True)
+        for template in template_dir.glob('*.tsx'):
+            shutil.copyfile(template, target / template.name)
+    if info['layout'] == 'charity-doodle-poster' and template_dir.is_dir():
+        (chapter / 'Chapter.tsx').write_text("import React from 'react';\nimport {CharityDoodlePoster} from '../../templates/charity-doodle-poster/CharityDoodlePoster';\nimport {narrations, settings} from './narrations';\nexport const Chapter: React.FC<{index:number}> = ({index}) => <CharityDoodlePoster headline={settings.title} body={narrations[index]}/>;\n")
+    # Root snippets are usage examples, not executable modules in this project.
+    tsconfig = folder / 'remotion/tsconfig.json'
+    settings = json.loads(tsconfig.read_text())
+    settings['exclude'] = ['src/templates/**/Root.snippet.tsx']
+    tsconfig.write_text(json.dumps(settings, indent=2))
 
 
 def still_html(info, index):
@@ -155,6 +178,7 @@ def generate(directory, params, *, mode="stills", renderer=None):
     if mode not in ("stills", "render"):
         raise ValueError("请选择静帧预览或渲染视频")
     started = time.monotonic()
+    progress_stage('编译 Skill 文件', ['编译 Skill 文件', '生成章节静帧', '编码动态预演', '归档原生文件'])
     info = plan(params)
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
@@ -173,9 +197,11 @@ def generate(directory, params, *, mode="stills", renderer=None):
             document.write_text(still_html(info, index))
             jobs.append(dict(url=document.resolve().as_uri(), output=str(target.resolve()), width=1920, height=1080, scale=1))
     if jobs:
+        progress_stage('生成章节静帧')
         yyl_thumbnail.render_html(jobs, renderer)
     if mode == "render" and not (folder / "explainer-16x9.mp4").is_file():
         try:
+            progress_stage('编码动态预演')
             render_video(folder, info)
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError("本机 FFmpeg 视频渲染未完成；静帧与可编辑源码已保留") from exc
@@ -183,11 +209,16 @@ def generate(directory, params, *, mode="stills", renderer=None):
     elapsed = round(time.monotonic() - started, 2)
     note = f"# 渲染记录\n\n{info['strength']}；{info['theme']['id']}；{info['layout']}。\n\n1920×1080，30 fps，{info['total_frames']} 帧，预计 {info['duration_seconds']:.2f} 秒。\n\n每章节静帧已生成，文字仍需人工检查。网页视频由 Chrome 静帧与 FFmpeg 帧级推近、淡入淡出合成；完整 Remotion 工程可另行安装依赖编辑和渲染，两条渲染路径的动画不完全相同。\n\n视频：{'explainer-16x9.mp4（无声）' if rendered else '尚未渲染'}。本次耗时 {elapsed} 秒；不承诺长视频 3 秒完成。\n\n音频与字幕在第 5 步后期加入。本步未生成 TTS。\n\n源码使用方法：进入 remotion，运行 npm install、npm run lint、npm run studio 或 npm run render。\n"
     (folder / "notes.md").write_text(note)
+    with (folder / 'notes.md').open('a') as output:
+        output.write('\nExecution Strength: ' + info['execution_strength_line'] + '\n\n已生成静帧：\n' + '\n'.join('- preview-stills/' + f'still-{i+1:02d}.png' for i in range(len(info['chapters']))) + '\n\nRemotion 输出路径：remotion/out/explainer-16x9.mp4（源码渲染后生成）；本地动态预演路径：explainer-16x9.mp4。\n')
     result = {"status": "ready", "mode": mode, "theme": info["theme"]["id"], "layout": info["layout"], "strength": info["strength"],
               "duration_seconds": info["duration_seconds"], "total_frames": info["total_frames"], "fps": 30, "width": 1920, "height": 1080,
               "renderer": "chrome-ffmpeg", "silent": True, "elapsed_seconds": elapsed, "input_hash": signature,
               "stills": ["preview-stills/" + f"still-{i+1:02d}.png" for i in range(len(info["chapters"]))],
               "video": "explainer-16x9.mp4" if rendered else None, "source_zip": "remotion-source.zip", "script": info["script"]}
+    result['execution_strength_line'] = info['execution_strength_line']
+    result['native_files'] = {str(file.relative_to(folder)): file.read_text(encoding='utf-8') for file in sorted(folder.rglob('*')) if file.is_file() and file.suffix in ('.md', '.tsx', '.ts', '.css')}
+    progress_stage('归档原生文件')
     manifest.write_text(json.dumps(result, ensure_ascii=False, indent=2))
     with zipfile.ZipFile(folder / "remotion-source.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for file in folder.rglob('*'):

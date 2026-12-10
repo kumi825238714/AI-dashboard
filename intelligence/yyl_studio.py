@@ -4,6 +4,7 @@ import importlib
 import inspect
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
@@ -14,6 +15,10 @@ import uuid
 import zipfile
 
 from . import fusion_media, yyl_remotion, yyl_thumbnail
+try:
+    from . import operation_progress as _progress
+except ImportError:
+    _progress = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS yyl_workflow_project(
@@ -123,7 +128,7 @@ def snapshot(store, project_id=None):
                 providers = _invoke(fn, store, {}, {})
                 break
     return {"projects": [{k: p[k] for k in ('id', 'title', 'status', 'current_step', 'revision', 'updated_at')} for p in projects],
-            "project": selected, "deps": deps, "providers": providers, "candidates": candidates,
+            "project": selected, "deps": deps, "providers": providers, "candidates": candidates, "benchmark_archives": benchmark_archives(store),
             "media_deps": {"chrome": bool(yyl_thumbnail.chrome_binary()), "node": bool(yyl_thumbnail.node_binary()),
                            "swift": Path('/usr/bin/swift').is_file(), "ffmpeg": bool(shutil.which('ffmpeg') or (Path.home()/'.local/bin/ffmpeg').is_file())}}
 
@@ -186,13 +191,63 @@ def _prompt_params(params, project):
 
 
 def _benchmarks_dir(store):
+    if os.environ.get('YYL_BENCHMARKS_DIR'):
+        return Path(os.environ['YYL_BENCHMARKS_DIR']).expanduser()
     repository_data = Path(__file__).resolve().parents[1] / 'data'
     return None if Path(store.path).resolve().is_relative_to(repository_data) else Path(store.path).parent / 'benchmarks'
+
+
+def _archive_root(store):
+    configured = _benchmarks_dir(store)
+    repository = Path(__file__).resolve().parents[1] / 'benchmarks'
+    return configured if configured and (configured.exists() or os.environ.get('YYL_BENCHMARKS_DIR')) else repository
+
+
+def _archive_file(store, relative):
+    base = _archive_root(store)
+    if not isinstance(relative, str) or not relative or Path(relative).is_absolute() or '\\' in relative or any(p in ('.', '..', '') for p in relative.split('/')):
+        raise ValueError('存档路径无效')
+    path = base
+    if base.is_symlink():
+        raise ValueError('存档目录不能是符号链接')
+    for part in Path(relative).parts:
+        path /= part
+        if path.is_symlink():
+            raise ValueError('存档路径不能包含符号链接')
+    if path.suffix.lower() != '.md' or not path.is_file() or not path.resolve().is_relative_to(base.resolve()) or path.stat().st_size > 2000000:
+        raise ValueError('存档不存在或过大')
+    return path
+
+
+def benchmark_archives(store):
+    base = _archive_root(store)
+    if not base.is_dir() or base.is_symlink():
+        return []
+    items = []
+    for file in sorted(base.rglob('*.md')):
+        relative = str(file.relative_to(base))
+        try:
+            safe = _archive_file(store, relative)
+            first = safe.read_text(encoding='utf-8').splitlines()[0]
+            items.append(dict(archive_relpath=relative, title=first.lstrip('# ').strip() or file.stem, bytes=safe.stat().st_size))
+        except (ValueError, OSError, UnicodeError, IndexError):
+            continue
+    return items
 
 
 def _external_media(store, project, result):
     """Copy a real archived JPEG into the project's guarded media directory."""
     folder = root(store, project['id'])
+    folder.mkdir(parents=True, exist_ok=True)
+    urls = []
+    for name in result.get('contact_sheet_paths', []):
+        item = _external_media(store, project, {'contact_sheet_path': name})
+        if item.get('contact_sheet_url'):
+            urls.append(item['contact_sheet_url'])
+    if urls:
+        result['contact_sheet_urls'] = urls
+        result['contact_sheet_url'] = urls[0]
+        return result
     for key in ('contact_sheet', 'contact_sheet_path'):
         if isinstance(result.get(key), str):
             path = Path(result[key])
@@ -208,6 +263,7 @@ def _external_media(store, project, result):
                 shutil.copyfile(path, copied)
                 path = copied
             result['contact_sheet_url'] = media_url(project['id'], path.resolve().relative_to(folder.resolve()))
+            result['contact_sheet_urls'] = [result['contact_sheet_url']]
             break
     return result
 
@@ -245,6 +301,32 @@ def write(store, data, role='editor'):
             raise ValueError("项目已更新，请刷新后重试")
         if action == 'archive_project':
             project['status'] = 'archived'
+        elif action == 'load_benchmark_archive':
+            from . import yyl_teardown
+            if project['status'] == 'archived':
+                raise ValueError('已归档项目不能载入报告')
+            path = _archive_file(store, data.get('archive_relpath'))
+            result = yyl_teardown.load_archive(path)
+            folder = root(store, ident)
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / ('benchmark-' + uuid.uuid4().hex + '.md')
+            target.write_bytes(path.read_bytes())
+            result['markdown_url'] = media_url(ident, target.name)
+            result['archive_relpath'] = data['archive_relpath']
+            project['step1'] = result
+            project['current_step'] = 1
+            adapted = result.get('adapted_script') or result['formula']['adaptation_example']['spoken_script']
+            project['script'] = adapted
+            project.setdefault('inputs', {}).setdefault('2', {})['script'] = adapted
+            project['inputs']['2'].pop('script_text', None)
+            _invalidate(project, 1)
+        elif action == 'draft_step4_brief':
+            result = yyl_thumbnail.draft_brief(store, project, data, role)
+            project.setdefault('inputs', {}).setdefault('4', {}).update(result['brief'])
+            project['inputs']['4']['brief_json'] = result['brief_json']
+            project['step4_brief'] = result
+            project['current_step'] = 4
+            _invalidate(project, 3)
         elif action == 'update_project':
             if 'title' in data:
                 project['title'] = str(data['title']).strip()[:120] or '未命名作品'
@@ -306,6 +388,10 @@ def write(store, data, role='editor'):
                     'status': 'needs_paste', 'note': '拆解模块尚未合入。可以粘贴已核对的字幕，或先到第 2 步编辑原创脚本。',
                     'transcript': params.get('transcript', params.get('pasted_text', ''))}
                 _external_media(store, project, result)
+                if result.get('markdown_report'):
+                    report_file = folder / ('benchmark-' + uuid.uuid4().hex + '.md')
+                    report_file.write_text(result['markdown_report'], encoding='utf-8')
+                    result['markdown_url'] = media_url(ident, report_file.name)
                 example = (result.get('formula') or {}).get('adaptation_example') or {}
                 adapted = example.get('spoken_script') or result.get('adapted_script') or result.get('adaptation_script') or result.get('original_script')
                 if result.get('message'):
@@ -327,9 +413,9 @@ def write(store, data, role='editor'):
                     if validation is None:
                         validation = module.validate_prompts(markdown_text=result.get('full_markdown', ''), tone=mapped.get('tone', 'auto'))
                         result['validation'] = validation
-                    if not isinstance(validation, dict) or validation.get('valid') is not True:
+                    if not isinstance(validation, dict) or validation.get('valid') is not True and not result.get('native_document'):
                         raise ValueError('导演提示词未通过硬约束自检，请调整脚本重试')
-                    result['validated'] = True
+                    result['validated'] = validation.get('valid') is True
                     project['script'] = mapped['script_text']
             elif step == 3:
                 relative = 'remotion/' + uuid.uuid4().hex
@@ -372,6 +458,8 @@ def write(store, data, role='editor'):
             project['step' + str(step)] = result
             project['current_step'] = step
             project.setdefault('inputs', {})[str(step)] = {k: v for k, v in params.items() if not k.endswith('base64') and k not in ('action', 'project_id', 'revision', 'file')}
+            if step == 4 and result.get('brief_json'):
+                project['inputs']['4']['brief_json'] = result['brief_json']
             _invalidate(project, step)
         return {'project': _save(store, project, revision)}
     finally:
