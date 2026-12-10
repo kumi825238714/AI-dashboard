@@ -111,12 +111,13 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self,address,store,keys,*,local_role="viewer"):
         if local_role not in ROLES:
             raise ValueError("无效的本机工作台默认角色")
-        from . import dashboard_workspace, production_courses, video_structures, reference_schedule, reference_watch
+        from . import dashboard_workspace, production_courses, video_structures, reference_schedule, reference_watch, yyl_studio
         with store.connect() as c:
             dashboard_workspace.initialize(c)
             operations.initialize(c)
             c.executescript(production_courses.SCHEMA + video_structures.SCHEMA + reference_schedule.SCHEMA)
             reference_watch.migrate(c)
+            c.executescript(yyl_studio.SCHEMA)
         self.store=store
         self.keys=keys
         self.local_role=local_role
@@ -255,6 +256,10 @@ class Handler(BaseHTTPRequestHandler):
                 from . import reference_primary
                 browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
             maximum=48 if browser_client and path.endswith("/reply") else 8
+            if method=="POST" and path=="/api/yyl-studio":
+                if role not in ("editor","admin"):
+                    return self.send(403,{"error":"需要编辑权限"})
+                maximum=54
             if method=="POST" and path in ("/api/references/sound","/api/references/watch-file"):
                 if (self.server.server_address[0]!="127.0.0.1" or self.client_address[0]!="127.0.0.1"
                         or any(k.lower().startswith("x-forwarded-") or k.lower() in ("forwarded","x-real-ip")
@@ -266,6 +271,10 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(data,dict):
                 raise ValueError("请求需要 JSON 对象")
+            if path=="/api/yyl-studio" and n>8*1024*1024 and not (
+                    data.get("action")=="run_step1_breakdown" and (data.get("video_base64") or data.get("file_base64"))
+                    or data.get("action")=="run_step4_thumbnail" and data.get("photo_base64")):
+                return self.send(413,{"error":"常规工坊请求最大 8 MiB"})
         if path=="/api/login" and method=="POST":
             role=self.key_role(data.get("token"))
             token=data.get("token")
@@ -285,6 +294,28 @@ class Handler(BaseHTTPRequestHandler):
             data["client"]=browser_client
         if not role:
             return self.send(401,{"error":"请使用本机访问密钥登录"})
+        if path=="/api/yyl-studio" or path.startswith("/api/yyl-studio/"):
+            from . import yyl_studio
+            if path.startswith("/api/yyl-studio/media/"):
+                if method!="GET" or parts.query:
+                    raise LookupError()
+                pieces=path[len("/api/yyl-studio/media/"):].split("/",1)
+                if len(pieces)!=2:
+                    raise ValueError("媒体路径无效")
+                yyl_studio.get_project(self.server.store,pieces[0])
+                file=yyl_studio.safe_file(self.server.store,*pieces)
+                return self.send_media(file,yyl_studio.MEDIA_TYPES[file.suffix.lower()])
+            if path!="/api/yyl-studio":
+                raise LookupError()
+            if method=="GET":
+                query=parse_qs(parts.query)
+                return self.send(200,yyl_studio.snapshot(self.server.store,query.get("project_id",[None])[0]))
+            if method!="POST" or parts.query:
+                raise LookupError()
+            result=yyl_studio.write(self.server.store,data,role)
+            with self.server.store.tx() as c:
+                c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,data.get("action"),path))
+            return self.send(200,result)
         if path.startswith("/api/fusion/media/"):
             if method!="GET" or parts.query:
                 raise LookupError()
