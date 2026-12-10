@@ -5,7 +5,7 @@ const manifest=JSON.parse(await readFile(new URL("../chrome-reference/manifest.j
 assert.deepEqual(manifest.permissions,["scripting","storage"]);
 assert.equal(manifest.host_permissions.length,4);
 const operations=[];
-let url,callback,isBlocked=false;
+let url,callback,isBlocked=false,streaming=false;
 globalThis.chrome={
   runtime:{id:"self",onMessage:{addListener(fn){callback=fn;}}},
   tabs:{
@@ -21,8 +21,10 @@ globalThis.chrome={
     }
     if(func.name==="observe"){
       assert.equal(args[1],"12345");
+      if(streaming)await new Promise(resolve=>setTimeout(resolve,1400));
       return [{result:{state:"success",frames:[]}}];
     }
+    if(func.toString().includes('__referenceProgress'))return [{result:{type:'progress',current_sec:1.2,duration:240,frames:3}}];
     return [{result:[url.origin,url.pathname,"complete"]}];
   }}
 };
@@ -38,6 +40,11 @@ for(const platform of ["douyin","bilibili","xiaohongshu"]){
 }
 const watch={platform:"douyin",action:"watch",url:"https://www.douyin.com/video/12345",step:1,max_seconds:180};
 assert.equal((await run(watch)).state,"success");
+streaming=true;
+const ticks=[];
+assert.equal((await run({...watch,max_seconds:600},tick=>ticks.push(tick))).state,'success');
+assert.deepEqual(ticks,[{type:'progress',current_sec:1.2,duration:240,frames:3}]);
+streaming=false;
 const count=operations.length;
 for(const target of ["http://www.douyin.com/video/12345","https://www.douyin.com.example/video/12345",
                       "https://www.douyin.com/user/12345","https://www.bilibili.com/video/12345"]){
@@ -46,4 +53,4 @@ for(const target of ["http://www.douyin.com/video/12345","https://www.douyin.com
 assert.equal(operations.length,count);
 isBlocked=true;
 assert.equal((await run({platform:"xiaohongshu",action:"search",query:"动效"})).state,"blocked");
-console.log("PASS: three-site search, separate muted task tabs, origin and URL checks, login gate");
+console.log("PASS: three-site search, streamed progress with unchanged final reply, separate muted task tabs, origin and URL checks, login gate");

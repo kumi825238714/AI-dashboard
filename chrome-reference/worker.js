@@ -2,7 +2,7 @@ import {sites,cards,observe,searchURL} from "./page.mjs";
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const blocked=message=>({state:"blocked",message});
-export async function run({platform,action,query,url,step,max_seconds}){
+export async function run({platform,action,query,url,step,max_seconds},onProgress=null){
   if(!Object.hasOwn(sites,platform)||!["open","search","watch"].includes(action))throw Error();
   let target=sites[platform],id;
   if(action==="search"){
@@ -13,7 +13,7 @@ export async function run({platform,action,query,url,step,max_seconds}){
     const u=new URL(url);
     const rx={douyin:/^\/video\/([1-9]\d{0,19})\/?$/,bilibili:/^\/video\/(BV[\da-zA-Z]{10}|av[1-9]\d*)\/?$/,xiaohongshu:/^\/(?:explore|discovery\/item)\/([a-f\d]{24})\/?$/i};
     id=u.pathname.match(rx[platform])?.[1];
-    if(!id||u.origin!==new URL(target).origin||u.username||u.password||step!==1||!(max_seconds>0&&max_seconds<=1800))throw Error();
+    if(!id||u.origin!==new URL(target).origin||u.username||u.password||![1,2].includes(step)||!(max_seconds>0&&max_seconds<=1800))throw Error();
     target=u.href;
   }
   // Only newly created task tabs are touched. Mute them before loading the site.
@@ -36,7 +36,14 @@ export async function run({platform,action,query,url,step,max_seconds}){
       if(!where||where[0]!==new URL(target).origin||where[2]==="loading")continue;
       if(action==="watch"){
         if(!where[1].split("/").includes(id))continue;
-        return await execute(observe,[platform,id,step,max_seconds])||blocked("网页播放器未返回观片结果，请刷新后重试");
+        let active=true,timer;
+        const poll=async()=>{
+          try{const tick=await execute(()=>globalThis.__referenceProgress||null);if(active&&tick?.type==="progress")await onProgress(tick);}catch{}
+          if(active&&onProgress)timer=setTimeout(poll,1200);
+        };
+        if(onProgress)timer=setTimeout(poll,1200);
+        try{return await execute(observe,[platform,id,step,max_seconds])||blocked("网页播放器未返回观片结果，请刷新后重试");}
+        finally{active=false;clearTimeout(timer);}
       }
       if(!where[1].startsWith(platform==="douyin"?"/search/":platform==="xiaohongshu"?"/search_result":"/all"))continue;
       const view=await execute(cards,[platform,20]);
@@ -53,6 +60,7 @@ export async function run({platform,action,query,url,step,max_seconds}){
 }
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id||sender.origin!=="http://127.0.0.1:18746"||sender.frameId!==0)return false;
-  run(message.job).then(respond,()=>respond(blocked("无法核实AI教培专用页面或画面，未使用其他账号。")));
+  const progress=sender.tab?.id&&typeof message.id==="string"?tick=>chrome.tabs.sendMessage(sender.tab.id,{type:"reference-progress",id:message.id,progress:tick}):null;
+  run(message.job,progress).then(respond,()=>respond(blocked("无法核实AI教培专用页面或画面，未使用其他账号。")));
   return true;
 });

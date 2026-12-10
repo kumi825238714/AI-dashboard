@@ -106,7 +106,7 @@ class Bridge:
         finally:
             child.stdout.close()
 
-    def request(self, command):
+    def request(self, command, on_progress=None):
         if not self.lock.acquire(timeout=3):
             raise jobs.Blocked("专用 Chrome 正在执行其他搜集或观片，请稍后重试")
         try:
@@ -132,13 +132,17 @@ class Bridge:
             try:
                 proc.stdin.write((pack(command)+"\n").encode())
                 proc.stdin.flush()
-                result = proc.stdout.readline(48*1024*1024)
-                if not result.endswith(b"\n"):
-                    raise ValueError()
-                data = json.loads(result)
-                if not isinstance(data,dict) or data.get("state") not in ("success","partial","failed","blocked"):
-                    raise ValueError()
-                return data
+                while True:
+                    result = proc.stdout.readline(48*1024*1024)
+                    if not result.endswith(b"\n"):
+                        raise ValueError()
+                    data = json.loads(result)
+                    if isinstance(data,dict) and data.get('type')=='progress':
+                        if on_progress:on_progress(data)
+                        continue
+                    if not isinstance(data,dict) or data.get("state") not in ("success","partial","failed","blocked"):
+                        raise ValueError()
+                    return data
             finally:
                 timer.cancel()
         except (OSError,ValueError,subprocess.SubprocessError) as exc:
@@ -148,16 +152,16 @@ class Bridge:
             self.lock.release()
 
 
-def request(store, **command):
+def request(store, on_progress=None, **command):
     home = Path(store.path).parent
     with store.connect() as c:
         main = reference_primary.selected(c)
     if main:
-        return reference_primary.channel(home).request(command)
+        return reference_primary.channel(home).request(command,on_progress=on_progress)
     with _guard:
         if home not in _bridges:
             _bridges[home]=Bridge(home)
-    return _bridges[home].request(command)
+    return _bridges[home].request(command,on_progress=on_progress)
 
 
 @atexit.register

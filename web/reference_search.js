@@ -24,6 +24,7 @@ function active(s){return !!s&&s===session&&S.page==="referenceSearch"&&s.root.i
 function clear(){
   clearTimeout(session?.timer);
   session?.polls.forEach(timer=>clearTimeout(timer));
+  session?.clocks.forEach(timer=>clearInterval(timer));
   session?.apiDialog?.remove();
   session=null;
 }
@@ -312,7 +313,7 @@ function consent(s,local=false){
       <select name="provider" required>${providers.filter(p=>Object.hasOwn(providerNames,p.id)).map(p=>
         `<option value="${esc(p.id)}" ${p.configured?"":"disabled"}>${esc(providerNames[p.id])} · ${esc(p.model)}${p.configured?"":" · 未配置"}</option>`).join("")}</select>
     </label><label>本片请求上限（次）<input name="calls" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1～${max}" required></label></div>
-    <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒，按约 ${esc(limits.step)} 秒间隔取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
+    <div class="ref-muted">今日还可调用 <span data-ref-remaining>${esc(max)}</span> 次。本片最长 ${esc(limits.max_seconds)} 秒；前 3 秒每 0.5 秒取帧，短片随后每秒取帧，超过 180 秒的教程随后每 2 秒取帧。长视频可能需要多次请求。<span data-ref-api ${activeProvider==="codex"?"hidden":""}>${Number.isFinite(limits.reserve_usd_per_call)?"每次在本机预留 "+esc(limits.reserve_usd_per_call)+" 美元预算，实际费用以服务商账单为准。":""}</span></div>
     ${local?'<label class="ref-file-label">本机 MP4 / MOV / M4V · 最大 40 MiB<input name="file" type="file" accept=".mp4,.mov,.m4v" required></label>':""}
     <label class="ref-check"><input type="checkbox" name="rights" required><span>我有权将本片的无声画面交给所选模型分析。${local?"我已核对原件与这条视频为同一版本。等长的不同作品无法自动区分。":"平台公开标注与字幕另行核对。"}</span></label>
     <label class="ref-check"><input type="checkbox" name="paid" required><span data-ref-billing>${billing(activeProvider)}</span></label>
@@ -414,8 +415,42 @@ function bindSound(s,row,v){
     }
   };
 }
+const progressSteps=[["prepare","加载作品"],["sampling","全片采样 / 听音"],["inference","七维视觉推理"],["complete","生成报告"]];
+const clockcode=n=>Number.isFinite(n)?String(Math.floor(n/60)).padStart(2,"0")+":"+String(Math.floor(n%60)).padStart(2,"0"):"—";
+const uncertainResult=e=>e instanceof TypeError||!Number.isInteger(e.status)||e.status>=500;
+function progressHTML(v){
+  const index=Math.max(0,progressSteps.findIndex(([key])=>key===v.stage_key));
+  const pct=Number.isFinite(v.progress_pct)?Math.max(0,Math.min(100,Math.round(v.progress_pct))):0;
+  const seconds=n=>Number.isFinite(n)?Number(n.toFixed(1))+" 秒":"待测";
+  return `<div class="ref-progress-card" aria-label="全片拆解进度" data-stage="${progressSteps[index][0]}">
+    <div class="ref-progress-head"><div>${badge(progressSteps[index][1],"accent")}<p>${esc(v.message||"正在准备拆解任务…")}</p></div>
+      <strong class="ref-progress-percent">${pct}<small>%</small></strong></div>
+    <progress value="${pct}" max="100" aria-label="全片拆解进度 ${pct}%"></progress>
+    <div class="ref-progress-stats"><span>已用时 <b data-progress-elapsed>${clockcode(v.elapsed_sec||0)}</b></span>
+      <span>${Number.isFinite(v.eta_sec)?`当前阶段预计剩余约 ${Math.max(0,Math.round(v.eta_sec))} 秒`:"预计剩余时间待估算"}</span>
+      <span>${seconds(v.current_sec)} / ${seconds(v.duration)} · 已采样 ${Number.isInteger(v.frame_count)?v.frame_count:0} 帧</span>
+      ${v.expected?`<span>模型请求 ${esc(v.calls||0)} / ${esc(v.expected)}</span>`:""}</div>
+    <ol class="ref-progress-steps">${progressSteps.map(([key,label],i)=>`<li class="${i<index||v.state==="success"?"done":i===index?"current":"pending"}" ${i===index?'aria-current="step"':""}><span>${i<index||v.state==="success"?"✓":i+1}</span><b>${label}</b></li>`).join("")}</ol>
+  </div>`;
+}
+function stopClock(s,body){clearInterval(s.clocks.get(body));s.clocks.delete(body);}
+function progressClock(s,body,v){
+  stopClock(s,body);
+  const initial=Number.isFinite(v.elapsed_sec)?v.elapsed_sec:0,at=Date.now();
+  s.clocks.set(body,setInterval(()=>{
+    if(!active(s)||!body.isConnected||body.hidden){stopClock(s,body);return;}
+    const label=body.querySelector('[data-progress-elapsed]');
+    if(label)label.textContent=clockcode(initial+Math.floor((Date.now()-at)/1000));
+  },1000));
+}
+function paintPending(s,row,message){
+  const item=s.items[row.dataset.index];
+  paintVision(s,row,{content_id:item.content_id,snapshot_id:item.snapshot_id,dimensions:[],
+    vision:{state:"watching",stage_key:"prepare",progress_pct:0,current_sec:0,elapsed_sec:0,message}});
+}
 function paintVision(s,row,data){
   const body=row.querySelector(".ref-analysis"),item=s.items[row.dataset.index];
+  stopClock(s,body);
   if(data.content_id!==item.content_id||data.snapshot_id!==item.snapshot_id)throw Error("视频快照已更新，请刷新数据");
   const v=data.vision||{},state=Object.hasOwn(stages,v.state)?v.state:"idle";
   const timeline=Array.isArray(v.segments)?v.segments:[];
@@ -427,12 +462,12 @@ function paintVision(s,row,data){
   const message=stage==="idle"?"搜索结果只用于筛选候选。须完整观看并分析画面后才能查看报告。":
     stage!==state?"缺少全片证据，暂不显示报告。":v.message||"";
   body.dataset.loaded="yes";body.dataset.state=stage;
-  body.innerHTML=`<div class="ref-vision-state" role="status">
+  body.innerHTML=`${busy(stage)?progressHTML(v):""}<div class="ref-vision-state" role="status">
       <div class="ref-line">${stageBadge(stage)}<span class="ref-muted">${esc(details.join(" · "))}</span></div>
-      ${message?`<div>${esc(message)}</div>`:""}
-      ${busy(stage)?'<progress aria-label="正在处理本片"></progress>':""}
+      ${message&&!busy(stage)?`<div>${esc(message)}</div>`:""}
       ${stage==="blocked"?'<div class="ref-muted">请核对平台登录、视频是否可观看和模型配置。平台要求验证时请在所选 Chrome 窗口内完成。</div>':""}
     </div>`;
+  if(busy(stage))progressClock(s,body,v);
   if(!complete){
     if(!busy(stage))body.insertAdjacentHTML("beforeend",v.locked||state==="success"?
       '<div class="ref-muted">本片已锁定。请先核对模型服务商的调用记录与费用，避免重复扣费。</div>':consent(s));
@@ -470,7 +505,7 @@ async function readVision(s,row,approval){
   const request=String(Number(body.dataset.request||0)+1);body.dataset.request=request;
   if(approval){
     s.sending.add(item.content_id);body.dataset.sending="";
-    body.textContent="正在提交本片授权…";
+    paintPending(s,row,"正在提交本片授权并加载作品…");
   }else if(!body.dataset.loaded){body.textContent="正在核对全片观看记录…";}
   try{
     const data=await (approval?api("references/watch","POST",approval):api("references/analysis/"+encodeURIComponent(item.content_id)));
@@ -478,13 +513,14 @@ async function readVision(s,row,approval){
     const wasBusy=busy(body.dataset.state);
     paintVision(s,row,data);
     if(busy(body.dataset.state)&&!body.hidden){
-      s.polls.set(body,setTimeout(()=>readVision(s,row),2500));
+      s.polls.set(body,setTimeout(()=>readVision(s,row),1200));
     }else if(approval||wasBusy)readStatus(s);
   }catch(e){
     if(!active(s)||!body.isConnected||body.dataset.request!==request)return;
     delete body.dataset.loaded;
+    stopClock(s,body);
     body.dataset.state="error";
-    body.innerHTML=`<div class="ref-error" role="alert">${approval?"提交结果待确认，请先核对任务状态。":""}${esc(e.message)}
+    body.innerHTML=`<div class="ref-error" role="alert">${approval&&uncertainResult(e)?"提交结果待确认，请先核对任务状态。":""}${esc(e.message)}
       ${button("retry-analysis","重新读取状态")}</div>`;
   }finally{
     if(approval){s.sending.delete(item.content_id);delete body.dataset.sending;}
@@ -495,7 +531,7 @@ function toggleAnalysis(s,row,b){
   body.hidden=!body.hidden;b.setAttribute("aria-expanded",String(!body.hidden));
   b.textContent=body.hidden?"全片拆解":"收起拆解";
   if(body.hidden){
-    stopPoll(s,body);body.querySelector(".ref-consent")?.reset();
+    stopPoll(s,body);stopClock(s,body);body.querySelector(".ref-consent")?.reset();
     const file=body.querySelector(".ref-sound input[type=file]");
     if(file&&!file.disabled){file.value="";file.dispatchEvent(new Event("change"));}
     return;
@@ -527,25 +563,31 @@ const encodeFile=file=>new Promise((resolve,reject)=>{
   reader.onerror=reader.onabort=()=>reject(Error("无法读取本机文件"));reader.readAsDataURL(file);
 });
 async function submitFile(s,row,f,item){
-  const file=f.elements.file.files[0],body=row.querySelector(".ref-analysis"),note=f.querySelector('[role="status"]');
+  const file=f.elements.file.files[0],body=row.querySelector(".ref-analysis");
   const payload={content_id:item.content_id,snapshot_id:item.snapshot_id,provider:f.elements.provider.value,
-    approve_calls:f.elements.calls.valueAsNumber,authorized:true,same_edition:true,extension:file.name.split(".").pop().toLowerCase()};
+    approve_calls:f.elements.calls.valueAsNumber,authorized:true,same_edition:true,async_mode:true,extension:file.name.split(".").pop().toLowerCase()};
   s.sending.add(item.content_id);body.dataset.sending="";
-  Array.from(f.elements).forEach(el=>el.disabled=true);
-  note.textContent="正在上传并抽帧；带音轨原件会在本机听音，请保留此页面…";
+  paintPending(s,row,"正在读取并上传本机原件，完成校验后开始全片采样…");
+  let submitted=false;
   try{
     payload.file=await encodeFile(file);
-    if(!active(s)||!f.isConnected)return;
+    if(!active(s)||!body.isConnected)return;
+    submitted=true;
     const response=await fetch(new URL("/api/references/watch-file",location.href).href,{method:"POST",mode:"same-origin",redirect:"error",cache:"no-store",
       headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const data=await response.json();
-    if(!response.ok)throw Error(data.error||"原件未能完成分析，请核对格式、时长与额度");
+    if(!response.ok){const error=Error(data.error||"原件未能完成分析，请核对格式、时长与额度");error.status=response.status;throw error;}
     if(!active(s)||!body.isConnected)return;
     paintVision(s,row,data);readStatus(s);
-  }catch(e){if(active(s)&&f.isConnected)note.textContent=e.message+"。如请求已提交，请先重新读取任务状态，避免重复调用。";}
+    if(busy(data.vision?.state)&&!body.hidden)s.polls.set(body,setTimeout(()=>readVision(s,row),1200));
+  }catch(e){
+    if(active(s)&&body.isConnected){
+      stopClock(s,body);body.dataset.state="error";delete body.dataset.loaded;
+      body.innerHTML=`<div class="ref-error" role="alert">${submitted&&uncertainResult(e)?"提交结果待确认，请先核对任务状态。":""}${esc(e.message)} ${button("retry-analysis","重新读取状态")}</div>`;
+    }
+  }
   finally{
     s.sending.delete(item.content_id);delete body.dataset.sending;
-    if(f.isConnected){Array.from(f.elements).forEach(el=>el.disabled=false);f.reset();f.querySelector('button[type="submit"]').disabled=true;}
   }
 }
 function openApiSearch(s){
@@ -732,7 +774,7 @@ function show(){
   root.id="reference-search";root.innerHTML=layout();
   document.getElementById("workspace").replaceChildren(root);
   const s=session={root,find:sel=>root.querySelector(sel),role:S.overview?.role,query:"",input:root.querySelector("#ref-query"),
-    statusId:0,searchId:0,boxId:0,saving:0,items:[],polls:new Map(),sending:new Set()};
+    statusId:0,searchId:0,boxId:0,saving:0,items:[],polls:new Map(),clocks:new Map(),sending:new Set()};
   const work=new URLSearchParams(location.search).get("reference");
   if(work&&/^[A-Za-z0-9:_-]{1,128}$/.test(work))s.work=work;
   bind(s);paintBoxes(s);

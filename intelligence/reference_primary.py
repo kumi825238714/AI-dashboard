@@ -39,6 +39,7 @@ class Channel:
         self.last=None
         self.pending=None
         self.result=None
+        self.on_progress=None
 
     def online(self):
         return bool(self.client and self.last and (self.pending or time.monotonic()-self.last<45))
@@ -85,13 +86,28 @@ class Channel:
             self.signal.notify_all()
             return {"accepted":True}
 
-    def request(self, job):
+    def progress(self, client, task, event):
+        with self.signal:
+            self._check(client)
+            if (not self.pending or not self.pending['claimed'] or self.pending['id']!=task or self.result is not None
+                    or self.pending['job'].get('action')!='watch' or not isinstance(event,dict)
+                    or set(event)!={'type','current_sec','duration','frames'} or event.get('type')!='progress'):
+                raise ValueError('浏览器进度任务已过期或无效')
+            callback=self.on_progress
+            self.last=time.monotonic()
+        # Database writes must not hold the channel lock: profile selection takes
+        # the database lock first. A late callback is harmless after watch finishes.
+        if callback:callback(event)
+        return {'accepted':True}
+
+    def request(self, job, on_progress=None):
         with self.signal:
             if not self.online():
                 raise jobs.Blocked("AI教培专用未连接，请在对应 Chrome 账号中打开本机看板")
             if self.pending:
                 raise jobs.Blocked("AI教培专用正在观片或采集，请稍后再试")
             self.pending={"job":job,"id":secrets.token_hex(16),"claimed":False}
+            self.on_progress=on_progress
             self.signal.notify_all()
             try:
                 if not self.signal.wait_for(lambda:self.result is not None,job.get("max_seconds",0)+65):
@@ -99,7 +115,7 @@ class Channel:
                     raise jobs.Blocked("AI教培专用网页未按时返回，已保留原有数据")
                 return self.result
             finally:
-                self.pending=self.result=None
+                self.pending=self.result=self.on_progress=None
 
 
 def authorize(store,secret):
@@ -145,4 +161,6 @@ def handle(store,path,data,role):
         return link.poll(data["client"],0,accept=data["accept"])
     if path=="reply" and set(data)=={"client","id","result"}:
         return link.reply(data["client"],data["id"],data["result"])
+    if path=='progress' and set(data)=={'client','id','progress'}:
+        return link.progress(data['client'],data['id'],data['progress'])
     raise ValueError("浏览器请求无效")

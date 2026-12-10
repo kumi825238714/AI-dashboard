@@ -187,7 +187,7 @@ def read(c, path, params):
 
 def write(store, path, data, role):
     from . import reference_boxes
-    if path in ("browser","next","reply"):
+    if path in ("browser","next","reply","progress"):
         from . import reference_primary
         return reference_primary.handle(store,path,data,role)
     if role not in ("editor","admin"):

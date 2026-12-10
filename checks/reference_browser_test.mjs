@@ -50,11 +50,23 @@ try{
   // Isolated fixture has no real site. Only stub the page location, retaining the identity check.
   const fn=Function("location","return "+observe.toString())({hostname:"www.douyin.com",pathname:"/video/1234"});
   const wrapped=Function("return async function(){const location={hostname:'www.douyin.com',pathname:'/video/1234'};return ("+fn.toString()+")('douyin','1234',1,10)}")();
-  const res=await tab.evaluate(wrapped,[],25000);
+  const ticks=[];
+  const watching=tab.evaluate(wrapped,[],25000);
+  // Poll the same isolated world while observe is awaiting video playback.
+  let done=false;watching.finally(()=>{done=true;});
+  while(!done){
+    await new Promise(r=>setTimeout(r,300));
+    const tick=await tab.evaluate(()=>globalThis.__referenceProgress||null);
+    if(tick)ticks.push(tick);
+  }
+  const res=await watching;
   assert.equal(res.state,"success",res.message);
   assert.equal(res.annotations.credit,"测试署名");
   assert.deepEqual(res.annotations.captions,{han:2,words:2,gaps:1});
   assert(res.frames.length>=4&&res.frames[0].at<0.25&&res.duration-res.frames.at(-1).at<=.4);
+  assert(ticks.length>=2&&ticks.some(t=>t.current_sec>1&&t.frames>=3),'真实播放器须在结束前输出秒数和帧数');
+  assert(ticks.every((t,i)=>t.type==='progress'&&t.duration===res.duration&&(!i||t.current_sec>=ticks[i-1].current_sec)));
+  assert.equal(await tab.evaluate(()=>globalThis.__referenceProgress),null,'结束必须清理旧进度');
   // A rendered, silent canvas with a looping on-page clock and no device input.
   await tab.evaluate(async()=>{
     document.body.innerHTML='<div class="xhs-pip-player-el xgplayer"><video width="320" height="200" muted playsinline></video><span class="xgplayer-time"></span><div class="xgplayer-progress-played" style="height:4px"></div></div>';

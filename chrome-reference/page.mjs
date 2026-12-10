@@ -62,6 +62,7 @@ export function cards(site,limit){
 }
 
 export async function observe(site,ext,step,maxSeconds){
+  globalThis.__referenceProgress=null;
   const fail=message=>({state:"blocked",message});
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const identity=()=>location.hostname.endsWith("."+site+".com")&&location.pathname.split("/").includes(ext);
@@ -121,16 +122,20 @@ export async function observe(site,ext,step,maxSeconds){
     return fail(kind==="[object MediaStream]"?"当前播放器只能看到流媒体，未读取画面":"当前播放器使用无法核验的媒体对象，未读取画面");
   const duration=clock?clock.duration:v.duration;
   if(!Number.isFinite(duration)||duration<=0||duration>maxSeconds)return fail("无法核对片长或超出全片时长上限");
+  step=duration>180?2:1;
   const canvas=document.createElement("canvas");
   const ratio=Math.min(1,576/Math.max(v.videoWidth,v.videoHeight));
   canvas.width=Math.round(v.videoWidth*ratio);canvas.height=Math.round(v.videoHeight*ratio);
   const ctx=canvas.getContext("2d",{alpha:false});
   const frames=[];
+  const progress=position=>{globalThis.__referenceProgress={type:"progress",current_sec:Math.round(Math.max(0,Math.min(duration,position))*1000)/1000,duration,frames:frames.length};};
+  progress(0);
   const add=(position=v.currentTime)=>{
     const at=Math.round(Math.min(duration,position)*1000)/1000;
     if(frames.length&&at<=frames.at(-1).at)return;
     ctx.drawImage(v,0,0,canvas.width,canvas.height);
     frames.push({at,jpeg:canvas.toDataURL("image/jpeg",0.8).split(",")[1]});
+    progress(at);
   };
   // Read only visible platform credits and existing text cues. No audio access.
   function credit(){
@@ -233,6 +238,7 @@ export async function observe(site,ext,step,maxSeconds){
         if(tick.at-last>=(last<3?.42:step-.12)||tick.at>duration-.32&&last<duration-.35)add(tick.at);
       }
       prev=tick.at;
+      if(start!==undefined)progress(tick.at);
       await delay(32);
     }
   }
@@ -275,9 +281,9 @@ export async function observe(site,ext,step,maxSeconds){
         try{annotations.captions=captionCounts();}catch{}
         return {state:"success",duration,frames,annotations,message:"浏览器已观察至片尾"};
       }
-      last=now;await delay(45);
+      last=now;progress(now);await delay(45);
     }
   }catch(err){
     return fail(err.name==="SecurityError"?"网页禁止读取视频画面，未绕过限制，未提交模型":"页面不允许静音连续观看或采样，未提交模型");
-  }finally{v.pause();v.muted=true;v.removeEventListener("volumechange",keepMuted);}
+  }finally{v.pause();v.muted=true;v.removeEventListener("volumechange",keepMuted);globalThis.__referenceProgress=null;}
 }

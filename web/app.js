@@ -26,7 +26,7 @@ async function api(path,method="GET",body){
  const opt={method,headers:{"X-Local-Dashboard":"view"}};
  if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
  const r=await fetch("/api/"+path,opt);const result=await r.json();
- if(!r.ok){if(r.status===401||r.status===403)toast("当前工作台没有此操作权限");throw new Error(result.error||String(r.status))}
+ if(!r.ok){if(r.status===401||r.status===403)toast("当前工作台没有此操作权限");const error=new Error(result.error||String(r.status));error.status=r.status;throw error}
  return result;
 }
 function toast(s){$("#toast").textContent=s;$("#toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").hidden=true,4200)}

@@ -88,10 +88,14 @@ def _jpeg(encoded):
     raise ValueError("视频帧不是受支持的浏览器 JPEG")
 
 
+def sampling_step(duration):
+    return 2 if duration>180 else 1
+
+
 def plan(duration, frames, step=1):
     """Validate all evidence before spending, then overlap adjacent segments by one frame."""
-    if not _number(duration) or duration <= 0 or not _number(step) or not 0 < step <= 1:
-        raise ValueError("片长或采样间隔无效，要求至少逐秒采样")
+    if not _number(duration) or duration <= 0 or not _number(step) or not 0 < step <= sampling_step(duration):
+        raise ValueError("片长或采样间隔无效：短片逐秒采样，中长片最多两秒一帧")
     if not isinstance(frames, list) or not 2 <= len(frames) <= 4096:
         raise ValueError("缺少连续的视频采样")
     previous = None

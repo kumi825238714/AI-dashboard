@@ -111,11 +111,12 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self,address,store,keys,*,local_role="viewer"):
         if local_role not in ROLES:
             raise ValueError("无效的本机工作台默认角色")
-        from . import dashboard_workspace, production_courses, video_structures, reference_schedule
+        from . import dashboard_workspace, production_courses, video_structures, reference_schedule, reference_watch
         with store.connect() as c:
             dashboard_workspace.initialize(c)
             operations.initialize(c)
             c.executescript(production_courses.SCHEMA + video_structures.SCHEMA + reference_schedule.SCHEMA)
+            reference_watch.migrate(c)
         self.store=store
         self.keys=keys
         self.local_role=local_role
@@ -212,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type()!="application/json":
                 return self.send(415,{"error":"请提交 JSON"})
             n=int(self.headers.get("Content-Length","0"))
-            if method=="POST" and path in ("/api/references/next","/api/references/reply"):
+            if method=="POST" and path in ("/api/references/next","/api/references/reply","/api/references/progress"):
                 from . import reference_primary
                 browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
             maximum=48 if browser_client and path.endswith("/reply") else 8
@@ -263,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                     result=reference_schedule.read(c,endpoint,parse_qs(parts.query,keep_blank_values=True))
             elif method=="POST" and not parts.query:
                 result=reference_schedule.write(self.server.store,endpoint,data,role)
-                if endpoint=="next":  # Idle extension heartbeats are not business events.
+                if endpoint in ('next','progress'):  # Presentation heartbeats are not business events.
                     return self.send(200,result)
                 with self.server.store.tx() as c:
                     c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))

@@ -64,7 +64,7 @@ export class Browser{
     };
     const page={targetId,call,evaluate};this.pages.set(key,page);return page;
   }
-  async run(job){
+  async run(job,onProgress=null){
     const {platform,action}=job;
     if(!Object.hasOwn(sites,platform)||!["search","open","watch"].includes(action))throw Error("unsupported");
     let url=sites[platform],ext;
@@ -81,7 +81,19 @@ export class Browser{
     if(nav.errorText)return {state:"blocked",message:"网页未连接，请检查网络和 Chrome 窗口"};
     if(action==="open")return {state:"success",message:"已打开专用 Chrome，请在平台官网完成登录，再返回看板采集。"};
     await sleep(1400);
-    if(action==="watch")return tab.evaluate(observe,[platform,ext,job.step,job.max_seconds],(job.max_seconds+60)*1000);
+    if(action==="watch"){
+      let running=true,timer;
+      const poll=async()=>{
+        try{
+          const value=await tab.evaluate(()=>globalThis.__referenceProgress||null);
+          if(running&&value?.type==="progress"&&onProgress)onProgress(value);
+        }catch{}
+        if(running&&onProgress)timer=setTimeout(poll,1200);
+      };
+      if(onProgress)timer=setTimeout(poll,1200);
+      try{return await tab.evaluate(observe,[platform,ext,job.step,job.max_seconds],(job.max_seconds+60)*1000);}
+      finally{running=false;clearTimeout(timer);}
+    }
     const found=new Map();
     for(let i=0;i<18;i++){
       await sleep(800);
@@ -109,7 +121,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
   for await(const line of lines){
     let reply;
-    try{reply=await bridge.run(JSON.parse(line));}
+    try{reply=await bridge.run(JSON.parse(line),value=>process.stdout.write(JSON.stringify(value)+"\n"));}
     catch{reply={state:"blocked",message:"专用 Chrome 未能完成此操作，请检查登录状态、网络或视频限制"};}
     process.stdout.write(JSON.stringify(reply)+"\n");
   }

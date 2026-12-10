@@ -22,6 +22,12 @@
     if(!res.ok)throw Error();
     return res.json();
   }
+  let activeTask=null;
+  chrome.runtime.onMessage.addListener((message,sender)=>{
+    if(sender.id===chrome.runtime.id&&message.type==='reference-progress'&&activeTask&&message.id===activeTask){
+      post('progress',{id:activeTask,progress:message.progress}).catch(()=>{});
+    }
+  });
   notice("已检测到扩展，正在核对配对状态。");
   while(chrome.runtime?.id){
     try{
@@ -32,10 +38,12 @@
       const {id,job}=await post("next",{accept:offer});
       if(!id)continue;
       let result;
+      activeTask=id;
       try{
-        result=await chrome.runtime.sendMessage({job});
+        result=await chrome.runtime.sendMessage({job,id});
         if(!result?.state)throw Error();
       }catch{result={state:"blocked",message:"任务页意外关闭或结果过大，请重新检查。"};}
+      activeTask=null;
       try{
         await post("reply",{id,result});
       }catch{
