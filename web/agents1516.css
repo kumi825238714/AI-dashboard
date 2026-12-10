@@ -69,7 +69,32 @@
 .yyl-form{display:grid;gap:18px;padding:22px;border:1px solid var(--border);border-radius:14px;margin-top:16px;background:var(--ops-surface);min-width:0}
 .yyl-step-heading span{font-size:11px;color:var(--muted)}.yyl-step-heading h2{font-size:21px;letter-spacing:-.03em;margin:6px 0}
 .yyl-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.yyl-fields-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .yyl-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.yyl-mode-bar .yyl-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.yyl-breakdown-bridge,.yyl-prep-section{display:grid;gap:12px;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--ops-subtle);min-width:0}
+.yyl-bridge-head,.yyl-segment-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.yyl-bridge-head strong{font-size:15px;display:block}
+.yyl-bridge-body{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start;min-width:0}
+.yyl-bridge-body:not(:has(.yyl-bridge-thumb)){grid-template-columns:minmax(0,1fr)}
+.yyl-bridge-thumb{display:block;width:168px;max-width:100%}
+.yyl-bridge-thumb img{width:100%;display:block;border-radius:8px;border:1px solid var(--border)}
+.yyl-bridge-formulas{margin:0;padding-left:18px;font-size:13px;line-height:1.75;min-width:0}
+.yyl-bridge-loaders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.yyl-bridge-loader{display:grid;gap:8px;align-content:start;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--ops-surface);min-width:0}
+.yyl-advanced-grid{display:grid;gap:12px;margin-bottom:12px}
+.yyl-prep-section h3{font-size:15px;margin:0}
+.yyl-prep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;min-width:0}
+.yyl-prep-card{display:grid;gap:8px;padding:13px;border:1px solid var(--border);border-radius:10px;background:var(--ops-surface);min-width:0}
+.yyl-prep-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.yyl-prep-head small{color:var(--muted);font-size:12px}
+.yyl-prep-prompt{display:grid;gap:8px;min-width:0}
+.yyl-prep-prompt code{display:block;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--ops-subtle);font:12px/1.65 ui-monospace,SFMono-Regular,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.yyl-segment-head{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--border)}
+.yyl-segment-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.yyl-continuity-tip{margin:0 0 12px!important;padding:10px 12px;border-left:3px solid var(--ops-accent);border-radius:7px;background:var(--ops-subtle);font-size:12.5px;line-height:1.7}
+.yyl-rewrite-box{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)}
+.yyl-rewrite-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;min-width:0}
 .yyl-choice{display:flex!important;align-items:center;gap:9px!important;border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--ops-subtle);cursor:pointer;line-height:1.5}
 .yyl-choice:has(input:checked){border-color:var(--ops-accent);background:var(--ops-accent-bg);color:var(--ops-accent)}
 .yyl-choice input,.yyl-checkbox input{width:auto!important;flex:none;accent-color:var(--ops-accent)}
@@ -86,8 +111,8 @@ body:has(.yyl-workspace) #toast{width:max-content;max-width:calc(100vw - 32px);o
 .yyl-workspace figcaption{font-size:12px;color:var(--muted);line-height:1.8;padding:8px 0}.yyl-workspace figcaption small{display:block}.yyl-video{width:100%;max-height:520px;background:#101318;border-radius:10px}
 .yyl-checklist{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:10px}.yyl-checklist li{display:flex;gap:12px;justify-content:space-between;padding:15px;border-bottom:1px solid var(--border);font-size:13px}.yyl-checklist li:last-child{border:0}.yyl-checklist strong{font-size:12px;font-weight:500;color:var(--muted);text-align:right}
 .yyl-checkbox{display:flex!important;align-items:center}.yyl-form details{min-width:0;overflow-wrap:anywhere}.yyl-form details summary{font-size:13px;cursor:pointer;margin:5px 0 12px}.yyl-form details li{overflow-wrap:anywhere;font-size:12px;line-height:1.8}
-@media(max-width:1000px){.yyl-workspace{grid-template-columns:150px minmax(0,1fr);gap:12px}.yyl-form{padding:16px}.yyl-choices{grid-template-columns:1fr}.yyl-covers,.yyl-stills{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.yyl-workspace{grid-template-columns:minmax(0,1fr)}.yyl-projects{padding:12px}.yyl-project-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:170px;overflow:auto}.yyl-project-title{align-items:end}.yyl-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.yyl-steps button{font-size:10px;padding:9px 3px}.yyl-steps span{font-size:19px}.yyl-form{padding:13px;gap:15px}.yyl-fields,.yyl-covers,.yyl-stills{grid-template-columns:minmax(0,1fr)}.yyl-next button{width:100%}.yyl-binding{grid-template-columns:minmax(0,1fr)}.yyl-checklist li{gap:8px;padding:12px}.yyl-step-heading h2{font-size:19px}}
+@media(max-width:1000px){.yyl-workspace{grid-template-columns:150px minmax(0,1fr);gap:12px}.yyl-form{padding:16px}.yyl-choices,.yyl-mode-bar .yyl-choices{grid-template-columns:1fr}.yyl-covers,.yyl-stills{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.yyl-workspace{grid-template-columns:minmax(0,1fr)}.yyl-projects{padding:12px}.yyl-project-list{grid-template-columns:repeat(2,minmax(0,1fr));max-height:170px;overflow:auto}.yyl-project-title{align-items:end}.yyl-steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.yyl-steps button{font-size:10px;padding:9px 3px}.yyl-steps span{font-size:19px}.yyl-form{padding:13px;gap:15px}.yyl-fields,.yyl-fields-3,.yyl-bridge-body,.yyl-bridge-loaders,.yyl-prep-grid,.yyl-rewrite-controls,.yyl-covers,.yyl-stills{grid-template-columns:minmax(0,1fr)}.yyl-bridge-thumb,.yyl-next button{width:100%}.yyl-binding{grid-template-columns:minmax(0,1fr)}.yyl-checklist li{gap:8px;padding:12px}.yyl-step-heading h2{font-size:19px}}
 @media(max-width:700px){
  .yyl-report-grid :is(table,tbody,tr){display:block;width:100%}
  .yyl-report-grid thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

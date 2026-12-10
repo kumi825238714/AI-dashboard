@@ -109,6 +109,104 @@ def _save(store, project, expected):
     return project
 
 
+def _list_structure_reports(con):
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_structure_report'").fetchone():
+        return []
+    rows = con.execute("SELECT id, content_id, version, created_at, payload FROM video_structure_report ORDER BY created_at DESC LIMIT 50").fetchall()
+    out = []
+    for r in rows:
+        try:
+            body = json.loads(r["payload"])
+            out.append(dict(
+                id=r["id"],
+                content_id=r["content_id"],
+                version=r["version"],
+                created_at=r["created_at"],
+                title=str(body.get("title") or r["content_id"] or r["id"]).strip()[:140],
+                platform=body.get("platform") or "web",
+            ))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+def _convert_structure_report(con, report_id):
+    if not isinstance(report_id, str) or not 1 <= len(report_id) <= 128:
+        raise ValueError("结构报告 ID 无效")
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_structure_report'").fetchone():
+        raise LookupError("结构拆解库尚未初始化")
+    row = con.execute("SELECT id, content_id, version, created_at, payload FROM video_structure_report WHERE id=?", (report_id,)).fetchone()
+    if not row:
+        raise LookupError("所选结构拆解报告不存在")
+    payload = json.loads(row["payload"])
+    dims = {d.get("key"): d for d in (payload.get("dimensions") or []) if isinstance(d, dict)}
+    ev_map = {e.get("id"): e for e in (payload.get("evidence") or []) if isinstance(e, dict) and e.get("id")}
+    dim_val = lambda key, default="未获取": str((dims.get(key) or {}).get("value") or default).strip()
+    timeline = []
+    for key, label in (("opening", "开场钩子"), ("narrative", "叙事推进"), ("knowledge", "核心干货"), ("visual_frequency", "画面切换"), ("ending", "收尾转化"), ("interaction", "互动引导")):
+        d = dims.get(key)
+        if not d or not d.get("value"):
+            continue
+        eids = [eid for eid in (d.get("evidence_ids") or []) if eid in ev_map]
+        span = "未获取"
+        spoken = ""
+        if eids:
+            ev = ev_map[eids[0]]
+            s0, s1 = ev.get("start", ev.get("start_sec")), ev.get("end", ev.get("end_sec"))
+            if isinstance(s0, (int, float)) and isinstance(s1, (int, float)):
+                span = f"{round(s0, 1)}–{round(s1, 1)}s"
+            spoken = str(ev.get("quote") or ev.get("text") or "").strip()
+        timeline.append(dict(
+            segment=label,
+            time_range=span,
+            visual=str(d.get("value") or "").strip()[:300],
+            spoken=spoken[:300] or "按原片同期口播推进",
+            synergy=str(d.get("reason") or "音画同步推进").strip()[:200],
+            why_effective=str(d.get("reason") or "结构拆解库已核验观察").strip()[:240],
+        ))
+    if not timeline:
+        timeline.append(dict(segment="主体结构", time_range="全片", visual=dim_val("cover", "主画面展示"), spoken="按改编主题口播推进", synergy="音画配合", why_effective="结构库提取"))
+    adaptations = payload.get("adaptation") or payload.get("adaptations") or []
+    steps = (adaptations[0].get("steps") if adaptations and isinstance(adaptations[0], dict) else None) or []
+    adapted = "\n".join(str(s).strip() for s in steps if str(s).strip()) or f"围绕《{payload.get('title') or '核心主题'}》提炼一个可验证步骤，先给对比结论，再演示操作并引导复核。"
+    duration = None
+    dur_match = re.search(r"(\d+(?:\.\d+)?)", dim_val("duration", ""))
+    if dur_match:
+        duration = float(dur_match[1])
+    title = str(payload.get("title") or row["content_id"] or "结构库拆解报告").strip()
+    md = (
+        f"# 结构库报告：{title}\n\n- 平台：{payload.get('platform') or 'web'}\n- 链接：{payload.get('url') or '未获取'}\n- 报告版本：v{row['version']}\n\n"
+        f"## 一、可复用爆款公式\n- **选题公式**：{dim_val('knowledge', title)}\n- **结构公式**：{dim_val('narrative', '钩子 → 演示 → 收尾')}\n"
+        f"- **视觉钩子公式**：{dim_val('opening', dim_val('cover', '开场直给核心画面'))}\n- **剪辑节奏公式**：{dim_val('visual_frequency', '按段落节拍切换')}\n\n"
+        f"### 原创改编脚本\n{adapted}\n"
+    )
+    return dict(
+        status="completed",
+        source_kind="structure_report",
+        report_id=row["id"],
+        content_id=row["content_id"],
+        title=title,
+        platform=payload.get("platform") or "web",
+        url=payload.get("url"),
+        formula=dict(
+            topic_formula=dim_val("knowledge", title),
+            structure_formula=dim_val("narrative", "开场钩子 → 核心演示 → 结果验证 → 结尾召唤"),
+            title_cover_formula=dim_val("cover", "突出核心反差与明确主题"),
+            visual_hook_formula=dim_val("opening", "前 3 秒展示核心画面锚点"),
+            pacing_formula=dim_val("visual_frequency", "按关键动作节点切镜"),
+            adaptation_example=dict(new_title=title + " · 同结构改编", target_duration_seconds=int(duration or 30), spoken_script=adapted, visual_plan=dim_val("visual_contrast", "清晰主次对比构图")),
+        ),
+        timeline_alignment=timeline,
+        persona=dict(tags=["结构库报告"], audio_memory="清晰实操口播", visual_memory=dim_val("people", "固定主体出镜与演示画面"), positioning=dim_val("knowledge", "实用教学拆解")),
+        top_3_takeaways=[dim_val("opening", "开场直给锚点"), dim_val("narrative", "按步骤清晰递进"), dim_val("ending", "结尾给出可执行动作")],
+        next_action="在导演视频提示词步骤选择同结构改编或原片还原，生成分段提示词。",
+        adapted_script=adapted,
+        full_transcript="\n".join(r["spoken"] for r in timeline if r["spoken"] != "按原片同期口播推进") or adapted,
+        metrics_summary=dict(duration_seconds=duration),
+        markdown_report=md,
+    )
+
+
 def snapshot(store, project_id=None):
     initialize(store)
     from . import video_structures
@@ -118,6 +216,7 @@ def snapshot(store, project_id=None):
         candidates = first.get('items', [])
         if first.get('pages', 1) > 1:
             candidates += video_structures.candidates(con, {'page': 2}).get('items', [])[:5]
+        structure_reports = _list_structure_reports(con)
     projects = [_project(row) for row in rows]
     selected = next((p for p in projects if p['id'] == project_id), None) if project_id else next((p for p in projects if p['status'] != 'archived'), None)
     if project_id and selected is None:
@@ -128,7 +227,7 @@ def snapshot(store, project_id=None):
     return {"projects": [{k: p[k] for k in ('id', 'title', 'status', 'current_step', 'revision', 'updated_at')} for p in projects],
             "project": selected, "deps": deps, "providers": providers,
             "speeds": [dict(id=key, label=label, default=key == 'deep') for key, label in teardown.SPEEDS.items()],
-            "candidates": candidates, "benchmark_archives": benchmark_archives(store),
+            "candidates": candidates, "benchmark_archives": benchmark_archives(store), "structure_reports": structure_reports,
             "media_deps": {"chrome": bool(yyl_thumbnail.chrome_binary()), "node": bool(yyl_thumbnail.node_binary()),
                            "swift": Path('/usr/bin/swift').is_file(), "ffmpeg": bool(shutil.which('ffmpeg') or (Path.home()/'.local/bin/ffmpeg').is_file())}}
 
@@ -170,9 +269,18 @@ def _breakdown_params(params):
     return mapped
 
 
-def _prompt_params(params, project):
+def _prompt_params(params, project, store=None):
     mapped = dict(params)
-    mapped['script_text'] = params.get('script_text') or params.get('script') or _spoken(project)
+    reuse_mode = params.get('reuse_mode', 'adapt')
+    if reuse_mode not in ('adapt', 'recreate'):
+        raise ValueError('无效复用模式')
+    mapped['reuse_mode'] = reuse_mode
+    mapped['use_breakdown'] = params.get('use_breakdown', True) is not False
+    step1 = project.get('step1') if isinstance(project.get('step1'), dict) else {}
+    fallback_text = _spoken(project)
+    if reuse_mode == 'recreate' and mapped['use_breakdown'] and step1:
+        fallback_text = step1.get('full_transcript') or fallback_text
+    mapped['script_text'] = params.get('script_text') or params.get('script') or fallback_text
     gear = params.get('gear') or params.get('tier', 'short')
     mapped['gear'] = {'short': 'short_video', 'cinema': 'cinematic'}.get(gear, gear)
     style = params.get('short_style') or params.get('writing', 'B')
@@ -181,6 +289,8 @@ def _prompt_params(params, project):
     mapped['tool'] = {'seedance-2.5': 'seedance_2_5', 'seedance-2.0': 'seedance_2_0'}.get(tool, tool)
     tone = params.get('tone', 'phone')
     mapped['tone'] = {'cinematic': 'cinema'}.get(tone, tone)
+    if store is not None and isinstance(project.get('id'), str) and re.fullmatch(r'[a-f0-9]{32}', project['id']):
+        mapped['project_dir'] = str(root(store, project['id']))
     refs = params.get('references', [])
     if not isinstance(refs, list) or any(not isinstance(row, dict) for row in refs):
         raise ValueError('参考图绑定须为对象列表')
@@ -313,21 +423,72 @@ def write(store, data, role='editor'):
             path = _archive_file(store, data.get('archive_relpath'))
             progress.advance(1, 40)
             result = yyl_teardown.load_archive(path)
+            base_root = _archive_root(store).resolve()
+            sibling_sheets = [str(jpg) for jpg in sorted(path.parent.glob('assets-*/contact-sheet.jpg'))
+                              if not jpg.is_symlink() and jpg.resolve().is_relative_to(base_root)]
+            if sibling_sheets and not result.get('contact_sheet_paths'):
+                result['contact_sheet_paths'] = sibling_sheets[:4]
+                result['contact_sheet_path'] = sibling_sheets[0]
             progress.advance(2, 70)
             folder = root(store, ident)
             folder.mkdir(parents=True, exist_ok=True)
+            _external_media(store, project, result)
             target = folder / ('benchmark-' + uuid.uuid4().hex + '.md')
             target.write_text(result['markdown_report'], encoding='utf-8')
             result['markdown_url'] = media_url(ident, target.name)
             result['archive_relpath'] = data['archive_relpath']
+            result['source_kind'] = 'archive'
             project['step1'] = result
-            project['current_step'] = 1
+            target_step = int(data['target_step']) if data.get('target_step') in (1, 2, '1', '2') else 1
+            project['current_step'] = target_step
             adapted = result.get('adapted_script') or result['formula']['adaptation_example']['spoken_script']
             project['script'] = adapted
             project.setdefault('inputs', {}).setdefault('2', {})['script'] = adapted
+            project['inputs']['2']['use_breakdown'] = True
             project['inputs']['2'].pop('script_text', None)
             _invalidate(project, 1)
             progress.advance(3, 95)
+        elif action == 'load_structure_report':
+            progress.declare('yyl_structure_load', '载入结构拆解库报告', ['校验结构报告版本', '提取时间轴维度与改编方案', '挂载至导演提示词工作台'])
+            progress.advance(0, 20)
+            if project['status'] == 'archived':
+                raise ValueError('已归档项目不能载入报告')
+            with store.connect() as con:
+                result = _convert_structure_report(con, data.get('report_id'))
+            progress.advance(1, 65)
+            folder = root(store, ident)
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / ('structure-report-' + uuid.uuid4().hex + '.md')
+            target.write_text(result['markdown_report'], encoding='utf-8')
+            result['markdown_url'] = media_url(ident, target.name)
+            project['step1'] = result
+            target_step = int(data['target_step']) if data.get('target_step') in (1, 2, '1', '2') else 2
+            project['current_step'] = target_step
+            project['script'] = result['adapted_script']
+            project.setdefault('inputs', {}).setdefault('2', {})['script'] = result['adapted_script']
+            project['inputs']['2']['use_breakdown'] = True
+            project['inputs']['2'].pop('script_text', None)
+            _invalidate(project, 1)
+            progress.advance(2, 95)
+        elif action == 'rewrite_step2_segment':
+            if project['status'] == 'archived':
+                raise ValueError('已归档项目不能继续生成')
+            module = _module('yyl_prompt')
+            if not module or not hasattr(module, 'rewrite_segment'):
+                raise ValueError('单段重写模块尚未就绪')
+            folder = root(store, ident)
+            folder.mkdir(parents=True, exist_ok=True)
+            updated = module.rewrite_segment(
+                store, project,
+                {**project.get('model_config', {}), **data, 'project_dir': str(folder)},
+                role,
+            )
+            updated['stale'] = False
+            updated['generated_at'] = time.time()
+            updated.pop('request_hash', None)
+            project['step2'] = updated
+            project['current_step'] = 2
+            _invalidate(project, 2)
         elif action == 'draft_step4_brief':
             result = yyl_thumbnail.draft_brief(store, project, {**project['model_config'], **data}, role)
             project.setdefault('inputs', {}).setdefault('4', {}).update(result['brief'])
@@ -382,7 +543,11 @@ def write(store, data, role='editor'):
             if step in (2, 3) and params.get('script'):
                 project['script'] = params['script']
             params.setdefault('title', project['title'])
-            fingerprint = hashlib.sha256(json.dumps({k:v for k,v in params.items() if k not in ('revision','project_id','action')}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            fingerprint_body = {k: v for k, v in params.items() if k not in ('revision', 'project_id', 'action')}
+            if step == 2 and params.get('use_breakdown', True) is not False and isinstance(project.get('step1'), dict):
+                s1 = project['step1']
+                fingerprint_body['_step1_anchor'] = s1.get('archive_path') or s1.get('report_id') or (s1.get('markdown_report') or '')[:512]
+            fingerprint = hashlib.sha256(json.dumps(fingerprint_body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             old = project.get('step' + str(step), {})
             if old.get('request_hash') == fingerprint and not old.get('stale') and old.get('status') in ('ready', 'completed'):
                 return {'project': project, 'cached': True}
@@ -416,7 +581,7 @@ def write(store, data, role='editor'):
                 if not module:
                     result = {'status': 'unavailable', 'note': '导演提示词模块尚未合入。脚本已保存，可直接跳到动态片段或封面。', 'segments': []}
                 else:
-                    mapped = _prompt_params(params, project)
+                    mapped = _prompt_params(params, project, store=store)
                     result = module.generate_prompts(store, project, mapped, role)
                     validation = result.get('validation')
                     if validation is None:
@@ -425,7 +590,8 @@ def write(store, data, role='editor'):
                     if not isinstance(validation, dict) or validation.get('valid') is not True and not result.get('native_document'):
                         raise ValueError('导演提示词未通过硬约束自检，请调整脚本重试')
                     result['validated'] = validation.get('valid') is True
-                    project['script'] = mapped['script_text']
+                    if mapped.get('script_text'):
+                        project['script'] = mapped['script_text']
             elif step == 3:
                 relative = 'remotion/' + uuid.uuid4().hex
                 directory = folder / relative

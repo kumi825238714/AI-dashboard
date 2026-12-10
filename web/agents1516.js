@@ -226,6 +226,7 @@ async function studioChangeModel(target){
  const key=target.matches('[data-yyl-provider]')?'provider':'speed',choices=key==='provider'?studioProviders:studioSpeeds;
  if(studio.busy||!(target.value in choices)){target.value=studioModel[key];return;}
  studioModel[key]=target.value;studioRememberModel();
+ document.querySelectorAll(key==='provider'?'[data-yyl-provider]':'[data-yyl-speed]').forEach(e=>{e.value=studioModel[key];});
  if(!canWrite())return;
  studio.busy=true;
  const controls=[...document.querySelectorAll('[data-yyl-provider],[data-yyl-speed]')];controls.forEach(e=>e.disabled=true);
@@ -311,11 +312,37 @@ function studioResult1(r){
 }
 function studioResult2(r){
  if(!r)return '';
- const segments=r.segments||[];
- return studioNote(r)+`<p class="yyl-pass">${r.validation?.valid?'✓ 已过自检':'待修订：请检查自检输出'}</p><div class="yyl-actions">${studioButton('复制整份完整 Markdown','copy-all')}${studioButton(skillViews.step2?'原版渲染视图':'原版 Markdown 源码','view','step2')}</div>`+
+ const segments=r.segments||[],preps=Array.isArray(r.reference_prep)?r.reference_prep:[];
+ const providerNames={...studioProviders,codex:'ChatGPT (Codex)',local_rules:'结构规则引擎'};
+ const providerLabel=providerNames[r.generation?.provider]||r.generation?.provider||'';
+ const modeLabel=r.reuse_mode==='recreate'?'原片镜头级还原':'同结构换题改编';
+ const autoReason=r.auto_matched?.active&&r.auto_matched?.reason?` · ${r.auto_matched.reason}`:'';
+ const summaryLine=`${r.validation?.valid?'✓ 已过自检':'待修订：请检查自检输出'} · 共 ${segments.length} 段 · ${modeLabel}${providerLabel?` · ${providerLabel}`:''}${autoReason}`;
+ const prepSection=!skillViews.step2&&preps.length?`<section class="yyl-prep-section"><h3>开拍前参考图准备清单 &amp; 跨段尾帧续接方案</h3><div class="yyl-prep-grid">${preps.map((item,idx)=>`<article class="yyl-prep-card"><div class="yyl-prep-head"><strong>${esc(item.slot||'参考图')}</strong><span class="ops-tag">${esc(item.syntax||'')}</span><small>${esc(item.role||'')}</small></div><p class="minor">${esc(item.lock||'')} ｜ ${esc(item.exclude||'')}</p><div class="yyl-prep-prompt"><code>${esc(item.image_prompt||'')}</code>${studioButton('复制生图词','copy-prep',String(idx))}</div></article>`).join('')}</div></section>`:'';
+ return studioNote(r)+`<p class="yyl-pass">${esc(summaryLine)}</p><div class="yyl-actions">${studioButton('复制整份完整 Markdown','copy-all')}${studioButton(skillViews.step2?'原版渲染视图':'原版 Markdown 源码','view','step2')}</div>`+
+ prepSection+
  (skillViews.step2?`<pre class="yyl-source" data-skill-source="step2">${esc(r.full_markdown||'')}</pre>`:`<article class="yyl-skill-markdown" data-director-notes>${renderSkillMarkdown(r.director_notes||'')}</article>`)+
- `<details open class="yyl-validator"><summary>prompt_builder.py --validate 原生自检输出</summary><pre class="yyl-source">${esc(r.skill_validator_output||'此历史记录未保存原生校验输出')}</pre></details>`+
- (skillViews.step2?'':segments.map((s,i)=>`<article class="yyl-card yyl-skill-markdown" data-prompt-block="${i}">${renderSkillMarkdown(s.full_block_markdown||s.prompt_text||'').replace('<pre><code>',`<pre><code id="yyl-prompt-${i}">`)}<div class="yyl-actions">${studioButton('复制本段完整外壳','copy',String(i))}${studioButton('仅复制本段提示词文本','copy-text',String(i))}</div></article>`).join(''));
+ `<details ${r.validation?.valid?'':'open'} class="yyl-validator"><summary>prompt_builder.py --validate 原生自检输出（${r.validation?.valid?'已通过，点击展开明细':'待修订'}）</summary><pre class="yyl-source">${esc(r.skill_validator_output||'此历史记录未保存原生校验输出')}</pre></details>`+
+ (skillViews.step2?'':segments.map((s,i)=>`<article class="yyl-card yyl-skill-markdown" data-prompt-block="${i}"><div class="yyl-segment-head"><div><strong>${esc(s.title||`段${i+1}`)}</strong><div class="yyl-segment-badges"><span class="ops-tag">${esc(s.generation_mode||'纯文生')}</span>${s.model_params?`<span class="ops-tag">${esc(s.model_params)}</span>`:''}</div></div><div class="yyl-actions">${studioButton('一键复制投喂提示词','copy-text',String(i),'primary')}${studioButton('复制本段完整外壳','copy',String(i))}</div></div>${s.continuity_tip?`<p class="yyl-continuity-tip">${esc(s.continuity_tip)}</p>`:''}${renderSkillMarkdown(s.full_block_markdown||s.prompt_text||'').replace('<pre><code>',`<pre><code id="yyl-prompt-${i}">`)}<details class="yyl-rewrite-box"><summary>仅重写这一段${s.last_rewrite_instruction?`（上次精修：${esc(s.last_rewrite_instruction)}）`:''}</summary><div class="yyl-rewrite-controls">${studioField('本段修改意见（保持前后段衔接状态不变）',`rewrite_instruction_${i}`,'','text','placeholder="例：改成俯拍特写手部动作，节奏加快半拍"')}${studioButton('按意见重写本段','rewrite-segment',String(i))}</div></details></article>`).join(''));
+}
+function studioBreakdownBridge(p,saved){
+ const s1=p.step1,hasBreakdown=!!(s1&&(s1.status==='completed'||s1.status==='ready'||s1.timeline_alignment?.length||s1.formula));
+ const useBreakdown=(saved.use_breakdown??true)!==false;
+ const archives=studio.data?.benchmark_archives||[],reports=studio.data?.structure_reports||[];
+ const sheet=(s1?.contact_sheet_urls||[s1?.contact_sheet_url]).find(u=>typeof u==='string'&&u.startsWith('/api/yyl-studio/media/'));
+ const metrics=s1?.metrics_summary||{},formula=s1?.formula||{};
+ const tags=[];
+ if(hasBreakdown){
+  if(s1.platform)tags.push(platformLabels[s1.platform]||s1.platform);
+  if(s1.timeline_alignment?.length)tags.push(`${s1.timeline_alignment.length} 段音画时间轴`);
+  if(metrics.duration_seconds!=null)tags.push(`时长 ${metrics.duration_seconds}s`);
+  if(metrics.cut_count!=null)tags.push(`${metrics.cut_count} 处切镜`);
+  if(metrics.avg_shot_sec!=null)tags.push(`平均 ${metrics.avg_shot_sec}s/镜`);
+  tags.push(sheet?'含抽帧接触表多模态直传':'结构文本直连');
+ }
+ const summaryCard=hasBreakdown?`<div class="yyl-bridge-head"><div><strong>已直连拆解：${esc(s1.title||'参考爆款视频')}</strong><div class="yyl-segment-badges">${tags.map(t=>`<span class="ops-tag">${esc(t)}</span>`).join('')}</div></div><label class="yyl-checkbox"><input type="checkbox" name="use_breakdown" ${useBreakdown?'checked':''}>复用拆解结构与接触表</label></div><div class="yyl-bridge-body">${sheet?`<a class="yyl-bridge-thumb" href="${esc(sheet)}" target="_blank" rel="noopener"><img src="${esc(sheet)}" alt="拆解抽帧接触表缩略图"></a>`:''}<ul class="yyl-bridge-formulas">${formula.structure_formula?`<li><b>结构公式：</b>${esc(formula.structure_formula)}</li>`:''}${formula.visual_hook_formula?`<li><b>视觉钩子：</b>${esc(formula.visual_hook_formula)}</li>`:''}${formula.pacing_formula?`<li><b>剪辑节奏：</b>${esc(formula.pacing_formula)}</li>`:''}</ul></div>`:`<p class="minor">当前尚未挂载第 ① 步拆解内容；可直接填写脚本生成，或在下方直接载入已有拆解存档 / 结构库报告。</p>`;
+ const picker=`<details class="yyl-bridge-picker" ${hasBreakdown?'':'open'}><summary>${hasBreakdown?'切换拆解来源（benchmarks 存档 / 结构库报告）':'免回第 ① 步：直接载入已有拆解存档或结构库报告'}</summary><div class="yyl-bridge-loaders"><div class="yyl-bridge-loader">${studioSelect('benchmarks/ 拆解存档','step2_archive_relpath',{'':'选择原版拆解报告',...Object.fromEntries(archives.map(a=>[a.archive_relpath,a.title]))},'')}${studioButton('载入存档到本步','load-archive-step2')}</div><div class="yyl-bridge-loader">${studioSelect('结构库已存报告','step2_report_id',{'':'选择结构库拆解报告',...Object.fromEntries(reports.map(r=>[r.id,`${r.title}（${platformLabels[r.platform]||r.platform} · v${r.version}）`]))},'')}${studioButton('载入结构库报告','load-structure-report')}</div></div></details>`;
+ return `<section class="yyl-breakdown-bridge">${summaryCard}${picker}</section>`;
 }
 function studioBody(p){
  const step=studio.step, saved=p.inputs?.[String(step)]||{}, v=(key,def="")=>saved[key]??def;
@@ -331,11 +358,12 @@ function studioBody(p){
  }else if(step===2){
    const references=Array.isArray(saved.references)?saved.references:[];
    studio.bindings=Math.max(studio.bindings,references.length,1);
-   body=studioField("原创口播 / 故事脚本","script",script,"textarea",'rows="8" placeholder="可从拆解带入，也可直接粘贴自己的脚本"')+
-    studioChoices("tier",{"short":"短视频档","cinema":"电影精品档"},v("tier","short"))+
-    studioChoices("writing",{"A":"写法 A · 一镜到底","B":"写法 B · 多分镜"},v("writing","B"))+
-    `<div class="yyl-fields">${studioSelect("目标工具","tool",{"seedance-2.5":"即梦 Seedance 2.5","seedance-2.0":"Seedance 2.0","libtv":"LibTV","dreamina":"Dreamina","tt_ai":"TT AI"},v("tool","seedance-2.5"))}${studioSelect("画幅","aspect_ratio",{"9:16":"9:16 竖屏","16:9":"16:9 横屏"},v("aspect_ratio","9:16"))}${studioSelect("基调","tone",{"phone":"手机实拍","cinematic":"电影摄影"},v("tone","phone"))}</div>`+
-    `<details><summary>参考图任务绑定（留空就是纯文生）</summary><div id="yyl-bindings">${Array.from({length:studio.bindings},(_,i)=>`<div class="yyl-binding"><strong>图片 ${i+1}</strong>${studioField("锁定什么",`lock_${i}`,references[i]?.lock||"")}${studioField("不使用什么",`exclude_${i}`,references[i]?.exclude||"")}</div>`).join("")}</div>${studioButton("添加参考图绑定行","binding")}</details>`+
+   const reuseMode=v("reuse_mode","adapt");
+   body=studioBreakdownBridge(p,saved)+
+    `<div class="yyl-mode-bar">${studioChoices("reuse_mode",{"adapt":"同结构换题改编 · 复用原片切镜与钩子拍新选题","recreate":"原片镜头级还原 · 按拆解时间轴 1:1 反推提示词"},reuseMode)}</div>`+
+    studioField("原创口播 / 新主题脚本（原片还原模式下可留空或填微调要求）","script",script,"textarea",'rows="7" placeholder="默认已从第 ① 步带入改编方案；同结构改编可填新主题或口播稿，原片还原模式可留空直接按拆解时间轴反推"')+
+    `<div class="yyl-fields yyl-fields-3">${studioSelect("目标工具","tool",{"seedance-2.5":"即梦 Seedance 2.5","seedance-2.0":"Seedance 2.0","libtv":"LibTV","dreamina":"Dreamina","tt_ai":"TT AI"},v("tool","seedance-2.5"))}${studioSelect("画幅","aspect_ratio",{"9:16":"9:16 竖屏","16:9":"16:9 横屏"},v("aspect_ratio","9:16"))}<label>生成模型<select data-yyl-provider aria-label="本步生成模型" ${studio.busy?"disabled":""}>${select(studioProviders,studioModel.provider)}</select></label></div>`+
+    `<details class="yyl-director-advanced"><summary>高级导演微调与已有参考图绑定（默认按拆解自动匹配档位/镜头写法/基调，可选展开）</summary><div class="yyl-advanced-grid">${studioChoices("tier",{"auto":"自动匹配档位","short":"短视频档","cinema":"电影精品档"},v("tier","auto"))}${studioChoices("writing",{"auto":"自动匹配写法","A":"写法 A · 一镜到底","B":"写法 B · 多分镜"},v("writing","auto"))}${studioSelect("基调","tone",{"auto":"自动匹配基调","phone":"手机实拍","cinematic":"电影摄影"},v("tone","auto"))}</div><div id="yyl-bindings">${Array.from({length:studio.bindings},(_,i)=>`<div class="yyl-binding"><strong>图片 ${i+1}</strong>${studioField("锁定什么",`lock_${i}`,references[i]?.lock||"")}${studioField("不使用什么",`exclude_${i}`,references[i]?.exclude||"")}</div>`).join("")}</div>${studioButton("添加参考图绑定行","binding")}</details>`+
     studioButton("生成分段导演提示词","run","2","primary")+studioResult2(result)+`<div class="yyl-next">${studioButton("不需要代码动效，直接跳 ④ 做封面 →","step","4")}${studioButton("需要 16:9 动态讲解片段 → ③ Remotion","step","3")}</div>`;
  }else if(step===3){
    body=studioChoices("theme",{"command-film":"command-film · 暗黑命令室","studio-white":"studio-white · 纯白教培室","research-desk":"research-desk · 研报分析台"},v("theme","studio-white"))+
@@ -380,7 +408,12 @@ async function studioPage(){
 }
 function studioRead(){
  const form=$("#yyl-form"), values=form?Object.fromEntries([...new FormData(form)].filter(([,v])=>!(v instanceof File))):{};
- if(studio.step===2){values.references=[];for(let i=0;i<studio.bindings;i++){if(values[`lock_${i}`]?.trim()||values[`exclude_${i}`]?.trim())values.references.push({slot:`图片${i+1}`,lock:values[`lock_${i}`]||"",exclude:values[`exclude_${i}`]||""});delete values[`lock_${i}`];delete values[`exclude_${i}`];}}
+ if(studio.step===2){
+  values.use_breakdown=form?.elements.use_breakdown?!!form.elements.use_breakdown.checked:(studio.project?.inputs?.["2"]?.use_breakdown!==false);
+  delete values.step2_archive_relpath;delete values.step2_report_id;
+  for(const k of Object.keys(values))if(k.startsWith("rewrite_instruction_"))delete values[k];
+  values.references=[];for(let i=0;i<studio.bindings;i++){if(values[`lock_${i}`]?.trim()||values[`exclude_${i}`]?.trim())values.references.push({slot:`图片${i+1}`,lock:values[`lock_${i}`]||"",exclude:values[`exclude_${i}`]||""});delete values[`lock_${i}`];delete values[`exclude_${i}`];}
+ }
  if(studio.step===4){values.results=(values.results_text||"").split("\n").filter(Boolean).map((label,i)=>({label,sel:i===0}));values.menu=(values.menu_text||"").split(/[,，]/).filter(Boolean);}
  if(studio.step===5)values.with_voice=!!form?.elements.with_voice?.checked;
  return {...values,...studioModel};
@@ -405,9 +438,9 @@ async function studioAction(action,id){
  if(studio.busy)return ProgressUI.focus();
  if(action==='view'){skillViews[id]=!skillViews[id];const values=studioRead();studio.project.inputs[String(studio.step)]=values;$("#yyl-form").outerHTML=studioBody(studio.project);return;}
  if(action==='file'){studio.nativeFile=id;document.querySelector('.yyl-file-viewer').outerHTML=studioNativeFiles(studio.project.step3);return;}
- if(['copy-report','copy-text','copy-file','copy-brief'].includes(action)){
-  const text=action==='copy-report'?studio.project?.step1?.markdown_report:action==='copy-text'?studio.project?.step2?.segments?.[Number(id)]?.prompt_text:action==='copy-file'?studio.project?.step3?.native_files?.[studio.nativeFile]:$("[name=brief_json]")?.value;
-  await navigator.clipboard.writeText(text||'');toast('原文已复制');return;
+ if(['copy-report','copy-text','copy-file','copy-brief','copy-prep'].includes(action)){
+  const text=action==='copy-report'?studio.project?.step1?.markdown_report:action==='copy-text'?studio.project?.step2?.segments?.[Number(id)]?.prompt_text:action==='copy-prep'?studio.project?.step2?.reference_prep?.[Number(id)]?.image_prompt:action==='copy-file'?studio.project?.step3?.native_files?.[studio.nativeFile]:$("[name=brief_json]")?.value;
+  await navigator.clipboard.writeText(text||'');toast(action==='copy-prep'?'参考图提示词已复制':'原文已复制');return;
  }
  if(action==="copy"||action==="copy-all"){
   const result=studio.project?.step2,segments=result?.segments||[];
@@ -418,17 +451,32 @@ async function studioAction(action,id){
  document.querySelectorAll('[data-yyl-provider],[data-yyl-speed]').forEach(e=>e.disabled=true);
 
  try{
-  if(action==='load-archive'||action==='draft-brief'){
-   const values=studioRead(),archive_relpath=$('[name=archive_relpath]')?.value;
-   if(action==='load-archive'&&!archive_relpath)throw Error('请选择原版报告');
-   const command=action==='load-archive'?'load_benchmark_archive':'draft_step4_brief';
+  if(['load-archive','load-archive-step2','load-structure-report','draft-brief','rewrite-segment'].includes(action)){
+   const values=studioRead();
+   const archive_relpath=action==='load-archive-step2'?$('[name=step2_archive_relpath]')?.value:$('[name=archive_relpath]')?.value;
+   const report_id=$('[name=step2_report_id]')?.value;
+   const segIndex=Number(id),instruction=action==='rewrite-segment'?$(`[name="rewrite_instruction_${segIndex}"]`)?.value?.trim():'';
+   if((action==='load-archive'||action==='load-archive-step2')&&!archive_relpath)throw Error('请选择原版报告');
+   if(action==='load-structure-report'&&!report_id)throw Error('请选择结构库拆解报告');
+   if(action==='rewrite-segment'&&!instruction)throw Error('请先输入本段的修改意见');
+   const command={
+    'load-archive':'load_benchmark_archive',
+    'load-archive-step2':'load_benchmark_archive',
+    'load-structure-report':'load_structure_report',
+    'draft-brief':'draft_step4_brief',
+    'rewrite-segment':'rewrite_step2_segment'
+   }[action];
    await ProgressUI.run({title:ProgressUI.title('yyl-studio',{action:command}),target:'#yyl-progress-slot',task:async ctx=>{
     $('#yyl-progress-slot')?.scrollIntoView({block:'center'});
     const request=(path,method,body)=>ctx.api(path,method,body,[0,15,0,4]);
-    if(action==='load-archive')await studioEnsure(request);else await studioSave(request);
-    const response=await ctx.api('yyl-studio','POST',{...values,action:command,project_id:studio.id,revision:studio.project.revision,...(action==='load-archive'?{archive_relpath}:{})},[15,100,0,4]);
-    studio.project=response.project;
+    if(action==='draft-brief'||action==='rewrite-segment')await studioSave(request);else await studioEnsure(request);
+    const extra=action==='load-archive'?{archive_relpath,target_step:1}:action==='load-archive-step2'?{archive_relpath,target_step:2}:action==='load-structure-report'?{report_id,target_step:2}:action==='rewrite-segment'?{segment_index:segIndex,instruction}:{};
+    const response=await ctx.api('yyl-studio','POST',{...values,action:command,project_id:studio.id,revision:studio.project.revision,...extra},[15,100,0,4]);
+    studio.project=response.project;studio.dirty=false;
     if(action==='load-archive'){studio.step=1;studio.message='原版报告已载入。';}
+    else if(action==='load-archive-step2'){studio.step=2;studio.message='拆解存档已挂载至本步，可直接生成导演提示词。';}
+    else if(action==='load-structure-report'){studio.step=2;studio.message='结构库报告已挂载至本步，可直接生成导演提示词。';}
+    else if(action==='rewrite-segment'){studio.step=2;studio.message=`第 ${segIndex+1} 段提示词已按意见重写。`;}
     else studio.message='封面 brief 已生成，可编辑后渲染。';
    }});
   }else if(action==="candidate"){
