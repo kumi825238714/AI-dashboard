@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                 or site not in (None,'same-origin',*(() if path.startswith('/api/') else ('none',)))):
             return self.send(401 if method=='GET' and not self.role() else 403,{"error":"仅允许本机同源直连请求"})
         if not path.startswith("/api/"):
-            if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js","/reference_search.js","/reference_search.css","/reference_shelves.js"):
+            if method!="GET" or path not in operations.ASSETS and path not in ("/","/index.html","/app.js","/style.css","/dashboard14.js","/dashboard14.css","/production14.js","/production14.css","/agents1516.js","/agents1516.css","/studio1820.js","/reference_search.js","/reference_search.css","/reference_shelves.js","/news_workspace.js","/news_workspace.css"):
                 raise LookupError()
             file=WEB/("index.html" if path=="/" else path[1:])
             return self.send(200,file.read_bytes(),(mimetypes.guess_type(file)[0] or "text/plain")+"; charset=utf-8")
@@ -280,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/tasks" and data.get("kind")!="import" or path in ("/api/pipeline","/api/creation-pipeline") or path.endswith("/draft") or path.endswith("/track"):
             required="editor"
         if path in ("/api/structures/reports","/api/topic-agent/priority") and method=="POST":
+            required="editor"
+        if path.startswith("/api/web-intelligence/") and method=="POST":
             required="editor"
         dashboard = path.startswith("/api/dashboard/")
         if dashboard:
@@ -385,9 +387,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/content":
             return content(c,query.get("platform",[None])[0])
         if path=="/api/web-intelligence":
-            from .articles import desk
-            from .webintel import SOURCES
-            return {"items":desk(c),"sources":{k:v["label"] for k,v in SOURCES.items()}}
+            from .news_workspace import listing
+            return listing(c)
         if path=="/api/categories":
             return taxonomy.list_categories(c)
         if path=="/api/keywords":
@@ -432,6 +433,9 @@ class Handler(BaseHTTPRequestHandler):
         raise LookupError()
 
     def write(self,method,path,data):
+        if path.startswith("/api/web-intelligence/") and method == "POST":
+            from .news_workspace import write
+            return write(self.server.store, path.rsplit("/", 1)[-1], data)
         s=self.server.store
         bits=path.strip("/").split("/")
         if bits[:2] == ["api","production-courses"]:

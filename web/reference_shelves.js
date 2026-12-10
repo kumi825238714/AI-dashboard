@@ -5,7 +5,7 @@ window.ReferenceShelves=(()=>{
   const fields={core_facts:"核心事实摘要",controversy_or_contrast:"争议或反差",learner_questions:"真实学员提问",target_audience:"目标受众",course_direction:"潜在课程方向",hook_first_3s:"前 3 秒钩子",narrative_stages:"叙事阶段",segment_timing:"段落时长与占比",spoken_pacing:"口播节奏",ending_interaction:"结尾互动",lead_capture:"留资设计",cut_frequency:"切点与变化频率",camera_composition:"运镜与构图切换",emphasis_timing:"花字与高亮时机",optical_measurement:"授权光学测量",frame_layout:"画幅与分屏排版",palette:"主色调",lighting:"光影基调",continuity:"人物与场景连续性",director_parameters:"导演参数建议"};
   function button(target){
     const compact={};
-    for(const k of ["event_id","content_id","snapshot_id","script_id","script_version","report_id","carrier_type","duration_seconds","title","clip_start_sec","clip_end_sec","reason","query","boxes"])if(target[k]!=null)compact[k]=target[k];
+    for(const k of ["event_id","content_id","snapshot_id","script_id","script_version","report_id","carrier_type","duration_seconds","title","clip_start_sec","clip_end_sec","reason","query","boxes","quick_save"])if(target[k]!=null)compact[k]=target[k];
     return `<button type="button" data-reference-save="${esc(JSON.stringify(compact))}">保存到热点转原创</button>`;
   }
   async function requireRole(continueAction,required="editor"){
@@ -124,7 +124,18 @@ window.ReferenceShelves=(()=>{
     }
     return load();
   }
-  document.addEventListener("click",e=>{const b=e.target.closest("[data-reference-save]");if(!b||b.disabled)return;e.preventDefault();try{openSaveModal(JSON.parse(b.dataset.referenceSave));}catch(err){toast(err.message);}});
+  document.addEventListener("click",async e=>{const b=e.target.closest("[data-reference-save]");if(!b||b.disabled)return;e.preventDefault();
+    try{const target=JSON.parse(b.dataset.referenceSave);
+      if(target.quick_save&&target.carrier_type==="article"){
+        if(!canWrite()){toast("当前工作台为只读模式");return;}
+        b.disabled=true;
+        const result=await api("references/manual","POST",{action:"save",content_id:target.content_id,manual:true,boxes:["hotspot"]});
+        document.dispatchEvent(new CustomEvent("manual-library-saved",{detail:result}));
+        document.dispatchEvent(new CustomEvent("reference-boxes-saved",{detail:result}));
+        toast("已存入手动保存库及热点参考");
+      }else await openSaveModal(target);
+    }catch(err){toast(err.message);}finally{b.disabled=false;}
+  });
   // Production14 owns its markup. Reattach after each render without changing its source.
   let injecting=false,again=false;
   async function attachScriptEntries(){

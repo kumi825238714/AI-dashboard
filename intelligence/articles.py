@@ -38,9 +38,11 @@ def authorized(record):
 
 
 def desk(con):
+    from .news_workspace import enrich
     terms = keywords(con)
     groups = {}
-    rows = con.execute("""select r.*,s.evidence from raw_content r join metric_snapshot s on s.id=(
+    saved = {r[0] for r in con.execute("SELECT content_id FROM manual_reference_library")}
+    rows = con.execute("""select r.*,s.evidence,s.analysis from raw_content r join metric_snapshot s on s.id=(
         select id from metric_snapshot where content=r.id order by at desc limit 1)
         where r.platform='webintel' order by r.last_seen desc""")
     for row in rows:
@@ -49,6 +51,9 @@ def desk(con):
         covered = groups.setdefault(original, [])
         matches = match(searchable(body), terms)
         covered.append({"content_id": row["id"], "title": body["title"], "url": body["url"],
+                        **enrich(body), "description":body.get("description"), "source_id":body.get("source_id"),
+                        "published_date":body.get("published_date"), "search_query":body.get("search_query"),
+                        "excerpt":json.loads(row["analysis"]).get("excerpt"), "in_manual_library":row["id"] in saved,
                         "source_type": body.get("source_type"), "credibility": body.get("credibility"),
                         "discovered_at": row["discovered"] or row["first_seen"], "published_at": body.get("published_at"),
                         "source": body.get("source_url"), "evidence": row["evidence"],
@@ -56,6 +61,5 @@ def desk(con):
     output = []
     for original, reports in groups.items():
         lead = next((r for r in reports if canonical(r["url"]) == original), reports[0])
-        output.append(dict(lead, original_url=original, coverage=reports, coverage_count=len(reports),
-                           teaching_idea=("用一个实际练习讲解「"+lead["categories"][0]["term"]+"」") if lead["categories"] else None))
+        output.append(dict(lead, original_url=original, coverage=reports, coverage_count=len(reports)))
     return output

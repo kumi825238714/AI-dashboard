@@ -457,9 +457,8 @@ function auditWindows(data){
  details("质量依据及平台内百分位",{"质量":data.quality,"百分位":data.percentile})+details("窗口对应的原始观测",data.windows);
 }
 function news(){
- const sourceKinds={official_news:"官方动态",official_release:"官方版本发布",first_party:"一手来源"};
- const feeds=S.news.sources,buttons=canWrite()?Object.entries(feeds).map(([id,label])=>btn("采集 "+label,"collectfeed",id)).join(" "):"";
- return intro("行业资讯",buttons)+panel("教培选题线索",table(["资讯与原始链接","消息来源","发布时间","首次发现","行业分类","教培选题"],S.news.items.map(a=>[link(a.title,a.original_url),esc([a.source_type,a.credibility].filter(Boolean).map(k=>sourceKinds[k]||k).join(" · ")),esc(a.published_at||"—"),when(a.discovered_at),esc([...new Set(a.categories.map(c=>c.category))].join("、")||"待分类"),esc(a.teaching_idea||"—")]),"尚未采集资讯"));
+ queueMicrotask(()=>NewsWorkspace.show("news"));
+ return '<p class="ops-empty" role="status">正在读取行业资讯…</p>';
 }
 function keywords(){return intro("关键词中心",admin()?btn("管理分类","categories")+btn("新增关键词","keyword","","primary"):"")+panel("行业监控词库",table(["关键词","一级 / 二级分类","同义词","优先级","监控周期","状态"],S.terms.map(k=>[btn(k.term,"keyword",k.id,"link")+(k.brand?" · 品牌":""),esc(k.category+" / "+k.subcategory),esc(k.synonyms.join("、")||"—"),val(k.priority),val(k.minutes)+" 分钟",k.enabled?"启用":"暂停"]),"词库为空"))}
 function settings(){const cfg=S.overview.settings;return intro("调度设置",admin()?btn("编辑设置","config","","primary"):"")+panel("分层监控",table(["平台","定时采集","热榜","关键词最低间隔","重点账号"],Object.entries(cfg.platforms).map(([k,v])=>[br(k),v.enabled?"开启":"暂停",v.hot_minutes+" 分钟",v.keyword_minutes+" 分钟",v.account_minutes+" 分钟"]),""))+panel("预算与追踪",`<div class="pad">今日采集请求 ${S.overview.budget.request||0} / ${cfg.daily_requests}，模型尝试 ${S.overview.budget.model_attempt||0} / ${cfg.daily_model_calls}。<p>补拍窗口 ${esc(cfg.snapshot_hours.join(" / "))} 小时。每日行动于上海时间 ${cfg.daily_hour} 时后生成。</p></div>`)}
@@ -623,7 +622,7 @@ async function action(a,id){
  if(a==="labelSample")return labelSample(id);
  if(a==="eventDecision")return eventDecision();
  if(a==="rebuildEvents"){await api("governance/events/rebuild","POST",{});await refresh();return}
- if(a==="collectfeed"){await api("tasks","POST",{kind:"collect",input:{platform:"webintel",scope:"feed",source:id}});S.page="tasks";await refresh();return}
+ if(a==="collectfeed"){await NewsWorkspace.collect(id);return}
  if(a==="config")return configDialog();
  if(a==="item")return item(id);
  if(a==="task")return task(id);

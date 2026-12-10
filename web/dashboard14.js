@@ -104,7 +104,7 @@ function menuKey(page,id=location.hash.slice(1)){
 function menuTitle(page,fallback){return shortcuts.get(menuKey(page))?.label||fallback;}
 function ownerKey(id){return (owners.get(id)||overviewItem)[0];}
 function route(id){if(shortcuts.has(id))return shortcuts.get(id).target;if(!id||id==="home")return "overview";return Object.hasOwn(titles,id)||legacy.has(id)?id:"overview";}
-function handles(id){return id==="referenceSearch"||id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
+function handles(id){return id==="news"||id==="referenceSearch"||id==="localOps"||agentPages.has(id)||intelligencePages.has(id)||productionPages.has(id)||id==="collectionOverview";}
 function isCurrent(epoch){return epoch===state.epoch&&S.page===state.view&&!$("#layout").hidden;}
 function theme(){
   const current=document.documentElement.dataset.theme||"light";
@@ -402,6 +402,7 @@ function applyBody(data,queue,errorQueue){
  if(chart){const plot=()=>plotTrend(chart,data.trend);plot();chartObserver=new ResizeObserver(()=>{if(chart.isConnected)plot();});chartObserver.observe(chart); }
 }
 async function show(view){
+ if(view==="news"||(view==="localOps"&&menuKey(view)==="industries")){state.epoch++;state.view=view;return NewsWorkspace.show(view==="news"?"news":"industries");}
  if(view==="referenceSearch"){state.epoch++;state.view=view;return window.ReferenceSearch.show();}
  window.ReferenceSearch?.clear();
  if(view==="localOps"){state.epoch++;state.view=view;return LocalOps.show(menuKey(view),menuTitle(view));}
@@ -537,7 +538,7 @@ document.addEventListener("change",e=>{
    state.page=1;show(state.view);
  }
 });
-const editing=()=>!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
+const editing=()=>!!window.NewsWorkspace?.editing()||!!window.ReferenceSearch?.editing()||!!window.LocalOps?.editing()||!!root().querySelector("[data-script-history] details[open]")||!!window.Agents1516?.editing()||!!root().querySelector("#ops-filters")&&Object.entries(formFilters()).some(([k,v])=>String(v)!==String(state.filters[k]));
 window.Dashboard14={handles,route,menuKey,menuTitle,ownerKey,navigation,show,clear,editing};
 document.addEventListener("DOMContentLoaded",setup,{once:true});
 })();

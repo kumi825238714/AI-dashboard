@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
-from . import china_models, government_feeds
+from . import china_models, government_feeds, news_safety
 from .catalog import integer, match
 
 SOURCES = {
@@ -29,6 +29,13 @@ SOURCES = {
                          "publisher_id": "qwen", "source_type": "official_release",
                          "host": "github.com", "repo": "QwenLM/qwen-code", "project": "Qwen Code"},
 }
+SOURCES.update({
+    "qbitai_rss": dict(label="量子位 QbitAI 官方订阅", url="https://www.qbitai.com/feed", host="www.qbitai.com",
+                       publisher_id="qbitai", source_type="tech_media"),
+    "ithome_rss": dict(label="IT之家 科技订阅", url="https://www.ithome.com/rss/", host="www.ithome.com",
+                       article_hosts=["www.ithome.com", "ithome.com"], publisher_id="ithome", source_type="tech_media"),
+})
+DYNAMIC_SOURCES = {"google_news", "bing_news", "import_url"}
 MAX_BYTES = 8 * 1024 * 1024
 ATOM = "{http://www.w3.org/2005/Atom}"
 DC = "{http://purl.org/dc/elements/1.1/}"
@@ -44,7 +51,7 @@ def _article_url(source, value):
         return None
     try:
         parts = urlsplit(value)
-        if parts.scheme != "https" or parts.netloc.lower() != source["host"]:
+        if parts.scheme != "https" or parts.netloc.lower() not in source.get("article_hosts", [source["host"]]):
             return None
         path = unquote(parts.path)
         if len(path.strip("/")) == 0 or any(p in (".", "..") for p in path.split("/")):
@@ -59,13 +66,18 @@ def _article_url(source, value):
                 return None
         query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=100)
                  if not k.lower().startswith("utm_") and k.lower() not in TRACKING]
-        return urlunsplit(("https", source["host"], parts.path, urlencode(query), ""))
+        return urlunsplit(("https", parts.netloc.lower(), parts.path, urlencode(query), ""))
     except ValueError:
         return None
 
 
 def valid_article_url(source_key, value):
     """Validate an article against its own feed or exact GitHub project."""
+    if source_key in DYNAMIC_SOURCES:
+        try:
+            return news_safety.public_url(value) == value
+        except ValueError:
+            return False
     return source_key in SOURCES and _article_url(SOURCES[source_key], value) is not None
 
 
@@ -213,6 +225,9 @@ def _analyze(item, terms):
 
 
 def collect(job, cfg, fetch):
+    if job.get("source") in DYNAMIC_SOURCES:
+        from .news_workspace import collect_dynamic
+        return collect_dynamic(job, cfg, fetch)
     result = {"status": "failed", "items": [], "source_url": None, "response": None, "message": ""}
     source_id = job.get("source")
     if source_id not in SOURCES:
@@ -229,12 +244,20 @@ def collect(job, cfg, fetch):
         if isinstance(payload, str) and len(payload.encode("utf-8")) > MAX_BYTES:
             raise ValueError("资讯响应超出 8 MiB 限额")
         result["response"] = payload
+        news_safety.challenge(payload)
         release = "repo" in source
         format_name = source.get("format")
         if format_name == "model_html":
             rows = china_models.entries(source_id, payload)
         elif format_name == "government_html":
-            rows = government_feeds.entries(source_id, payload)
+            if source_id == "gov_cn_policy" and isinstance(payload,str) and '"./ZUIXINZHENGCE.json"' in payload:
+                data_url = source["url"] + "ZUIXINZHENGCE.json"
+                policy_data = fetch(data_url)
+                result["response"] = {"listing_html":payload, "data_url":data_url, "data":policy_data}
+                news_safety.challenge(policy_data)
+                rows = government_feeds.policy_json(policy_data)
+            else:
+                rows = government_feeds.entries(source_id, payload)
         elif release:
             rows = json.loads(payload) if isinstance(payload, str) else payload
             if not isinstance(rows, list):
@@ -293,6 +316,8 @@ def collect(job, cfg, fetch):
         if source.get("public_ai"):
             message += f"，范围外 {off_topic} 条，尚未到发布时间 {scheduled} 条"
         result.update(status=status, message=message)
+    except news_safety.Blocked as exc:
+        result.update(status="blocked", message=str(exc), response=exc.response)
     except HTTPError as exc:
         result.update(status="blocked" if exc.code in (401, 403, 429) else "failed", message=f"官方资讯 HTTP {exc.code}")
     except (ElementTree.ParseError, OSError, TypeError, ValueError) as exc:

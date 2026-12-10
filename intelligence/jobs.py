@@ -70,9 +70,12 @@ def create(c,kind,data,parents=(),*,dedup=None,due=None):
                 raise ValueError("导入证据须使用 import 任务")
             scope = data.get("scope")
             if data["platform"] == "webintel":
-                from .webintel import SOURCES
-                if scope != "feed" or data.get("source") not in SOURCES:
+                from .webintel import SOURCES, DYNAMIC_SOURCES
+                if scope != "feed" or data.get("source") not in {*SOURCES, *DYNAMIC_SOURCES}:
                     raise ValueError("请选择已登记的行业资讯源")
+                if data.get("source") in DYNAMIC_SOURCES:
+                    from .news_workspace import validate_dynamic
+                    validate_dynamic(data)
             elif scope not in ("hot","keyword","account","snapshot") and not (scope in ("topic","comments") and data["platform"]=="xiaohongshu"):
                 raise ValueError("无效的采集范围")
             if scope=="keyword" and not (data.get("keyword_id") or data.get("query")):
@@ -268,6 +271,9 @@ def network(store, platform):
         if u.scheme!="https":
             raise ValueError("外部采集仅支持 HTTPS")
         reserve(store,"request","daily_requests")
+        if platform == "webintel":
+            from .news_safety import fetch_public
+            return fetch_public(url_)
         h={"User-Agent":"EduIntel/1.0","Accept":"application/json,text/html;q=0.8"}
         h.update(headers or {})
         # Retain credentials only on their original host.
@@ -346,6 +352,7 @@ def record_collection(c,task,data,result,cfg):
     response=result.get("response")
     c.execute("insert into source_evidence values(?,?,?,?,?,?,?)",(eid,task,p,src,at,pack(response),digest(response)))
     count=0
+    added=0
     skipped=0
     filtered=0
     scope_filter=data.get("video_scope")
@@ -401,6 +408,13 @@ def record_collection(c,task,data,result,cfg):
         existing=c.execute("select id,body from raw_content where platform=? and external_id=?",(p,str(ext))).fetchone()
         if existing and c.execute("select 1 from metric_snapshot where content=? and at=?",(existing[0],item_at)).fetchone():
             continue
+        if not existing:
+            added += 1
+        elif p == "webintel":
+            previous_analysis = c.execute("SELECT analysis FROM metric_snapshot WHERE content=? ORDER BY at DESC,id DESC LIMIT 1",(existing[0],)).fetchone()
+            cached = json.loads(previous_analysis[0]).get("excerpt") if previous_analysis else None
+            if cached and cached.get("url") == (meta.get("original_url") or meta.get("url")):
+                analysis["excerpt"] = cached
         if meta.get("content_type") == "video":
             metrics.setdefault("impressions", None)
             if existing and meta.get("url_kind") == "canonical_from_id":
@@ -457,7 +471,7 @@ def record_collection(c,task,data,result,cfg):
     if count:
         from . import events
         events.rebuild(c, cfg)
-    return status,{"snapshots_added":count,"ranked":sum(r["rank"] is not None for r in ranking.values()),"received":len(result.get("items",[])),"filtered":filtered,
+    return status,{"snapshots_added":count,"added":added,"ranked":sum(r["rank"] is not None for r in ranking.values()),"received":len(result.get("items",[])),"filtered":filtered,
                    "message":message,"evidence":eid,"source_url":src,"query":data.get("query")}
 
 def collect(store,task,kind,data,cfg,terms,fetch):
@@ -570,6 +584,7 @@ def run_free(store, kind, inputs, parents=(), fetch=None):
         row = db.execute("select state, output from tasks where id=?", (task_id,)).fetchone()
     output = json.loads(row["output"] or "{}")
     return {"task": task_id, "input": inputs, "state": row["state"],
+            "added":output.get("added",0), "received":output.get("received",0),
             "count": output.get("snapshots_added", output.get("count", 0)),
             "message": output.get("message")}
 
