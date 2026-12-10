@@ -212,6 +212,56 @@ class QuantPoolTest(unittest.TestCase):
             for slots in ([],['motion','motion'],['unknown'],[{}]):
                 with self.assertRaises(ValueError):quant.auto_fill(c,dict(slots=slots),'editor')
 
+    def project(self, references=None):
+        return self.call('ops/fusion',dict(action='create_project',title='项目配框契约',idea='自有资料演示',
+                                         duration_seconds=15,references=references or {}))
+
+    def test_project_auto_fill_infers_missing_slots_and_frozen_defaults(self):
+        hotspot=self.call('references/boxes',dict(action='save',box='hotspot',content_id=self.cid))['item']
+        p=self.project({'hotspot':hotspot['id']})
+        with patch.object(quant,'recommend',wraps=quant.recommend) as recommend:
+            result=self.call('references/auto-fill',dict(project_id=p['id']))
+        recommend.assert_called_once()
+        self.assertEqual(recommend.call_args.kwargs,dict(content_id=self.cid,duration_seconds=15))
+        self.assertEqual(set(result['box_ids']),{'motion','structure','style'})
+        current=self.call('ops/fusion?project_id='+p['id'])['project']
+        self.assertEqual(current['references'],p['references'])  # Binding is a separate revisioned action.
+
+    def test_project_auto_fill_validates_project_even_with_explicit_slots(self):
+        for fields in ({},{'slots':['style']}):
+            with self.assertRaises(HTTPError) as error:
+                self.call('references/auto-fill',dict(project_id='missing',**fields))
+            self.assertEqual(error.exception.code,404)
+        with self.assertRaises(HTTPError) as error:
+            self.call('references/auto-fill',dict(project_id=None,slots=['style']))
+        self.assertEqual(error.exception.code,400)
+
+    def test_project_auto_fill_full_project_is_noop_without_slots(self):
+        filled=self.call('references/auto-fill',dict(slots=list(reference_boxes.BOXES),content_id=self.cid))
+        p=self.project(filled['box_ids'])
+        with patch.object(quant,'recommend',side_effect=AssertionError('full project must not recommend')):
+            self.assertEqual(self.call('references/auto-fill',dict(project_id=p['id'])),
+                             dict(filled=False,items={},box_ids={}))
+        # Explicit invalid slots retain validation, even on a full project.
+        with self.assertRaises(HTTPError) as error:
+            self.call('references/auto-fill',dict(project_id=p['id'],slots=[]))
+        self.assertEqual(error.exception.code,400)
+
+    def test_project_auto_fill_explicit_options_override_project_defaults(self):
+        p=self.project()
+        with patch.object(quant,'recommend',wraps=quant.recommend) as recommend:
+            result=self.call('references/auto-fill',dict(project_id=p['id'],slots=['style'],
+                content_id=self.cid,snapshot_id=self.sid,duration_seconds=30))
+        self.assertEqual(set(result['box_ids']),{'style'})
+        self.assertEqual(recommend.call_args.kwargs,dict(content_id=self.cid,duration_seconds=30))
+
+    def test_project_auto_fill_rejects_mismatched_frozen_snapshot(self):
+        hotspot=self.call('references/boxes',dict(action='save',box='hotspot',content_id=self.cid))['item']
+        p=self.project({'hotspot':hotspot['id']})
+        with self.assertRaises(HTTPError) as error:
+            self.call('references/auto-fill',dict(project_id=p['id'],slots=['style'],snapshot_id=self.sid+9999))
+        self.assertEqual(error.exception.code,400)
+
     def test_report_and_script_beats_keep_evidence_and_nulls(self):
         with self.db.tx() as c:
             report = dict(snapshot_id=self.sid,title='结构报告',url=self.fixture.url,duration_seconds=4,
@@ -316,7 +366,9 @@ try{
     await click('.ref-save-dialog [type="submit"]');
     if(width===390){await until(()=>run(()=>document.querySelector('.ref-error')?.textContent.includes('创建响应中断')),'lost response');await click('.ref-save-dialog [type="submit"]');}
     await until(()=>run(()=>location.hash==='#fusion'&&!document.querySelector('.ref-save-dialog')),'created '+width);
-    const created=await run(async()=>{const id=sessionStorage.getItem('open_original_project_id');const response=await api('ops/fusion?project_id='+encodeURIComponent(id));return (response.data||response).project;});
+    await until(()=>run(w=>document.querySelector('.original-detail h2')?.textContent==='量化原创 Chrome '+w,width),'opened project '+width);
+    const created=await run(async()=>{const id=document.querySelector('.original-card.is-selected [data-local="project-open"]').dataset.key;const response=await api('ops/fusion?project_id='+encodeURIComponent(id));return (response.data||response).project;});
+    assert.equal(await run(()=>sessionStorage.getItem('open_original_project_id')),null);
     assert.equal(created.title,'量化原创 Chrome '+width);assert.equal(created.duration_seconds,30);
     assert.deepEqual(Object.keys(created.references).sort(),['hotspot','motion','structure','style']);
     assert.equal(created.references.style.extracted.quant_style.status,'observed');

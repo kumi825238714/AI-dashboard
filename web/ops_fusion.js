@@ -98,6 +98,28 @@
      `<div class="fusion-shot-tools">${p.script.shots.map(s=>`<article class="${s.timing?.over_budget_ms>0?"fusion-over-budget":""}"><strong>${esc(s.shot_id)} · ${esc(s.role)}</strong>${s.timing?.measured?hint(`实测 ${s.timing.measured_ms} ms / 预算 ${s.timing.budget_ms} ms · 超时 ${s.timing.over_budget_ms} ms`):hint("尚未真声测时")}${writable?controls(button("AI 一键缩字","project-rewrite",s.shot_id)+button("局部重写","project-rewrite-custom",s.shot_id)):""}</article>`).join("")}</div>`;
  }
  const currentNote=a=>a&&!a.current?hint("配方或脚本已有新版本，此产物仅作历史追溯，请重新生成和审核。"):"";
+ function quantBadges(key,r){
+   const extracted=r.extracted||{},tags=[];
+   const tag=value=>`<span class="ops-tag">${esc(value)}</span>`;
+   if(key==="style"&&extracted.quant_style?.status==="observed"){
+     const q=extracted.quant_style;
+     const colors=(Array.isArray(q.palette_hex)?q.palette_hex:[]).map(c=>typeof c==="string"?c:c?.hex).filter(c=>/^#[0-9a-f]{6}$/i.test(c)).slice(0,5);
+     tags.push(...colors.map(c=>`<span class="ref-swatch" title="${c}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect width="14" height="14" rx="3" fill="${c}"/></svg>${c}</span>`));
+     tags.push(...[q.lighting_key,q.color_temp].filter(Boolean).map(tag));
+   }
+   if(key==="motion"&&extracted.quant_motion?.status==="observed"){
+     const q=extracted.quant_motion;
+     if(Number.isFinite(q.cut_count))tags.push(tag(`切镜 ${q.cut_count} 次`));
+     if(Number.isFinite(q.avg_shot_sec))tags.push(tag(`平均镜头 ${q.avg_shot_sec} 秒`));
+     if(q.cadence_label)tags.push(tag(q.cadence_label));
+   }
+   if(key==="structure"&&extracted.beat_sheet?.status==="observed"){
+     const beats=extracted.beat_sheet.beats;
+     tags.push(...[...new Set((Array.isArray(beats)?beats:[]).map(b=>b.stage).filter(Boolean))].map(tag));
+   }
+   if(key==="hotspot"&&extracted.buyer_modeling?.status==="observed"&&extracted.buyer_modeling.buyer_pain)tags.push(tag("学员痛点 · "+extracted.buyer_modeling.buyer_pain));
+   return tags.length?`<div class="ref-quant-tags" data-fusion-quant="${key}">${tags.join("")}</div>`:"";
+ }
  function referenceCards(p){
    return `<div class="original-reference-grid">${boxes.map(([key,label,path])=>{
      const r=p.references[key];
@@ -105,6 +127,7 @@
        `<div class="original-slot-tags"><span class="ops-tag">冻结快照</span><span class="ops-tag">${esc(r.clip_start_sec??"—")}–${esc(r.clip_end_sec??"—")} 秒</span></div>`+
        `<div class="original-slot-source">${link(r.title||"查看原视频",r.original_url)}</div>`+
        hint(`${names[r.platform]||r.platform} · ${status(r)} · ${r.carrier_type||"载体未标注"}`)+
+       quantBadges(key,r)+
        `<p class="original-slot-summary">${esc(r.advice||r.summary||"尚无拆解建议，请核对原片。")}</p>`+
        `<details><summary>冻结来源哈希与拆解依据</summary>${hint(`冻结于 ${when(r.frozen_at)} · 观测于 ${when(r.observed_at)}`)}${r.reason?hint("保存备注 · "+r.reason):""}${json({snapshot_id:r.snapshot_id,source_hash:r.source_hash,sha256:r.sha256,summary:r.summary,advice:r.advice,extracted:r.extracted??null,evidence:r.evidence})}</details>`:
        hint("未绑定参考，可独立创作或从公共参考框选择。")}
@@ -236,7 +259,11 @@
      <button type="button" data-tele="start">倒计时 3 秒开拍</button><button type="button" data-tele="pause">暂停 / 继续</button><button type="button" data-tele="mirror">镜像翻转</button><button type="button" data-tele="reset">回到开头</button>
      <output aria-live="polite" class="teleprompter-countdown">准备</output></div><div class="teleprompter-scroll" tabindex="0"><div class="teleprompter-copy">${p.script.shots.map((s,i)=>`<section data-shot="${i}" class="${i===0?"is-current":""}"><small>${esc(s.shot_id)} · ${s.start_ms/1000}–${s.end_ms/1000} 秒</small><p>${esc(s.narration||"（无口播，保持画面）")}</p></section>`).join("")}</div></div>`;
    document.body.append(dialog);dialog.showModal();
-   if(dialog.requestFullscreen)dialog.requestFullscreen().catch(()=>{});
+   // Chrome excludes <dialog> from the Fullscreen API; keep its modal layer over the full page.
+   const fullscreenRoot=document.documentElement;let ownsFullscreen=false;
+   if(!document.fullscreenElement&&fullscreenRoot.requestFullscreen)fullscreenRoot.requestFullscreen().then(()=>{
+     ownsFullscreen=true;if(!dialog.isConnected)document.exitFullscreen().catch(()=>{});
+   }).catch(()=>{});
    const scroll=dialog.querySelector(".teleprompter-scroll"),output=dialog.querySelector("output"),abort=new AbortController();
    let active=false,frame=0,timer=0,last=0,count=0,position=0;
    const tick=now=>{
@@ -250,7 +277,7 @@
      frame=requestAnimationFrame(tick);
    };
    frame=requestAnimationFrame(tick);
-   const cleanup=()=>{active=false;cancelAnimationFrame(frame);clearInterval(timer);abort.abort();if(document.fullscreenElement===dialog)document.exitFullscreen().catch(()=>{});dialog.remove();};
+   const cleanup=()=>{active=false;cancelAnimationFrame(frame);clearInterval(timer);abort.abort();if(ownsFullscreen&&document.fullscreenElement===fullscreenRoot)document.exitFullscreen().catch(()=>{});dialog.remove();};
    dialog.addEventListener("close",cleanup,{once:true});
    window.addEventListener("hashchange",()=>dialog.close(),{signal:abort.signal});
    scroll.addEventListener("scroll",()=>{if(!active)position=scroll.scrollTop;},{signal:abort.signal});
@@ -292,8 +319,10 @@
    if(!p)throw Error("请先打开项目");
    if(action==="project-teleprompter")return teleprompter(p);
    if(action==="project-auto-fill"){
-     let result;
-     try{result=await api("references/auto-fill","POST",{project_id:p.id});}catch(e){if(e.status===404)return toast("请先从公共参考框选择，合并四维素材池引擎后支持一键智能配齐");throw e;}
+     const missingSlots=boxes.map(([k])=>k).filter(k=>!p.references[k]);
+     if(!missingSlots.length)return toast("四个参考框均已绑定，无需补齐");
+     const result=await api("references/auto-fill","POST",{project_id:p.id,slots:missingSlots,duration_seconds:p.duration_seconds,
+       ...(p.references.hotspot?.content_id?{content_id:p.references.hotspot.content_id,snapshot_id:p.references.hotspot.snapshot_id}:{})});
      const refs=result.box_ids||result.references;
      if(!refs||typeof refs!=="object"||Array.isArray(refs))throw Error("智能配齐未返回有效参考框");
      const missing=Object.fromEntries(Object.entries(refs).filter(([k])=>boxes.some(([box])=>box===k)&&!p.references[k]));
@@ -358,5 +387,12 @@
  }
  const normalizeProjectHash=()=>{if(location.hash.startsWith("#fusion?")){const id=new URLSearchParams(location.hash.split("?")[1]).get("project_id");if(id&&/^[a-f0-9]{32}$/.test(id))sessionStorage.setItem("open_original_project_id",id);location.replace("#fusion");}};
  window.addEventListener("hashchange",normalizeProjectHash);normalizeProjectHash();
+ document.addEventListener("original-project-created",e=>{
+   const id=e.detail?.project_id;
+   // A hash change from another module is handled by render after its data loads.
+   if(location.hash!=="#fusion"||S.page!=="localOps"||!document.querySelector(".original-view-switch")||!/^[a-f0-9]{32}$/.test(id||""))return;
+   sessionStorage.removeItem("open_original_project_id");
+   LocalOps.update({project_id:id,view:"projects",stage:"recipe"}).catch(err=>toast(err.message));
+ });
  define(["motionRef","fusion"],render,act);
 })();

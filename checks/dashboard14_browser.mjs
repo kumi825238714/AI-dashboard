@@ -9,7 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 
-const [originArg, accessFile, screenshotPath] = process.argv.slice(2);
+const args=process.argv.slice(2);
+const [originArg, accessFile, screenshotPath] = args[0]?.startsWith('--')
+  ? [process.env.DASHBOARD_URL,...args] : args;
 const opsTest=accessFile==='--ops-test';
 const readerOnly=accessFile==='--reader-only'||opsTest;
 if (!originArg || !accessFile) throw new Error('请提供本地看板地址，以及 --reader-only 或专用验收角色文件路径');
@@ -347,9 +349,22 @@ try {
     await until('展示全库候选',()=>run(()=>document.querySelector('#ref-results h2') && !document.querySelector('#ref-results').hasAttribute('aria-busy') && !document.querySelector('#ref-feedback').textContent));
     const count=await run(()=>document.querySelectorAll('.ref-result').length);
     if(count){
-      assert(await run(()=>[...document.querySelectorAll('.ref-result')].every(r=>
-        r.querySelector('.hot-video-links a')?.href.startsWith('https://')&&
-        r.querySelectorAll('[data-metric]').length===6&&r.querySelector('.ref-reason')?.textContent.length>4)));
+      const sources=await run(async()=>{
+        const response=await fetch('/api/references/search?q=',{headers:{'X-Local-Dashboard':'view'}});
+        if(!response.ok)throw Error('参考来源接口读取失败');
+        const data=await response.json(),cards=[...document.querySelectorAll('.ref-result')];
+        const invalid=cards.filter(card=>{
+          const id=card.querySelector('[data-video]')?.dataset.video,item=data.items.find(v=>v.content_id===id);
+          if(!item)return true;
+          const url=new URL(item.original_url),link=card.querySelector('.hot-video-links a');
+          // Retain original source URLs, including authorized legacy HTTP video links.
+          return !['http:','https:'].includes(url.protocol)||!!url.username||!!url.password||link?.href!==url.href||
+            link.target!=='_blank'||!link.rel.includes('noopener')||card.querySelectorAll('[data-metric]').length!==6||
+            !card.querySelector('.ref-reason')?.textContent.includes(item.reason||'暂无数据');
+        }).map(card=>card.querySelector('[data-video]')?.dataset.video);
+        return {ok:cards.length===data.items.length&&!invalid.length,invalid};
+      });
+      assert(sources.ok,'参考卡必须与来源接口逐条对应 '+JSON.stringify(sources));
       await click('.ref-result [data-ref="analysis"]');
       await ready('.ref-analysis[data-loaded="yes"]');
       assert(await run(()=>{

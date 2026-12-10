@@ -368,8 +368,12 @@ def main():
         raise ValueError("缺少原生草稿 ID")
     draft = json.loads((source / "draft_content.json").read_text(encoding="utf-8"))
     assets = source / "assets"
-    if not assets.is_dir() or assets.is_symlink() or (target / "assets").exists():
+    if not assets.is_dir() or assets.is_symlink() or (target / "assets").exists() or (target / "assets").is_symlink():
         raise ValueError("缺少素材目录，或目标已有素材；请使用新的空白草稿")
+    subtitle = source / "subtitles.srt"
+    destination_subtitle = target / "subtitles.srt"
+    if not subtitle.is_file() or subtitle.is_symlink() or destination_subtitle.exists() or destination_subtitle.is_symlink():
+        raise ValueError("字幕文件缺失、为符号链接或目标已有字幕；请使用新的空白草稿")
     for path in assets.rglob("*"):
         if path.is_symlink():
             raise ValueError("素材不能是符号链接")
@@ -391,7 +395,7 @@ def main():
         for path in [meta_file, *files]:
             archive.write(path, path.name)
     shutil.copytree(assets, target / "assets")
-    shutil.copy2(source / "subtitles.srt", target / "subtitles.srt")
+    shutil.copy2(subtitle, destination_subtitle)
     for name, data in (("draft_content.json", draft), ("draft_info.json", draft), ("draft_meta_info.json", meta)):
         staged = target / (".fusion-" + uuid.uuid4().hex + ".tmp")
         staged.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

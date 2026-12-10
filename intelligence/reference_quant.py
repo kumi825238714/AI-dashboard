@@ -370,8 +370,23 @@ def auto_fill(c, data, role):
     from . import reference_boxes as boxes
     if role not in ('editor','admin'):
         raise PermissionError('需要内容运营或管理员权限')
-    if not isinstance(data,dict) or set(data)-{'slots','content_id','snapshot_id','duration_seconds'}:
-        raise ValueError('请提交待补齐槽位、可选热点内容和目标时长')
+    if not isinstance(data,dict) or set(data)-{'project_id','slots','content_id','snapshot_id','duration_seconds'}:
+        raise ValueError('请提交项目、待补齐槽位、可选热点内容和目标时长')
+    data = dict(data)
+    if 'project_id' in data:
+        from .ops_fusion import _project
+        project = _project(c,data['project_id'])
+        refs = project.get('references') or {}
+        data.setdefault('duration_seconds',project['duration_seconds'])
+        hotspot = refs.get('hotspot') or {}
+        # A caller overriding the content must supply its own matching snapshot.
+        if 'content_id' not in data and hotspot.get('content_id'):
+            data['content_id'] = hotspot['content_id']
+            data.setdefault('snapshot_id',hotspot.get('snapshot_id'))
+        if 'slots' not in data:
+            data['slots'] = [key for key in boxes.BOXES if not refs.get(key)]
+            if not data['slots']:
+                return dict(filled=False,items={},box_ids={})
     slots = data.get('slots')
     if not isinstance(slots,list) or not 1<=len(slots)<=4 or any(not isinstance(k,str) or k not in boxes.BOXES for k in slots) or len(set(slots))!=len(slots):
         raise ValueError('请选择 1 至 4 个不重复的参考框')

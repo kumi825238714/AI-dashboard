@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ANCHOR = "checkpoint/pre-fusion-v2-20261210"
-EXPECTED = "470f3a6"
+EXPECTED = "a8658e797c8a1a48b40ac85ba9d88a6397f69d27"
 REPO = Path(__file__).resolve().parents[1]
 def primary_checkout():
     """Worktrees share the original workspace backup, not an empty child data folder."""
@@ -56,7 +56,7 @@ def status(repo=REPO, backup=BACKUP):
 def restore_code(repo=REPO, *, apply=False):
     report = status(repo)
     if not report["anchor_matches"]:
-        raise ValueError("回退锚点缺失或不是预期 470f3a6，未修改代码")
+        raise ValueError(f"回退锚点缺失或不是预期 {EXPECTED}，未修改代码")
     report.update(operation="restore-code", applied=False, plan="保存 HEAD 标签；未提交更改 stash（含未跟踪文件）；检出锚点 detached HEAD，忽略文件不删除")
     if not apply:
         return report

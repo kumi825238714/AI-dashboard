@@ -380,6 +380,15 @@ class FusionV2Test(unittest.TestCase):
             dry=subprocess.run(command,capture_output=True,text=True)
             self.assertEqual(dry.returncode,0,dry.stderr)
             self.assertFalse((target/"assets").exists())
+            outside=Path(work)/"keep.srt"
+            outside.write_text("existing user subtitle",encoding="utf-8")
+            (target/"subtitles.srt").symlink_to(outside)
+            rejected=subprocess.run(command+["--apply"],capture_output=True,text=True)
+            self.assertNotEqual(rejected.returncode,0)
+            self.assertEqual(outside.read_text(),"existing user subtitle")
+            self.assertFalse((target/"assets").exists())
+            self.assertFalse(list(target.glob("fusion-empty-backup-*.zip")))
+            (target/"subtitles.srt").unlink()
             applied=subprocess.run(command+["--apply"],capture_output=True,text=True)
             self.assertEqual(applied.returncode,0,applied.stderr)
             installed=json.loads((target/"draft_info.json").read_text())
@@ -419,6 +428,9 @@ class RollbackTest(unittest.TestCase):
     def test_status_and_hot_backup_restore_only_temporary_database(self):
         result=subprocess.run(["python3","-B",str(ROOT/"scripts/rollback_fusion_v2.py"),"--status"],capture_output=True,text=True,check=True)
         self.assertTrue(json.loads(result.stdout)["anchor_matches"])
+        dry=subprocess.run(["python3","-B",str(ROOT/"scripts/rollback_fusion_v2.py"),"--restore-code","--dry-run"],capture_output=True,text=True,check=True)
+        self.assertTrue(json.loads(dry.stdout)["anchor_matches"])
+        self.assertFalse(json.loads(dry.stdout)["applied"])
         with tempfile.TemporaryDirectory(dir="/tmp") as folder:
             root=Path(folder)
             for name,value in (("current.sqlite","current"),("backup.sqlite","old")):
