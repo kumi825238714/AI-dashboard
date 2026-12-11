@@ -1,0 +1,96 @@
+{
+  "skills": {
+    "ai-bti": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "0b07522c7ea32744c2cf0f8025f9838127b0bd38d9984e081803cf9b6a084ff3",
+      "skillPath": "skills/ai-bti/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "archival-fragments": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "90b84d27a309299e7b7a755e69aa7d5e79ca9820698b887d3d800601da00c902",
+      "skillPath": "skills/archival-fragments/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "archival-fragments-lite": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "d4b9a316d61096815a1beb6d771bb372d0a23eecfef4dba0764778e4a652037d",
+      "skillPath": "skills/archival-fragments-lite/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "claude-local-reset": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "e4f27beeb3638ec979c5265650eede46d4478e328b83a98fd60804773d11a902",
+      "skillPath": "skills/claude-local-reset/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "college-application": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "ac2c55d8274f3e52091c4e6f6645b2320837f368a841ce07910307ebfe7171a1",
+      "skillPath": "skills/college-application/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "macos-migration": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "23768ed2b4ff9fb75735c628491997cf434f5aa68c9aa9e9eba0bfebc138f586",
+      "skillPath": "skills/macos-migration/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-benchmark-breakdown": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "25aca9079fb8e1dfa22c05773181e4f525bca657bc3e98fa5bfa68217889a485",
+      "skillPath": "skills/yyl-benchmark-breakdown/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-disk-cleaner-cat": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "1a7f2d3b17aec02e0db0b6fb97de36ac1a453ae778f2c3208794459710091634",
+      "skillPath": "skills/yyl-disk-cleaner-cat/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-remotion-video": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "9162e82955df788311fbf463b75774e6d23596aa916435d4b4e6dda39867e6e8",
+      "skillPath": "skills/yyl-remotion-video/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-terrain-doc": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "b06deb1bf26dca4777275a212c7d407f1b8e31ee7d2380667ef9f1c5a1438d13",
+      "skillPath": "skills/yyl-terrain-doc/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-vertical-video": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "b61770476929b4fea055c6d7de75c4edc5beee8dc72b5add483f95db88882234",
+      "skillPath": "skills/yyl-vertical-video/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-video-prompt": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "406aa15a7346e0dbd631956f314628b26b1a0ad192015671efefadd4ea12d097",
+      "skillPath": "skills/yyl-video-prompt/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    },
+    "yyl-video-thumbnail": {
+      "commit": "85aeeec6855036d84126302742a1f63f05850e90",
+      "computedHash": "2c1b3769693d63491503f2e5ccb5a03f479e8d67b464f882f77149f14fa57224",
+      "skillPath": "skills/yyl-video-thumbnail/SKILL.md",
+      "source": "ttfake92-lab/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
