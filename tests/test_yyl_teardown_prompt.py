@@ -13,7 +13,7 @@ import wave
 from unittest.mock import patch
 
 from intelligence import (dashboard_workspace, materials, operations, production_courses,
-                          reference_quant, reference_schedule, reference_watch,
+                          reference_quant, reference_schedule, reference_watch, runtime_paths,
                           video_structures, yyl_prompt as prompt, yyl_teardown as teardown)
 from intelligence.store import day, pack, stamp
 from tests import test_dashboard_production as fixture
@@ -63,6 +63,38 @@ class TeardownTest(YYLBase):
         self.assertTrue(result["douyin_local_api"])
         self.assertEqual(process.call_args.kwargs["timeout"], 2)
         self.assertTrue(all(call.kwargs["timeout"] == 1.2 for call in fetch.call_args_list))
+
+    def test_whisper_discovery_precedence_and_executable_permissions(self):
+        user_bin = self.root / ".local/bin/whisper"
+        python_bin = self.root / "Library/Python/3.9/bin/whisper"
+        path_bin = self.root / "bin/whisper"
+        override = self.root / "custom/whisper"
+        for binary in (user_bin, python_bin, path_bin, override):
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            binary.chmod(0o755)
+        with patch.object(Path, "home", return_value=self.root), patch.dict(
+                os.environ, {"PATH": str(path_bin.parent), "INTEL_WHISPER": str(override)}):
+            self.assertEqual(runtime_paths.whisper_binary(), str(override))
+            override.chmod(0o644)
+            self.assertEqual(runtime_paths.whisper_binary(), str(path_bin))
+            path_bin.unlink()
+            self.assertEqual(runtime_paths.whisper_binary(), str(user_bin))
+            user_bin.unlink()
+            self.assertEqual(runtime_paths.whisper_binary(), str(python_bin))
+
+    def test_captured_frames_with_unavailable_transcript_request_only_text(self):
+        sheet = self.root / "sheet_001.jpg"
+        captured = dict(contact_sheet_path=str(sheet), transcript_status="unavailable",
+                        capture_notice=teardown.NEEDS_PASTE)
+        with patch.object(teardown, "_url_source", return_value=captured):
+            result = teardown.run_breakdown(self.db, self.project, dict(source_mode="url",
+                url="https://www.douyin.com/video/90001", provider="local_rules"), "editor", benchmarks_dir=self.root)
+        self.assertEqual(result["status"], "needs_paste")
+        self.assertEqual(result["captured"]["contact_sheet_path"], str(sheet))
+        self.assertIn("原片画面已提取", result["message"])
+        self.assertIn("Whisper", result["message"])
+        self.assertNotIn("暂未直接抓到原片", result["message"])
 
     def test_platform_granularity_and_domain_boundary(self):
         cases = [("https://www.douyin.com/video/123", "douyin", "single"),

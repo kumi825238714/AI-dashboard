@@ -25,6 +25,7 @@ from functools import lru_cache
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 from . import public_dns, materials, model, reference_codex, reference_file, reference_local, reference_quant
+from .runtime_paths import whisper_binary
 from .store import config, day, digest, pack, stamp
 
 PLATFORMS = {"douyin", "tiktok", "xiaohongshu", "bilibili", "youtube", "weixin", "web"}
@@ -265,7 +266,7 @@ def check_deps() -> dict:
         result["ffmpeg"] = bool(materials.ffmpeg())
     except (ValueError, OSError):
         result["ffmpeg"] = False
-    result["whisper"] = bool(shutil.which("whisper") or Path("/opt/homebrew/bin/whisper").is_file())
+    result["whisper"] = bool(whisper_binary())
     docker = shutil.which("docker")
     result.update(docker_cli=bool(docker), docker_running=False)
     if docker:
@@ -1107,7 +1108,7 @@ def _video_source(original, data, root, transcriber):
             silence = subprocess.run([ff, "-nostdin", "-hide_banner", "-i", str(wav), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, timeout=30, check=True)
             level = re.search(rb"max_volume:\s*(-?[\d.]+) dB", silence.stderr)
             silent = bool(level and float(level[1]) <= -60)
-            whisper = shutil.which("whisper") or ("/opt/homebrew/bin/whisper" if Path("/opt/homebrew/bin/whisper").is_file() else None)
+            whisper = whisper_binary()
             if silent:
                 transcript_status = "silent"
             elif transcriber:
@@ -1271,8 +1272,11 @@ def run_breakdown(store, project: dict, data: dict, role: str, *, transport=None
         source.update(full_transcript=pasted, transcript_status="provided")
         source.setdefault("evidence_level", "text_paste")
     if not source.get("full_transcript") or source.get("transcript_status") == "unavailable":
+        message = source.get("capture_notice") or NEEDS_PASTE
+        if source.get("contact_sheet_path") and source.get("transcript_status") == "unavailable":
+            message = "原片画面已提取，口播尚未转写。请粘贴视频文案或字幕，或检查本机 Whisper 后重试。"
         return dict(status="needs_paste", platform=source["platform"], granularity=source["granularity"], url=source.get("url"),
-                    message=source.get("capture_notice") or NEEDS_PASTE, captured={k: v for k, v in source.items() if k not in ("media_url",) and v is not None})
+                    message=message, captured={k: v for k, v in source.items() if k not in ("media_url",) and v is not None})
     source.setdefault("transcript_status", "provided")
     source.setdefault("evidence_level", "text_paste")
     source["title"] = source.get("title") or source["full_transcript"].splitlines()[0][:80] or "待命名拆解"
