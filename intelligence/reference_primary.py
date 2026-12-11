@@ -55,7 +55,7 @@ class Channel:
 
     def _check(self, client):
         if not self.client or not isinstance(client,str) or not client.isascii() or not secrets.compare_digest(client,self.client):
-            raise PermissionError("请在AI教培专用看板重新连接浏览器")
+            raise PermissionError("请在内容采集看板重新连接浏览器")
 
     def poll(self, client, timeout=15, *, preview=False, accept=None):
         with self.signal:
@@ -103,16 +103,16 @@ class Channel:
     def request(self, job, on_progress=None):
         with self.signal:
             if not self.online():
-                raise jobs.Blocked("AI教培专用未连接，请在对应 Chrome 账号中打开本机看板")
+                raise jobs.Blocked("内容采集未连接，请在对应 Chrome 账号中打开本机看板")
             if self.pending:
-                raise jobs.Blocked("AI教培专用正在观片或采集，请稍后再试")
+                raise jobs.Blocked("内容采集正在观片或采集，请稍后再试")
             self.pending={"job":job,"id":secrets.token_hex(16),"claimed":False}
             self.on_progress=on_progress
             self.signal.notify_all()
             try:
                 if not self.signal.wait_for(lambda:self.result is not None,job.get("max_seconds",0)+65):
                     self.last=None
-                    raise jobs.Blocked("AI教培专用网页未按时返回，已保留原有数据")
+                    raise jobs.Blocked("内容采集网页未按时返回，已保留原有数据")
                 return self.result
             finally:
                 self.pending=self.result=self.on_progress=None
@@ -141,7 +141,7 @@ def handle(store,path,data,role):
         fingerprint=data.get("fingerprint")
         if data.get("primary") is True:
             if set(data)!={"primary","fingerprint"} or not isinstance(fingerprint,str) or not re.fullmatch("[0-9a-f]{64}",fingerprint):
-                raise ValueError("请使用 AI教培专用 窗口提供的配对指纹")
+                raise ValueError("请使用 内容采集 窗口提供的配对指纹")
         elif data!={"primary":False} or type(data["primary"]) is not bool:
             raise ValueError("请选择已配对账号或独立窗口")
         with store.tx() as c:

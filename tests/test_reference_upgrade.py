@@ -15,7 +15,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from intelligence import (dataxapi, jobs, materials, reference_codex, reference_listen,
-                          reference_file, reference_search, reference_watch, service, store)
+                          reference_file, reference_local, reference_search, reference_watch, service, store)
 from tests.test_reference_vision import transport, images
 from intelligence.reference_vision import analyze as analyze_real
 
@@ -43,6 +43,55 @@ class ReferenceUpgradeTest(unittest.TestCase):
                       headers={'Content-Type':'application/json','Authorization':'Bearer '+self.keys[role],**(headers or {})})
         with urlopen(req,timeout=60) as response:
             return json.load(response)
+
+    def test_profile_directory_requires_one_exact_real_directory(self):
+        state = self.folder / "Local State"
+        (self.folder / "Profile 1").mkdir()
+        (self.folder / "Profile 2").mkdir()
+        (self.folder / "Profile 10000").mkdir()
+        (self.folder / "Profile 3").symlink_to(self.folder / "Profile 2", target_is_directory=True)
+        with patch.dict(os.environ, {"REFERENCE_CHROME_LOCAL_STATE": str(state)}):
+            for key, name, expected in [
+                ("Profile 2", "内容采集", "Profile 2"), ("Profile 2", "内容采集 ", None),
+                ("Profile 2", "Subs", None), ("Profile 10000", "内容采集", None),
+                ("../Profile 2", "内容采集", None), ("Profile 3", "内容采集", None),
+                ("Profile 4", "内容采集", None),
+            ]:
+                with self.subTest(key=key, name=name):
+                    cache = {"Profile 1": {"name": "Subs", "user_name": "private@example.test"},
+                             key: {"name": name}}
+                    state.write_text(json.dumps({"profile": {"info_cache": cache}}))
+                    self.assertEqual(reference_local.profile_directory(), expected)
+                    browser = self.call("status")["browser"]
+                    self.assertEqual(browser["profile_name"], "内容采集")
+                    self.assertIs(browser["profile_installed"], expected is not None)
+                    self.assertNotIn("Subs", str(browser))
+                    self.assertNotIn("private@example.test", str(browser))
+            state.write_text("{")
+            self.assertIsNone(reference_local.profile_directory())
+
+    def test_open_profile_http_only_local_operators_fixed_launch(self):
+        with patch.object(reference_local, "profile_directory", return_value="Profile 2") as profile, \
+                patch.object(reference_local.sys, "platform", "darwin"), \
+                patch.object(reference_local.subprocess, "run") as launch:
+            for role in ("admin", "editor"):
+                self.call("open-profile", {}, role)
+                self.assertEqual(launch.call_args.args[0], [
+                    "/usr/bin/open", "-n", "-a", "Google Chrome", "--args",
+                    "--profile-directory=Profile 2", self.origin + "/#videoSearch"])
+            launch.reset_mock()
+            for role, body, headers, code in [
+                ("viewer", {}, {}, 403), ("editor", {}, {"X-Forwarded-For": "127.0.0.1"}, 403),
+                ("admin", {"target": "https://example.com"}, {}, 400),
+            ]:
+                with self.assertRaises(HTTPError) as error:
+                    self.call("open-profile", body, role, headers)
+                self.assertEqual(error.exception.code, code)
+            profile.return_value = None
+            with self.assertRaises(HTTPError) as error:
+                self.call("open-profile", {})
+            self.assertEqual(error.exception.code, 400)
+            launch.assert_not_called()
 
     def seed(self):
         rows = [dict(bvid=f'BV{i:010d}',title=t,duration=2.2,

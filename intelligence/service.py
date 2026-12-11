@@ -383,7 +383,16 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("BEGIN")
                     result=reference_schedule.read(c,endpoint,parse_qs(parts.query,keep_blank_values=True))
             elif method=="POST" and not parts.query:
-                result=reference_schedule.write(self.server.store,endpoint,data,role)
+                if endpoint == "open-profile":
+                    if (role not in ("editor", "admin") or self.server.server_address[0] != "127.0.0.1"
+                            or self.client_address[0] != "127.0.0.1"):
+                        raise PermissionError("仅限本机编辑或管理员打开 Chrome 窗口")
+                    if data:
+                        raise ValueError("打开个人资料无需参数")
+                    from . import reference_local
+                    result = reference_local.open_profile(self.server.server_port)
+                else:
+                    result=reference_schedule.write(self.server.store,endpoint,data,role)
                 if endpoint in ('next','progress'):  # Presentation heartbeats are not business events.
                     return self.send(200,result)
                 with self.server.store.tx() as c:

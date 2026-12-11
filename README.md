@@ -272,7 +272,7 @@ python3 -B app.py --db data/module-14/workspace/intelligence.sqlite serve --no-w
 
 ### 连接本机 Chrome
 
-- 此工作区使用「AI教培专用」Chrome 个人资料。首次配置时仅在该窗口加载项目的 `chrome-reference` 文件夹，打开 `http://127.0.0.1:18746/#videoSearch`，管理员在「绑定『AI教培专用』账号」里核对配对指纹并确认绑定。只有该资料中的扩展能领取和回传网页任务。请保留该窗口的看板标签页，完成配对后可使用只读身份。服务重启后扩展自动重连，浏览器关闭、网络断开或标签页休眠时本轮可能受限，不会转用 Subs。浏览器不会收到模型密钥。
+- 此工作区使用「内容采集」Chrome 个人资料。在浏览器设置中点击「打开『内容采集』Chrome 窗口」。首次配置时仅在该窗口加载项目的 `chrome-reference` 文件夹，打开 `http://127.0.0.1:18746/#videoSearch`，管理员在「绑定『内容采集』账号」里核对配对指纹并确认绑定。只有该资料中的扩展能领取和回传网页任务。请保留该窗口的看板标签页，完成配对后可使用只读身份。服务重启后扩展自动重连，浏览器关闭、网络断开或标签页休眠时本轮可能受限，不会转用 Subs。浏览器不会收到模型密钥。
 - 扩展只操作看板新建的三站任务标签页，不读取 Cookie、密码或个人浏览历史。专属随机凭据存在该 Chrome 资料的扩展本地存储中，服务端只保存 SHA-256 指纹。凭据仅适用于任务领取与回传，不授予管理、修改开关、审批模型或读取看板其他数据的权限。扩展重装后指纹会改变，必须重新绑定。
 - 未绑定的全新工作区可用独立 Chrome 目录，首次点「打开登录」在各平台登录，需本机 Chrome 与支持内置 Web API 的 Node.js。两个浏览器目录的登录状态相互独立。已绑定的工作区只有管理员主动解绑才会切回独立窗口。
 - 运营或管理员可更改每小时搜集需求和开关。定时搜集覆盖三站，关闭时仍可手动搜集。开启或更换主题后在下次调度检查时执行。同主题的全平台手动搜集重置一小时间隔。常规服务默认有调度，使用 `--no-worker` 时需同时传入 `--reference-worker`。全新库默认关闭。服务关闭或设备休眠时暂停，恢复后至多执行一次到期任务。搜集不触发模型、不走三站数据 API，不提交敏感查询。
@@ -309,6 +309,7 @@ python3 -B .agents/skills/video-reference-search/scripts/find.py '近期热门�
 | `GET /api/references/search?q=…&platform=…` | 省略 q 使用定时需求，显式空值查询全库。watched=1 查观片记录，work 指定作品 |
 | `GET /api/references/analysis/{content_id}` | 当前快照的观看状态和分段证据，成功前 dimensions 为空。本机听音成功后可读取 vision.local_sound |
 | `POST /api/references/sound` | 仅本机编辑或管理员提交 content_id、snapshot_id、watch_id、same_edition、extension 和 file。仅接受文件内容，拒绝路径和远端链接 |
+| `POST /api/references/open-profile` | 本机编辑或管理员打开「内容采集」看板窗口，请求体为 `{}` |
 | `GET /api/references/status` | 三站结果、开关、下次运行、浏览器状态、模型就绪状态与可用次数 |
 | `POST /api/references/open`、`collect`、`settings` | 运营或管理员打开指定官网、立即搜集或设置定时需求 |
 | `POST /api/references/browser`、`next`、`reply` | 管理员选择浏览器。扩展以专属凭据领取及交回单次任务 |

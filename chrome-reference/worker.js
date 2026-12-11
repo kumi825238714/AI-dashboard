@@ -27,7 +27,7 @@ export async function run({platform,action,query,url,step,max_seconds},onProgres
   try{
     await chrome.tabs.update(tabId,{muted:true});
     await chrome.tabs.update(tabId,{url:target});
-    if(keep)return {state:"success",message:"已在AI教培专用窗口打开官网，请核对登录状态。"};
+    if(keep)return {state:"success",message:"已在内容采集窗口打开官网，请核对登录状态。"};
     const found=new Map();
     for(let i=0;i<30;i++){
       await pause(750);
@@ -47,13 +47,13 @@ export async function run({platform,action,query,url,step,max_seconds},onProgres
       }
       if(!where[1].startsWith(platform==="douyin"?"/search/":platform==="xiaohongshu"?"/search_result":"/all"))continue;
       const view=await execute(cards,[platform,20]);
-      if(view.blocked)return blocked("请在AI教培专用核对平台登录和网页验证");
+      if(view.blocked)return blocked("请在内容采集核对平台登录和网页验证");
       for(const item of view.items)found.set(item.external_id,item);
       if(found.size>=20||found.size&&i>=13)break;
       if(i>=3&&i%3===0)await execute(()=>window.scrollBy(0,innerHeight*.75));
     }
-    if(!found.size)return blocked("AI教培专用未找到对应视频，请检查平台登录、链接或网页限制");
-    return {state:"success",source_url:target,items:[...found.values()].slice(0,20),message:"AI教培专用搜索页已读取"};
+    if(!found.size)return blocked("内容采集未找到对应视频，请检查平台登录、链接或网页限制");
+    return {state:"success",source_url:target,items:[...found.values()].slice(0,20),message:"内容采集搜索页已读取"};
   }finally{
     if(!keep)await chrome.tabs.remove(tabId).catch(()=>{});
   }
@@ -61,6 +61,6 @@ export async function run({platform,action,query,url,step,max_seconds},onProgres
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id||sender.origin!=="http://127.0.0.1:18746"||sender.frameId!==0)return false;
   const progress=sender.tab?.id&&typeof message.id==="string"?tick=>chrome.tabs.sendMessage(sender.tab.id,{type:"reference-progress",id:message.id,progress:tick}):null;
-  run(message.job,progress).then(respond,()=>respond(blocked("无法核实AI教培专用页面或画面，未使用其他账号。")));
+  run(message.job,progress).then(respond,()=>respond(blocked("无法核实内容采集页面或画面，未使用其他账号。")));
   return true;
 });

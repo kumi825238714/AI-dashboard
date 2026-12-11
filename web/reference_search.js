@@ -58,9 +58,9 @@ function layout(){
     <div class="ref-monitor" id="ref-monitor">
       ${canWrite()?button("collect","立即采集",'disabled'):""}
       <div id="ref-browser"></div>
-      ${admin()?`<details class="ref-profile"><summary>绑定「AI教培专用」账号</summary>
-        <p>首次使用请在AI教培专用加载项目的 chrome-reference 扩展，再刷新本页。它只操作看板新建的三站标签页。管理员配对一次后可切回只读，需保持此账号的看板标签页打开。</p>
-        <div class="ref-line">${button("connect-main","绑定当前账号为 AI教培专用")}${button("dedicated","解绑并使用独立窗口")}</div>
+      ${admin()?`<details class="ref-profile"><summary>绑定「内容采集」账号</summary>
+        <p>首次使用请在「内容采集」窗口加载项目的 chrome-reference 扩展，再刷新本页。它只操作看板新建的三站标签页。管理员配对一次后可切回只读，需保持此账号的看板标签页打开。</p>
+        <div class="ref-line">${button("connect-main","绑定当前窗口为「内容采集」")}${button("dedicated","解绑并使用独立窗口")}</div>
         <div id="ref-profile-note" role="status"></div>
       </details>`:""}
       <div id="ref-open-note" role="status" class="ref-message"></div>
@@ -89,16 +89,18 @@ function layout(){
 function paintSources(s,d){
   const browser=d.browser||{},providers=d.providers||[];
   s.find("#ref-settings-summary").textContent="· "+[d.local_video?"FFmpeg 已就绪":"本机视频待检查",providers.some(p=>p.configured)?"视觉模型已就绪":"视觉模型待配置"].join(" / ");
+  const ready=document.documentElement.dataset.referenceExtension==="ready";
   const main=s.find('[data-ref="connect-main"]');
   if(main){
-    const ready=document.documentElement.dataset.referenceExtension==="ready";
-    main.disabled=!ready||d.running;
+    main.disabled=!browser.profile_installed||!ready||d.running;
     s.find('[data-ref="dedicated"]').disabled=!browser.primary||d.running;
     s.find("#ref-profile-note").textContent=!ready?"未检测到本机看板扩展。":document.documentElement.dataset.referenceNotice||"已检测到本机看板扩展。";
   }
   const statuses={idle:"待检查",success:"采集成功",partial:"部分可用",blocked:"需处理",failed:"采集失败",running:"采集中",login_required:"待登录"};
-  s.find("#ref-browser").innerHTML=`<div class="ref-line"><strong>本机 Chrome · ${browser.primary?"AI教培专用":"独立窗口"}</strong>
+  s.find("#ref-browser").innerHTML=`<div class="ref-line"><strong>本机 Chrome · ${browser.primary?"内容采集":"独立窗口"}</strong>
     <span class="ref-muted">${esc(browser.message||"首次使用请在专用浏览器窗口完成登录。")}</span></div>
+    ${canWrite()?button("open-profile","打开『内容采集』Chrome 窗口",browser.profile_installed&&!s.opening?"":"disabled"):""}
+    ${!browser.profile_installed?'<p>本机未检测到名为「内容采集」的 Chrome 个人资料，请在 Chrome 设置中核对名称。</p>':!ready||!browser.primary||!browser.available?'<p>请在「内容采集」窗口打开 chrome://extensions，启用开发者模式并加载已解压的扩展 <code>/Users/wang/Desktop/AI数据看板/chrome-reference</code>。刷新此看板后由管理员核对指纹并绑定，保持标签页打开。</p>':""}
     ${document.documentElement.dataset.referenceFingerprint?`<details class="ref-profile"><summary>当前窗口的配对指纹 · ${esc(document.documentElement.dataset.referenceFingerprint.slice(0,12))}</summary><code class="ref-fingerprint">${esc(document.documentElement.dataset.referenceFingerprint)}</code></details>`:""}
     <div class="ref-sites">${Object.entries(platforms).map(([id,label])=>{
       const info=browser.platforms?.find(p=>p.id===id)||{};
@@ -181,14 +183,17 @@ async function changeCollection(s,action){
     if(active(s)){s.posting=false;paintStatus(s);planPoll(s);}
   }
 }
-async function openSite(s,platform){
-  if(!canWrite()||s.opening||!s.status?.browser?.available||!Object.hasOwn(platforms,platform))return;
+async function openBrowser(s,platform){
+  const profile=platform===undefined;
+  const browser=s.status?.browser;
+  const available=profile?browser?.profile_installed:browser?.available&&Object.hasOwn(platforms,platform);
+  if(!canWrite()||s.opening||!available)return;
   const note=s.find("#ref-open-note");
   s.opening=true;paintStatus(s);note.innerHTML=ProgressUI.loading("打开本机 Chrome");
   try{
-    const d=await api("references/open","POST",{platform});
+    const d=profile?await api("references/open-profile","POST",{}):await api("references/open","POST",{platform});
     if(active(s))note.textContent=d.message||"请在新打开的窗口中完成登录，返回看板后点击立即采集。";
-  }catch(e){if(active(s))note.textContent="无法打开登录页 · "+e.message;}
+  }catch(e){if(active(s))note.textContent="无法打开浏览器 · "+e.message;}
   finally{if(active(s)){s.opening=false;paintStatus(s);}}
 }
 async function saveCredential(s,remove){
@@ -825,10 +830,10 @@ function bind(s){
     if(action==="collect")resetView();
     if(action==="example"){resetView();s.input.value=examples[b.dataset.index][1];s.input.oninput();search(s);}
     if(action==="refresh")refresh(s);
-    if(action==="open")openSite(s,b.dataset.platform);
+    if(action==="open"||action==="open-profile")openBrowser(s,b.dataset.platform);
     if(action==="connect-main"&&admin()){
       const fingerprint=document.documentElement.dataset.referenceFingerprint;
-      if(fingerprint&&confirm("确认当前 Chrome 窗口为 AI教培专用？绑定后仅此账号接收网页任务。")){
+      if(fingerprint&&confirm("确认当前 Chrome 个人资料为「内容采集」？绑定后仅此账号接收网页任务。")){
         api("references/browser","POST",{primary:true,fingerprint}).then(()=>readStatus(s)).catch(e=>toast(e.message));
       }
     }

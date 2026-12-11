@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -33,6 +34,42 @@ SCRIPT = Path(__file__).with_name("reference_browser.mjs")
 _bridges = {}
 _guard = threading.Lock()
 
+
+
+PROFILE_NAME = "内容采集"
+
+
+def profile_directory():
+    state = Path(os.environ.get("REFERENCE_CHROME_LOCAL_STATE",
+                                Path.home() / "Library/Application Support/Google/Chrome/Local State"))
+    try:
+        cache = json.loads(state.read_text(encoding="utf-8"))["profile"]["info_cache"]
+        if not isinstance(cache, dict):
+            return None
+        matches = [key for key, info in cache.items()
+                   if isinstance(info, dict) and info.get("name") == PROFILE_NAME]
+        if len(matches) == 1 and re.fullmatch(r"Default|Profile [0-9]{1,4}", matches[0]):
+            if stat.S_ISDIR((state.parent / matches[0]).lstat().st_mode):
+                return matches[0]
+    except (KeyError, OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def open_profile(port):
+    directory = profile_directory()
+    if not directory:
+        raise ValueError("未找到「内容采集」Chrome 个人资料，请检查本机 Chrome 设置")
+    if sys.platform != "darwin":
+        raise ValueError("仅支持在 macOS 上打开本机 Chrome 窗口")
+    # LaunchServices needs -n to pass startup arguments when Chrome is already running.
+    try:
+        subprocess.run(["/usr/bin/open", "-n", "-a", "Google Chrome", "--args",
+                        f"--profile-directory={directory}", f"http://127.0.0.1:{port}/#videoSearch"],
+                       check=True, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("无法打开「内容采集」窗口，请检查 Google Chrome 是否已安装") from exc
+    return {"message": "已请求在「内容采集」窗口打开本机看板"}
 
 
 def root(c):
@@ -186,12 +223,13 @@ def status(c):
         last = c.execute("SELECT state,message,at,count FROM reference_page WHERE platform=? ORDER BY run_id DESC LIMIT 1",(pid,)).fetchone()
         platforms.append(dict(id=pid,label=label,**(dict(last) if last else
                          dict(state="idle",message="尚未网页搜集，请先在专用 Chrome 窗口登录"))))
+    profile = {"profile_name": PROFILE_NAME, "profile_installed": profile_directory() is not None}
     if reference_primary.selected(c):
         connected=reference_primary.channel(root(c)).online()
-        return {"primary":True,"available":connected,"platforms":platforms,
-                "message":"当前使用AI教培专用，请保持本机看板标签页打开" if connected else "请在AI教培专用窗口连接扩展，断开时不会切换其他账号"}
+        return {**profile,"primary":True,"available":connected,"platforms":platforms,
+                "message":"当前使用内容采集，请保持本机看板标签页打开" if connected else "请在内容采集窗口连接扩展，断开时不会切换其他账号"}
     available=bool(_node() and SCRIPT.is_file())
-    return {"available":available,"message":"首次使用请在看板专用 Chrome 登录各平台，后续复用登录状态" if available else
+    return {**profile,"available":available,"message":"首次使用请在看板专用 Chrome 登录各平台，后续复用登录状态" if available else
             "本机需要 Node.js 和 Chrome","platforms":platforms}
 
 

@@ -33,7 +33,7 @@
     try{
       const {offer}=await post("next",{preview:true});
       if(!chrome.runtime?.id)return;
-      notice("已连接 AI教培专用，请保留此看板标签页。");
+      notice("已连接 内容采集，请保留此看板标签页。");
       if(!offer)continue;
       const {id,job}=await post("next",{accept:offer});
       if(!id)continue;
