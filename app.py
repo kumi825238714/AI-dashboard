@@ -32,7 +32,8 @@ def queue_loop(store, event, *, schedule=True):
 
 def main():
     p=argparse.ArgumentParser(description="AI 教培热点情报总控")
-    p.add_argument("--db",default=str(ROOT/"data"/"intelligence.sqlite"))
+    workspace_db = ROOT / "data/module-14/workspace/intelligence.sqlite"
+    p.add_argument("--db", default=str(workspace_db if workspace_db.is_file() else ROOT / "data/intelligence.sqlite"))
     sub=p.add_subparsers(dest="command",required=True)
     public=sub.add_parser("export-public",help="从数据库生成仅含公开展示文件的压缩包")
     public.add_argument("--archive",required=True,help="输出 .tar.gz 路径")

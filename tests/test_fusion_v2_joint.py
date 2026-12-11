@@ -1,12 +1,12 @@
 """A → B acceptance: isolated fixtures, injected model transport, real Chrome/TTS/FFmpeg."""
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import unittest
 import zipfile
 from unittest.mock import patch
 
+from intelligence.runtime_paths import node_binary
 from intelligence import fusion_media, jobs, ops_fusion, reference_codex, reference_quant, reference_watch, store
 from tests import test_reference_quant_pool as pool, test_fusion_v2_director as director
 from tests.test_reference_vision import transport
@@ -50,9 +50,9 @@ class FusionJointTest(unittest.TestCase):
             return director.response(dict(shots=[director.shot(1,0,3000),director.shot(2,3000,10000),
                 director.shot(3,10000,15000)],quality_check=director.QUALITY))
 
-        node=shutil.which('node')
+        node=node_binary()
         chrome=Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-        module=Path('/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')
+        module=Path.home() / '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'
         self.assertTrue(node and chrome.is_file() and module.is_dir(),'联合验收需要真实 Chrome 和 Playwright')
         self.assertTrue(fusion_media.voices(),'联合验收需要本机中文 TTS')
         script=fixture.directory/'joint.cjs'

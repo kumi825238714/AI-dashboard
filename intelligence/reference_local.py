@@ -3,7 +3,6 @@ import atexit
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -11,6 +10,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .runtime_paths import node_binary as _node
 from . import ai_scope, hotspot_video, jobs, reference_search, reference_primary
 from .store import config, pack, reserve, stamp, uid
 
@@ -33,11 +33,6 @@ SCRIPT = Path(__file__).with_name("reference_browser.mjs")
 _bridges = {}
 _guard = threading.Lock()
 
-
-def _node():
-    binary = shutil.which("node")
-    bundled = Path("/Applications/ChatGPT.app/Contents/Resources/node")
-    return binary or (str(bundled) if bundled.is_file() else None)
 
 
 def root(c):

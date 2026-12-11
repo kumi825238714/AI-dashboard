@@ -1,5 +1,3 @@
-import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -24,7 +22,7 @@ class MaterialTests(unittest.TestCase):
         jobs.run_one(self.store)
 
     def test_authorized_opening_and_idempotent_evidence(self):
-        ffmpeg = os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+        ffmpeg = materials.find_ffmpeg()
         if not ffmpeg:
             self.skipTest("需要 FFmpeg")
         url = "https://www.douyin.com/video/123"
@@ -54,7 +52,7 @@ class MaterialTests(unittest.TestCase):
             self.assertEqual(con.execute("select count(*) from material_analysis").fetchone()[0], 1)
 
     def test_image_and_video_notes_use_separate_observations(self):
-        ffmpeg = os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+        ffmpeg = materials.find_ffmpeg()
         if not ffmpeg:
             self.skipTest("需要 FFmpeg")
         nid = "0123456789abcdef00000000"

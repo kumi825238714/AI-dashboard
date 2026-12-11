@@ -26,6 +26,9 @@ from intelligence.store import Store, pack, stamp
 from tests import test_dashboard_production as fixture
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 class Step2DirectorUnitTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="yyl-step2-unit-", dir="/tmp")
@@ -151,7 +154,7 @@ class Step2DirectorUnitTest(unittest.TestCase):
         assets_dir = arch_dir / "assets-2026-12-10-demo"
         assets_dir.mkdir(parents=True)
         (assets_dir / "contact-sheet.jpg").write_bytes(self.sheet.read_bytes())
-        sample_md = Path("/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md").read_text(encoding="utf-8")
+        sample_md = (ROOT / "benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md").read_text(encoding="utf-8")
         (arch_dir / "2026-12-10-demo.md").write_text(sample_md, encoding="utf-8")
 
         # Seed a saved video_structure_report in SQLite
@@ -370,7 +373,7 @@ class Step2DirectorBrowserTest(unittest.TestCase):
                  "-frames:v", "1", str(assets_dir / "contact-sheet.jpg")],
                 check=True, capture_output=True, timeout=15,
             )
-            sample_md = Path("/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md").read_text(encoding="utf-8")
+            sample_md = (ROOT / "benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md").read_text(encoding="utf-8")
             (arch_dir / "2026-12-10-pet.md").write_text(sample_md, encoding="utf-8")
 
             fx = fixture.ProductionTest()

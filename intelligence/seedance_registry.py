@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
-from .materials import VIDEO_LIMIT, local_evidence
+from .materials import VIDEO_LIMIT, find_ffmpeg, local_evidence
 from .store import pack
 
 SCHEMA = (
@@ -258,7 +258,7 @@ def _kind(path):
 
 def _decode_media(path, kind):
     """Verify a decodable image or measure up to 30 seconds of actual decoded picture/sound."""
-    binary=os.environ.get('INTEL_FFMPEG') or shutil.which('ffmpeg')
+    binary=find_ffmpeg()
     if not binary and kind=='image' and shutil.which('sips'):
         with tempfile.TemporaryDirectory() as folder:
             output=Path(folder)/'decoded.bmp'

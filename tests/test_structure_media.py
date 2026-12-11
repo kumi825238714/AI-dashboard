@@ -1,18 +1,16 @@
 from pathlib import Path
 import json
-import os
-import shutil
 import subprocess
 import tempfile
 import unittest
 
-from intelligence import structure_media, jobs
+from intelligence import materials, structure_media, jobs
 from intelligence.store import Store, stamp
 
 
 class WholeFileEvidence(unittest.TestCase):
     def test_full_length_binding_scope_replay_and_mismatched_clip(self):
-        ffmpeg=os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+        ffmpeg=materials.find_ffmpeg()
         if not ffmpeg:
             self.skipTest("需要 FFmpeg")
         with tempfile.TemporaryDirectory() as folder:

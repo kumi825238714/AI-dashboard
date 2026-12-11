@@ -9,14 +9,13 @@ import sqlite3
 import struct
 import zlib
 import subprocess
-import shutil
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from intelligence import seedance_prompts as director, seedance_registry as registry
+from intelligence import materials, seedance_prompts as director, seedance_registry as registry
 
 MODEL='unit-test-only-seedance'
 KEY='unit-test-secret-value-for-signing-not-a-real-service'
@@ -190,7 +189,7 @@ class SeedanceTests(unittest.TestCase):
         self.assertEqual(pkg['segments'][1]['production_method'],'postproduction')
 
     def test_screen_recording_decode_and_duration(self):
-        binary=os.environ.get('INTEL_FFMPEG') or shutil.which('ffmpeg')
+        binary=materials.find_ffmpeg()
         p=self.dir/'真实录屏.mp4'
         p.write_bytes(b'\x00\x00\x00\x18ftypisom'+b'\0'*20)
         with self.assertRaises(ValueError):

@@ -361,7 +361,7 @@ class PromptTest(YYLBase):
         text = re.sub(r"## 段1：", "片段一：", text)
         self.assertTrue(prompt.validate_prompts(text)["valid"])
         movie = self.generate(gear="cinematic", tone="cinema")["full_markdown"]
-        script = Path("/Users/kumi/.gemini/config/skills/yyl-video-prompt/scripts/prompt_builder.py")
+        script = teardown.skill_root("yyl-video-prompt") / "scripts/prompt_builder.py"
         if script.exists():
             spec = importlib.util.spec_from_file_location("installed_prompt_builder", script)
             module = importlib.util.module_from_spec(spec)

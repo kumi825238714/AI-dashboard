@@ -17,6 +17,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from intelligence.runtime_paths import node_binary
 from intelligence import fusion_director as director, fusion_media as media, ops_fusion, service, store, model
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -406,9 +407,9 @@ class FusionV2Test(unittest.TestCase):
             self.assertEqual((target/"draft_info.json").read_bytes(),before)
 
     def browser_check(self,p):
-        node=shutil.which("node")
+        node=node_binary()
         chrome=Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-        module=Path("/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright")
+        module=Path.home() / ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright"
         if not node or not chrome.is_file() or not module.is_dir():
             self.skipTest("真实 Chrome / Playwright 未安装")
         script=self.root/"browser.cjs"

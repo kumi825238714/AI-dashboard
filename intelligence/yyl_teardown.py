@@ -24,7 +24,7 @@ from html.parser import HTMLParser
 from functools import lru_cache
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
-from . import materials, model, reference_codex, reference_file, reference_quant
+from . import public_dns, materials, model, reference_codex, reference_file, reference_local, reference_quant
 from .store import config, day, digest, pack, stamp
 
 PLATFORMS = {"douyin", "tiktok", "xiaohongshu", "bilibili", "youtube", "weixin", "web"}
@@ -39,7 +39,7 @@ DOWNLOAD_LIMIT = 120 * 1024 * 1024
 
 def skill_root(name):
     """Installed skill is the source of truth; never silently substitute a summary."""
-    candidates = [Path.home() / '.agents/skills' / name, Path.home() / '.gemini/config/skills' / name]
+    candidates = [_ROOT / '.agents/skills' / name, Path.home() / '.agents/skills' / name, Path.home() / '.gemini/config/skills' / name]
     return next((p for p in candidates if (p / 'SKILL.md').is_file()), candidates[0])
 
 
@@ -74,7 +74,7 @@ def agy_executable():
     return shutil.which('agy') or (str(local) if local.is_file() and os.access(local, os.X_OK) else None)
 
 
-def model_route(data):
+def model_route(data, credentials=None):
     """Resolve one channel before reserving cost; never retry a submitted request."""
     from . import reference_vision
     options = model_options(data)
@@ -94,14 +94,14 @@ def model_route(data):
             route.update(channel='api', model=os.environ.get('YYL_OPENAI_API_MODEL', 'gpt-6.2'))
     elif provider in ('kimi', 'deepseek'):
         name = ('kimi-k3.1-pro-highspeed' if speed == 'fast' else 'kimi-k3.1-pro') if provider == 'kimi' else reference_vision._model(provider)
-        route.update(model=name, channel='api', key=reference_vision._secret(provider, None), endpoint=reference_vision._ENDPOINTS[provider][1])
+        route.update(model=name, channel='api', key=reference_vision._secret(provider, credentials), endpoint=reference_vision._ENDPOINTS[provider][1])
     return route
 
 
-def providers():
+def providers(credentials=None):
     return [dict(id=provider, label=label, model=route['model'], configured=bool(route['subscription'] or route['key']), default=provider == 'gemini')
             for provider, label in (('gemini', 'Gemini（主用）'), ('chatgpt', 'ChatGPT'), ('kimi', 'Kimi'), ('deepseek', 'DeepSeek'))
-            for route in [model_route({'provider': provider})]]
+            for route in [model_route({'provider': provider}, credentials)]]
 
 
 def _role(role):
@@ -217,12 +217,14 @@ def identify_url(url: str) -> dict:
 
 
 class _HTTPS(http.client.HTTPSConnection):
-    def __init__(self, hostname, ip, port, timeout):
+    def __init__(self, hostname, ip, port, timeout, proxy=None):
         super().__init__(hostname, port=port, timeout=timeout, context=ssl.create_default_context())
+        self.proxy = proxy
         self.ip = ip
 
     def connect(self):
-        raw = socket.create_connection((self.ip, self.port), self.timeout)
+        raw = (public_dns.connect_proxy(self.proxy, self.ip, self.port, self.timeout) if self.proxy else
+               socket.create_connection((self.ip, self.port), self.timeout))
         try:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
         except BaseException:
@@ -231,17 +233,17 @@ class _HTTPS(http.client.HTTPSConnection):
 
 
 def _fetch(url, *, local=False, body=None, timeout=5, limit=2000000, headers=None):
-    """No proxies or redirects; DNS is checked once and the connection is pinned."""
+    """Pin the destination address and return only a direct, bounded response."""
     u = _url_parts(url, local)
     host = u.hostname.encode("idna").decode("ascii")
     port = u.port or (443 if u.scheme == "https" else 80)
-    addresses = list(dict.fromkeys(r[4][0] for r in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
-    if not addresses or any(not (ipaddress.ip_address(ip).is_loopback if local else ipaddress.ip_address(ip).is_global)
-                            for ip in addresses):
-        raise ValueError("来源地址解析到非公开网络")
-    connection = (_HTTPS(host, addresses[0], port, timeout) if u.scheme == "https" else
+    addresses = public_dns.addresses(host, port, local=local, timeout=timeout)
+    proxy = None if local else public_dns.outbound_proxy(u.scheme)
+    connection = (_HTTPS(host, addresses[0], port, timeout, proxy) if u.scheme == "https" else
                   http.client.HTTPConnection(addresses[0], port, timeout=timeout))
     try:
+        if proxy and u.scheme == "http":
+            connection.sock = public_dns.connect_proxy(proxy, addresses[0], port, timeout)
         payload = pack(body).encode() if body is not None else None
         connection.request("POST" if body is not None else "GET", urlunsplit(("", "", u.path or "/", u.query, "")),
                            payload, {"Host": u.netloc, "User-Agent": "YYL-Evidence/1.0", "Accept-Encoding": "identity",
@@ -378,7 +380,8 @@ def _run_native_gemini(body):
 
 def _model_json(store, project, data, operation, system, evidence, *, transport=None, runner=None, images=(), markdown=False):
     """One call per project/input version/hash; failed or uncertain calls never retry."""
-    route = model_route(data)
+    with store.connect() as con:
+        route = model_route(data, reference_local.credentials(con))
     provider, speed = route['provider'], route['speed']
     if provider == "local_rules":
         return None, {"provider": "local_rules", "speed": speed, "fallback_reason": "使用本机确定性规则"}
@@ -599,29 +602,14 @@ def _v5_base():
 
 
 def _curl_addresses(host, port, local):
-    addresses = list(dict.fromkeys(r[4][0] for r in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
-    # macOS TUN Fake-IP DNS uses the benchmarking subnet, which is NOT public.
-    # Resolve through a fixed HTTPS resolver instead of exempting it from SSRF.
-    if not local and addresses and all(ipaddress.ip_address(ip) in ipaddress.ip_network('198.18.0.0/15') for ip in addresses):
-        curl = '/usr/bin/curl' if Path('/usr/bin/curl').is_file() else shutil.which('curl')
-        response = subprocess.run([curl, '-q', '-sS', '--noproxy', '*', '--max-time', '10', '--max-filesize', '65536',
-                                   '--resolve', 'cloudflare-dns.com:443:1.1.1.1', '-H', 'Accept: application/dns-json',
-                                   'https://cloudflare-dns.com/dns-query?' + urlencode(dict(name=host, type='A'))],
-                                  capture_output=True, timeout=12)
-        if response.returncode or len(response.stdout) > 65536:
-            raise ValueError('公开 DNS 核验未完成')
-        payload = json.loads(response.stdout)
-        addresses = [row['data'] for row in payload.get('Answer', []) if row.get('type') == 1] if payload.get('Status') == 0 else []
-    if not addresses or any(not (ipaddress.ip_address(ip).is_loopback if local else ipaddress.ip_address(ip).is_global) for ip in addresses):
-        raise ValueError('下载地址解析到非公开网络')
-    return addresses
+    return public_dns.addresses(host, port, local=local)
 
 
 def _curl_request(url, output, *, body=None, headers=None, cookie=None, timeout=20,
                   limit=2000000, local_base=None, redirects=0, heartbeat=None):
     """curl compatibility with pinned public DNS and validation at EVERY redirect.
 
-    No ambient proxy, curlrc, credentials in argv, or raw server error text.
+    Proxy tunnels also target a validated IP. Secrets stay off the command line.
     API cookies never accompany media downloads. Redirects are followed here,
     rather than allowing curl -L to reach an unchecked/private address.
     """
@@ -643,6 +631,10 @@ def _curl_request(url, output, *, body=None, headers=None, cookie=None, timeout=
         args = [curl, '-q', '-sS', '--noproxy', '*', '--proto', '=http,https', '--max-time', str(timeout),
                 '--connect-timeout', '10', '--max-filesize', str(limit), '--resolve', f'{host}:{port}:{address}',
                 '-A', 'Mozilla/5.0', '-D', str(head), '-o', str(output), '-w', '%{http_code}', '--config', '-']
+        proxy = None if local else public_dns.outbound_proxy(u.scheme)
+        if proxy:
+            args += ['--proxy', proxy.geturl(), '--noproxy', '', '--proxytunnel',
+                     '--connect-to', f'{host}:{port}:{address}:{port}']
         config_lines = []
         for key, value in (headers or {}).items():
             if re.search(r'[\r\n\x00]', key + str(value)):

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 const require=createRequire(import.meta.url);
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
 const [base,output,video]=process.argv.slice(2),origin=new URL(base);
 assert(origin.hostname==='127.0.0.1'&&origin.port!=='18746'&&output.startsWith('/tmp/')&&video.startsWith('/tmp/'));
 await mkdir(output,{recursive:true});

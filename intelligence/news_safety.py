@@ -1,13 +1,13 @@
 """Bounded public reading; HTTP is reserved for the Ministry of Education host."""
 import http.client
 import ipaddress
-import json
+from . import public_dns
 import re
 import socket
 import ssl
 import time
 from urllib import request
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 MAX_BYTES = 2 * 1024 * 1024
 HTTP_OFFICIAL_HOSTS = frozenset({"www.moe.gov.cn"})
@@ -65,48 +65,22 @@ def _fetch(value, max_bytes):
         parts = urlsplit(value)
         secure = parts.scheme == "https"
         port = 443 if secure else 80
-        addresses = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
-        proxy_url = request.getproxies().get(parts.scheme)
-        proxy = urlsplit(proxy_url) if proxy_url else None
-        # Some configured local proxies use the reserved benchmark range as a
-        # synthetic DNS map. Resolve through authenticated HTTPS DNS in that
-        # environment, then CONNECT to the validated public IP, never the map.
-        fake_net = ipaddress.ip_network("198.18.0.0/15")
-        if proxy and addresses and all(ipaddress.ip_address(a[4][0]) in fake_net for a in addresses):
-            dns_url = "https://dns.google/resolve?" + urlencode(dict(name=parts.hostname, type="A"))
-            with request.urlopen(dns_url, timeout=max(.1, deadline-time.monotonic())) as response:
-                raw_dns = response.read(65537)
-                if len(raw_dns) > 65536:
-                    raise ValueError("DNS 响应超限")
-                answer = json.loads(raw_dns)
-            addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a["data"], port))
-                         for a in answer.get("Answer", []) if a.get("type") == 1]
-        if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
-            raise ValueError("新闻链接指向非公开网络，已停止读取")
+        ips = public_dns.addresses(parts.hostname, port, timeout=deadline-time.monotonic())
+        ip = ips[0]
+        proxy = public_dns.outbound_proxy(parts.scheme)
         if time.monotonic() >= deadline:
             raise TimeoutError("读取公开页面超时")
         # Bypass HTTPConnection DNS resolution to prevent DNS rebinding.
         connection_type = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         conn = connection_type(parts.hostname, port, timeout=max(.1, deadline-time.monotonic()))
         raw = None
-        tunnel = None
         try:
             if proxy:
-                if proxy.scheme != "http" or proxy.username or proxy.password:
-                    raise ValueError("当前 HTTPS 出口代理不支持安全隧道读取")
-                tunnel = http.client.HTTPConnection(proxy.hostname, proxy.port or 80, timeout=max(.1, deadline-time.monotonic()))
-                from .webintel import SOURCES
-                # A configured proxy may route first-party domestic hosts by
-                # name. Only the immutable feed allowlist uses that route;
-                # user-supplied hosts remain pinned to validated public IPs.
-                trusted = {urlsplit(s["url"]).hostname for s in SOURCES.values()}
-                tunnel.set_tunnel(parts.hostname if parts.hostname in trusted else addresses[0][4][0], port)
-                tunnel.connect()
-                raw = tunnel.sock
+                raw = public_dns.connect_proxy(proxy, ip, port, conn.timeout)
             else:
-                raw = socket.socket(addresses[0][0], socket.SOCK_STREAM)
+                raw = socket.socket(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM)
                 raw.settimeout(max(.1, deadline-time.monotonic()))
-                raw.connect(addresses[0][4])
+                raw.connect((ip, port))
             transport = ssl.create_default_context().wrap_socket(raw, server_hostname=parts.hostname) if secure else raw
             conn.sock = transport
             conn.request("GET", parts.path + ("?" + parts.query if parts.query else ""),
@@ -149,6 +123,4 @@ def _fetch(value, max_bytes):
             conn.close()
             if raw:
                 raw.close()
-            if tunnel:
-                tunnel.close()
     raise ValueError("页面重定向次数超限")

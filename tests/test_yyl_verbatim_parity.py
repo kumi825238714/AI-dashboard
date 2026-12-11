@@ -16,8 +16,8 @@ import zipfile
 from intelligence import materials, operations, operation_progress, yyl_prompt, yyl_remotion, yyl_studio, yyl_teardown, yyl_thumbnail
 from intelligence.store import Store
 
-SAMPLE = Path('/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md')
 ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = (ROOT / 'benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md')
 
 
 class VerbatimParity(unittest.TestCase):
@@ -261,14 +261,12 @@ class VerbatimParity(unittest.TestCase):
     def test_curl_fake_ip_requires_public_doh_answer_and_pins_it(self):
         dns = [(2, 1, 6, '', ('198.18.0.230', 443))]
         for answer, accepted in (('104.21.63.221', True), ('127.0.0.1', False), ('10.0.0.1', False)):
-            response = subprocess.CompletedProcess([], 0, json.dumps(dict(Status=0, Answer=[dict(type=1, data=answer)])).encode(), b'')
-            with patch.object(socket, 'getaddrinfo', return_value=dns), patch.object(yyl_teardown.subprocess, 'run', return_value=response) as run:
+            with patch.object(socket, 'getaddrinfo', return_value=dns), patch.object(yyl_teardown.public_dns, '_resolve', return_value=[yyl_teardown.public_dns.normalized(answer)]):
                 if accepted:
                     self.assertEqual(yyl_teardown._curl_addresses('api.douyin.wtf', 443, False), [answer])
                 else:
                     with self.assertRaises(ValueError):
                         yyl_teardown._curl_addresses('api.douyin.wtf', 443, False)
-                self.assertIn('cloudflare-dns.com:443:1.1.1.1', run.call_args.args[0])
         with patch.object(socket, 'getaddrinfo', return_value=[(2, 1, 6, '', ('10.0.0.1', 443))]), patch.object(yyl_teardown.subprocess, 'run') as run:
             with self.assertRaises(ValueError):
                 yyl_teardown._curl_addresses('example.com', 443, False)

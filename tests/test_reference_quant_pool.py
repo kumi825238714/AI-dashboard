@@ -3,7 +3,6 @@ import base64
 import json
 from pathlib import Path
 import secrets
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -13,6 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from intelligence.runtime_paths import node_binary
 from intelligence import (jobs, materials, ops_fusion, ops_optics, reference_boxes, reference_codex,
                           reference_quant as quant, reference_schedule, reference_watch, service, store)
 from tests import test_dashboard_production as fixture
@@ -305,7 +305,7 @@ class QuantPoolTest(unittest.TestCase):
         self.call('references/manual',dict(action='save',content_id=self.cid,manual=True,boxes=['hotspot']))
         script = self.directory/'browser.mjs'
         script.write_text(BROWSER,encoding='utf-8')
-        node = shutil.which('node') or '/Users/kumi/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node'
+        node = node_binary()
         result = subprocess.run([node,str(script),self.origin,self.cid,CHROME],capture_output=True,text=True,timeout=100)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         report = json.loads(result.stdout)

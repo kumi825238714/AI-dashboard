@@ -3,6 +3,7 @@
 No model service, download, or paid request is made here. Browser rendering is
 shared with the silent explainer renderer. Templates are backed up in this module.
 """
+from .runtime_paths import node_binary
 from . import operation_progress as progress
 import base64
 import html
@@ -73,11 +74,6 @@ def chrome_binary():
                   shutil.which("google-chrome"), shutil.which("chromium")]
     return next((p for p in candidates if p and Path(p).is_file()), None)
 
-
-def node_binary():
-    candidates = [shutil.which("node"), str(Path.home() / ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node"),
-                  "/opt/homebrew/bin/node"]
-    return next((p for p in candidates if p and Path(p).is_file()), None)
 
 
 # A fresh isolated Chrome process, no access to the user's browser profile.

@@ -15,7 +15,7 @@ from urllib.parse import quote, unquote
 import uuid
 import zipfile
 
-from . import fusion_media, yyl_remotion, yyl_thumbnail
+from . import materials, reference_local, fusion_media, yyl_remotion, yyl_thumbnail
 try:
     from . import operation_progress as _progress
 except ImportError:
@@ -216,6 +216,7 @@ def snapshot(store, project_id=None):
         candidates = first.get('items', [])
         if first.get('pages', 1) > 1:
             candidates += video_structures.candidates(con, {'page': 2}).get('items', [])[:5]
+        credentials = reference_local.credentials(con)
         structure_reports = _list_structure_reports(con)
     projects = [_project(row) for row in rows]
     selected = next((p for p in projects if p['id'] == project_id), None) if project_id else next((p for p in projects if p['status'] != 'archived'), None)
@@ -223,13 +224,13 @@ def snapshot(store, project_id=None):
         selected = get_project(store, project_id)
     teardown = _module('yyl_teardown')
     deps = teardown.check_deps() if teardown else {"breakdown": {"available": False, "note": "拆解模块尚未合入；可先手动填写脚本"}}
-    providers = teardown.providers()
+    providers = teardown.providers(credentials)
     return {"projects": [{k: p[k] for k in ('id', 'title', 'status', 'current_step', 'revision', 'updated_at')} for p in projects],
             "project": selected, "deps": deps, "providers": providers,
             "speeds": [dict(id=key, label=label, default=key == 'deep') for key, label in teardown.SPEEDS.items()],
             "candidates": candidates, "benchmark_archives": benchmark_archives(store), "structure_reports": structure_reports,
             "media_deps": {"chrome": bool(yyl_thumbnail.chrome_binary()), "node": bool(yyl_thumbnail.node_binary()),
-                           "swift": Path('/usr/bin/swift').is_file(), "ffmpeg": bool(shutil.which('ffmpeg') or (Path.home()/'.local/bin/ffmpeg').is_file())}}
+                           "swift": Path('/usr/bin/swift').is_file(), "ffmpeg": bool(materials.find_ffmpeg())}}
 
 
 def _invoke(fn, store, project, params):

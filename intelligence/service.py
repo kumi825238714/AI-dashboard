@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -147,6 +148,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k,v)
         self.end_headers()
         self.wfile.write(raw)
+        if status >= 400 and self.command != "GET" and not getattr(self, "body_read", False):
+            # Flush the refusal before closing with unread upload bytes. macOS
+            # otherwise resets the connection and discards the HTTP status.
+            self.wfile.flush()
+            remaining = 1024 * 1024
+            deadline = time.monotonic() + .25
+            try:
+                self.connection.shutdown(socket.SHUT_WR)
+                while remaining and time.monotonic() < deadline:
+                    self.connection.settimeout(max(.001, deadline - time.monotonic()))
+                    chunk = self.rfile.read1(min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+            except OSError:
+                pass
 
     def role(self):
         auth=self.headers.get("Authorization","")
@@ -270,6 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<=n<=maximum*1024*1024:
                 return self.send(413,{"error":"请求过大"})
             data=json.loads(self.rfile.read(n) or b"{}")
+            self.body_read = True
             if not isinstance(data,dict):
                 raise ValueError("请求需要 JSON 对象")
             if path=="/api/yyl-studio" and n>8*1024*1024 and not (

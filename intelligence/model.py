@@ -41,10 +41,21 @@ def online():
     except OSError:
         return False
 
-def route(probe=online):
+def alternate_provider(credentials):
+    from . import reference_vision
+    return next((name for name in ("kimi", "deepseek") if reference_vision._secret(name, credentials)), None)
+
+
+def route(probe=online, credentials=None):
     mode = os.environ.get("INTEL_MODEL_MODE","auto")
     if mode not in ("auto","online","offline"):
         raise Unavailable("INTEL_MODEL_MODE 必须为 auto、online 或 offline")
+    if mode == "auto" and not os.environ.get("OPENAI_API_KEY"):
+        provider = alternate_provider(credentials)
+        if provider:
+            return provider
+        local_url()
+        return "offline"
     use_online = mode=="online" or (mode=="auto" and probe())
     if use_online and not os.environ.get("OPENAI_API_KEY"):
         raise Unavailable("在线 GPT-6.2 缺少 OPENAI_API_KEY")
@@ -52,9 +63,26 @@ def route(probe=online):
         local_url()
     return "online" if use_online else "offline"
 
-def generate(prompt, *, transport=post, probe=online, selected=None):
+def generate(prompt, *, transport=post, probe=online, selected=None, credentials=None):
     mode=os.environ.get("INTEL_MODEL_MODE","auto")
-    if (selected or route(probe))=="online":
+    selected = selected or route(probe, credentials)
+    if selected in ("kimi", "deepseek"):
+        from . import reference_vision
+        key = reference_vision._secret(selected, credentials)
+        if not key:
+            raise Unavailable("在线模型缺少凭证")
+        name = os.environ.get(f"INTEL_{selected.upper()}_TEXT_MODEL",
+                              "kimi-k3.1-pro" if selected == "kimi" else "deepseek-flash")
+        body = {"model": name, "messages": [{"role": "user", "content": prompt}], "max_tokens": 1600}
+        try:
+            response = transport(reference_vision._ENDPOINTS[selected][1], body, key)
+            text = response["choices"][0]["message"]["content"]
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError()
+        except (ValueError, TypeError, KeyError, IndexError, OSError):
+            raise Unavailable("在线模型未返回有效草稿，请核对调用记录") from None
+        return dict(text=text, provider=selected, model=response.get("model", name), usage=response.get("usage") or {})
+    if selected=="online":
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
             raise Unavailable("在线 GPT-6.2 缺少 OPENAI_API_KEY")

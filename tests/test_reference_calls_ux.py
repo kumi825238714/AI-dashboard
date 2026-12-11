@@ -1,7 +1,7 @@
 """Request estimates and preflight consent in real Chrome on an isolated LocalServer."""
 import json
 from pathlib import Path
-import shutil
+from intelligence.runtime_paths import node_binary
 import subprocess
 import tempfile
 import threading
@@ -27,7 +27,7 @@ class ReferenceCallsUXTest(unittest.TestCase):
                 self.assertEqual(limits['remaining'], 8)
                 self.assertEqual(limits['reserve_usd_per_call'], 0.12)
 
-    @unittest.skipUnless(Path(CHROME).is_file() and shutil.which('node'), '需要 Chrome 和 Node')
+    @unittest.skipUnless(Path(CHROME).is_file() and node_binary(), '需要 Chrome 和 Node')
     def test_real_browser_prefill_preflight_provider_and_local_metadata(self):
         with tempfile.TemporaryDirectory(prefix='reference-calls-', dir='/tmp') as tmp:
             folder = Path(tmp)
@@ -66,7 +66,7 @@ class ReferenceCallsUXTest(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    proc = subprocess.run(['node', str(script),
+                    proc = subprocess.run([node_binary(), str(script),
                                            f'http://127.0.0.1:{server.server_port}',
                                            CHROME, str(folder / 'profile'), str(video)],
                                           capture_output=True, text=True, timeout=60)

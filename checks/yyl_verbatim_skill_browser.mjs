@@ -10,7 +10,7 @@ const origin=new URL(process.argv[2]);
 assert(['127.0.0.1','localhost'].includes(origin.hostname)&&origin.port!=='18746','Use an isolated local service, never 18746');
 const output=process.argv[3]||'/tmp/yyl-verbatim-skill-20261211';
 await mkdir(output,{recursive:true});
-const sample=(await readFile(process.env.YYL_BENCHMARK_SAMPLE||'/Users/kumi/Desktop/AI数据看板/benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md','utf8')).replace(/套到我[（(]鱼亦乐[）)]|套到鱼亦乐/g,'套到我').replace(/鱼亦乐/g,'我');
+const sample=(await readFile(process.env.YYL_BENCHMARK_SAMPLE||new URL('../benchmarks/douyin-谷导鼓捣AI/2026-12-10-手把手带你做宠物AI搞笑视频-看完交作业.md',import.meta.url),'utf8')).replace(/套到我[（(]鱼亦乐[）)]|套到鱼亦乐/g,'套到我').replace(/鱼亦乐/g,'我');
 const temp=await mkdtemp(path.join(os.tmpdir(),'yyl-verbatim-chrome-'));
 const browser=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new','--remote-debugging-pipe','--no-first-run','--disable-gpu','--disable-background-networking','--disable-default-apps','--disable-extensions','--no-default-browser-check','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1','--user-data-dir='+temp,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
 const exited=new Promise(resolve=>browser.once('close',resolve));

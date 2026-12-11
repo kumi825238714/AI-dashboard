@@ -11,7 +11,8 @@ from unittest.mock import patch
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from intelligence import operations, service, store
+from intelligence.runtime_paths import node_binary
+from intelligence import materials, operations, service, store
 from tests.test_guest_lists import CHROME, ROOT
 
 
@@ -87,8 +88,8 @@ class OperationsTest(unittest.TestCase):
         """)
 
     def test_03_browser_video(self):
-        import os,base64
-        binary=os.environ.get("INTEL_FFMPEG") or shutil.which("ffmpeg")
+        import base64
+        binary=materials.find_ffmpeg()
         if not binary:
             self.skipTest("需要 FFmpeg 生成隔离测试画面")
         self.seed_video()
@@ -322,6 +323,6 @@ window.addEventListener("load",async()=>{
             routes = json.loads((ROOT/"checks/dashboard14_navigation.json").read_text())["routes"]
             js.write("\n"+script.replace("NAVIGATION",json.dumps(routes)).replace("LOGIN",login).replace("STEPS",steps))
         with patch.object(service,"WEB",web):
-            result=subprocess.run(["node",ROOT/"checks"/"dashboard14_browser.mjs",self.base,"--ops-test"],
+            result=subprocess.run([node_binary(),ROOT/"checks"/"dashboard14_browser.mjs",self.base,"--ops-test"],
                                   capture_output=True,text=True,timeout=45)
         self.assertEqual(result.returncode,0,result.stderr)
