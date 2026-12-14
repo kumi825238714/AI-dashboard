@@ -452,8 +452,7 @@ function savePreset(){
 }
 async function exportRows(){
  const data=await api("dashboard/export?"+params({...state.filters,view:state.view}));
- const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
- const a=document.createElement("a");a.href=url;a.download="热点数据-"+state.view+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ await saveJsonExport(data,"热点数据-"+state.view+".json");
 }
 async function openThreeWay(view){
  const batch=await api("dashboard/collect-douyin-three-way","POST",{view});

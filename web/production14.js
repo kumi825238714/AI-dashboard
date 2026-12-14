@@ -140,8 +140,8 @@ window.Production14 = (() => {
     if(a==="export"){
       // Production history exports omit prompt payloads. Each prompt has its own verified version export.
       const {prompts,...record}=state;
-      const blob=new Blob([JSON.stringify({...record,prompt_index:prompts.map(({id,version,state})=>({id,version,state}))},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),el=document.createElement("a");
-      el.href=url;el.download="热点制作记录-"+state.event_id+".json";el.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      await saveJsonExport({...record,prompt_index:prompts.map(({id,version,state})=>({id,version,state}))},"热点制作记录-"+state.event_id+".json");
+      return;
     }
     const seq=loadId;working=true;
     const panel=byId("prod-panel");panel.setAttribute("aria-busy","true");
@@ -149,8 +149,8 @@ window.Production14 = (() => {
     controls.forEach(([el])=>{el.disabled=true;});
     try{
       if(a==="copy_prompt"||a==="export_prompt"){
-        await Studio1820.exportPrompt(state,state.prompts.find(p=>p.id===selected.prompts),a==="copy_prompt");
-        if(seq===loadId){byId("prod-error").textContent="";toast(a==="copy_prompt"?"已复制完整提示词与素材清单":"已导出当前提示词包");}
+        const saved=await Studio1820.exportPrompt(state,state.prompts.find(p=>p.id===selected.prompts),a==="copy_prompt");
+        if(seq===loadId){byId("prod-error").textContent="";toast(a==="copy_prompt"?"已复制完整提示词与素材清单":(saved?.path?"已导出当前提示词包到 "+saved.path:"已导出当前提示词包"));}
         return;
       }
       Studio1820.ensureSaved(a,state[activeStage]?.find(r=>r.id===selected[activeStage]),target.dataset.index);

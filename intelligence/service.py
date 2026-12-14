@@ -274,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
                 from . import reference_primary
                 browser_client=reference_primary.authorize(self.server.store,self.headers.get("X-Reference-Client"))
             maximum=48 if browser_client and path.endswith("/reply") else 8
+            if method=="POST" and path=="/api/exports/json":
+                maximum=32
             if method=="POST" and path=="/api/yyl-studio":
                 if role not in ("editor","admin"):
                     return self.send(403,{"error":"需要编辑权限"})
@@ -367,6 +369,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not c.execute("SELECT 1 FROM ops_original_project WHERE id=?",(pieces[0],)).fetchone():
                     raise LookupError()
             return self.send_media(file,fusion_media.MEDIA_TYPES[file.suffix])
+        if path=="/api/exports/json" and method=="POST":
+            if parts.query:
+                raise LookupError()
+            if (self.server.server_address[0]!="127.0.0.1" or self.client_address[0]!="127.0.0.1"
+                    or role not in ("viewer","editor","admin")):
+                return self.send(403,{"error":"仅限本机看板保存 JSON 导出文件"})
+            from . import json_exports
+            result=json_exports.save(data)
+            with self.server.store.tx() as c:
+                c.execute("insert into audit(at,role,action,resource) values(?,?,?,?)",(stamp(),role,method,path))
+            return self.send(200,result)
         if path=="/api/logout" and method=="POST":
             cookies=SimpleCookie()
             cookies.load(self.headers.get("Cookie",""))

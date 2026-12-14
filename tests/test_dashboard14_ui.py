@@ -143,6 +143,7 @@ window.addEventListener('load',async()=>{
     await wait(()=>one('#ops-detail h3')&&one('#ops-filters').elements.q.value==='工具');
     one('#ops-filters').elements.q.value='未应用的变更';btn('export').click();
     await wait(()=>calls.some(x=>x[0]==='dashboard/export'&&new URLSearchParams(x[1]).get('q')==='工具'));
+    await wait(()=>writes.some(x=>x[0]==='exports/json'&&x[2].filename==='热点数据-overview.json'));
     const f2=one('#ops-filters');f2.elements.q.value='空列表';f2.requestSubmit();await wait(()=>one('.ops-grid')?.textContent.includes('没有热点'));
     btn('reset').click();await wait(()=>one('#ops-detail h3'));
     await action('nav','centerAll');

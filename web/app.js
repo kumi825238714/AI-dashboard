@@ -80,7 +80,7 @@ window.ProgressUI=(()=>{
 })();
 
 async function api(path,method="GET",body,progressHeaders){
- if(method!=="GET"&&!progressHeaders&&!/^(login|logout|references\/(next|progress|reply|watch|watch-file))$/.test(path))return ProgressUI.run({title:ProgressUI.title(path,body),task:ctx=>ctx.api(path,method,body)});
+ if(method!=="GET"&&!progressHeaders&&!/^(login|logout|exports\/json|references\/(next|progress|reply|watch|watch-file))$/.test(path))return ProgressUI.run({title:ProgressUI.title(path,body),task:ctx=>ctx.api(path,method,body)});
  const opt={method,headers:{"X-Local-Dashboard":"view",...progressHeaders}};
  if(method!=="GET"){opt.headers["Content-Type"]="application/json";opt.body=JSON.stringify(body||{})}
  const r=await fetch("/api/"+path,opt);const result=await r.json();
@@ -89,6 +89,12 @@ async function api(path,method="GET",body,progressHeaders){
  return result;
 }
 function toast(s){$("#toast").textContent=s;$("#toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("#toast").hidden=true,4200)}
+async function saveJsonExport(payload,filename,{notify=true}={}){
+ const result=await api("exports/json","POST",{filename,payload});
+ if(notify&&result?.path)toast("已保存到 "+result.path);
+ return result;
+}
+window.saveJsonExport=saveJsonExport;
 function modal(title,body){$("#modalTitle").textContent=title;$("#modalBody").innerHTML=body;if(!$("#modal").open)$("#modal").showModal()}
 function bindForm(fn){$("#modal form").onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type="submit"]')||e.submitter;if(submit)submit.disabled=true;
  try{await fn(e.target);$("#modal").close();await refresh();toast("已保存")}catch(err){let msg=$("#modal .error");if(!msg){msg=document.createElement("p");msg.className="error";e.target.append(msg)}msg.textContent=err.message}finally{if(submit)submit.disabled=false}}}
@@ -705,7 +711,7 @@ async function action(a,id){
  if(a==="run-approved-video"){const result=await api("dashboard/video-tasks/"+id+"/run","POST",{});await refresh();toast(result.message);return task(id)}
  if(a==="retry"){const r=await api("tasks/"+id+"/retry","POST");await refresh();return task(r.id)}
  if(a==="editdraft"){const t=await api("tasks/"+id),r=await api("content/"+t.input.content_id),draft=t.output?.draft;modal("编辑人工草稿",form(`<label>正文<textarea name="text" rows="9" required>${esc(draft?.text||"")}</textarea></label>`+input("时长（秒）","duration",draft?.duration_seconds||t.input.params?.duration_seconds||30,"number",'min="1" max="600" required')));bindForm(async f=>{await api("tasks/"+id+"/draft","POST",{version:t.output?.version||0,draft:{text:f.elements.text.value,content_id:r.id,source_url:r.body.url,duration_seconds:Number(f.elements.duration.value)}})});return}
- if(a==="copy"||a==="export"){const t=await api("tasks/"+id);const text=JSON.stringify(t.output||t,null,2);if(a==="copy"){await navigator.clipboard.writeText(text);toast("已复制结果")}else{const u=URL.createObjectURL(new Blob([text],{type:"application/json"}));const el=document.createElement("a");el.href=u;el.download=id+".json";el.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}}
+ if(a==="copy"||a==="export"){const t=await api("tasks/"+id);const payload=t.output||t;if(a==="copy"){await navigator.clipboard.writeText(JSON.stringify(payload,null,2));toast("已复制结果")}else{await saveJsonExport(payload,id+".json")}}
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-action]");if(b)action(b.dataset.action,b.dataset.id).catch(err=>toast(err.message))});
 window.addEventListener("hashchange",()=>{

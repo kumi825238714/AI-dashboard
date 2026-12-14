@@ -306,9 +306,8 @@ window.Studio1820 = (() => {
     ].join("\n")).join("\n\n");
     return "";
   }
-  function download(payload,name) {
-    const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
-    const el=document.createElement("a");el.href=url;el.download=name;el.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  async function download(payload,name) {
+    return saveJsonExport(payload,name,{notify:false});
   }
   async function exportPrompt(state,row,copy) {
     const path=`dashboard/events/${encodeURIComponent(state.event_id)}/prompts/${encodeURIComponent(row.id)}/export?version=${encodeURIComponent(row.version)}`;
@@ -321,7 +320,9 @@ window.Studio1820 = (() => {
     }
     if(copy){
       await navigator.clipboard.writeText([pack.full_prompt,"\n模型与参数",JSON.stringify(pack.model_parameters,null,2),"\n分段与剪辑",JSON.stringify(pack.segments,null,2),JSON.stringify(pack.postproduction,null,2),"\n素材清单",JSON.stringify(pack.assets,null,2),"\n首尾帧",JSON.stringify(pack.frame_references,null,2)].join("\n"));
-    }else download(pack,"Seedance-"+row.id+"-v"+row.version+".json");
+      return null;
+    }
+    return download(pack,"Seedance-"+row.id+"-v"+row.version+".json");
   }
   function entryPanel(kind,data,r) {
     if(!["production","seedance"].includes(kind))return "";
